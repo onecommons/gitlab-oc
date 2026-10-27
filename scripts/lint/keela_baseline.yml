@@ -717,7 +717,6 @@ scopes:
   - by_primary_identifiers
   - eager_load_vulnerability_flags
   ee/app/models/vulnerabilities/identifier.rb:
-  - with_fingerprint
   - with_external_type
   ee/app/models/vulnerabilities/read.rb:
   - with_findings_scanner_identifiers_and_notes
