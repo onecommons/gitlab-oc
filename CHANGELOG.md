@@ -2,6 +2,10 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.3.7 (2026-10-27)
+
+No changes.
+
 ## 19.3.6 (2026-10-20)
 
 ### Added (1 change)
