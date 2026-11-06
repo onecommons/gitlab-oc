@@ -1,5 +1,5 @@
 Unfurl Cloud Software
-Copyright (c) 2021 OneCommons Co.
+Copyright (c) 2026 Adam Souzis
 
 This program is free software: you can redistribute it and/or modify
 it under the terms of the GNU Affero General Public License as
@@ -17,11 +17,11 @@ along with this program.  If not, see <http://www.gnu.org/licenses/>.
 Note
 ====
 
-* All files in this directory and sub-directories are released under 
+* All files in this directory and sub-directories are released under
 this license.
-* All third party components incorporated into the Unfurl Cloud Software 
+* All third party components incorporated into the Unfurl Cloud Software
 are licensed under the original license provided by the owner of
- the applicable component. 
+ the applicable component.
 * In particular, this software embedded into, and depends on, the Gitlab Software
-which is licensed under the terms descibed in the LICENSE file found in 
+which is licensed under the terms descibed in the LICENSE file found in
 parent directory of this directory.
