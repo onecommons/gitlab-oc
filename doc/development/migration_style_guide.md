@@ -457,6 +457,10 @@ minimum acceptable timestamp would be 20230424000000.
 
 While the above should be considered a hard rule, it is a best practice to try to keep migration timestamps to within three weeks of the date it is anticipated that the migration will be merged upstream, regardless of how much time has elapsed since the last required stop.
 
+The limit does not apply to merge requests that target a stable branch (for example, `19-5-stable-ee`).
+A backport must keep the migration timestamp from the default branch.
+With a new timestamp, instances that upgrade to the next version run the migration again.
+
 To update a migration timestamp:
 
 1. Migrate down the migration for the `ci` and `main` databases:

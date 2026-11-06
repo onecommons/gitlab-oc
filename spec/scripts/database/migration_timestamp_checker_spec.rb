@@ -10,6 +10,8 @@ RSpec.describe MigrationTimestampChecker, feature_category: :database do
 
   before do
     stub_const('MigrationTimestampChecker::MIGRATION_DIRS', [db_migration_path])
+    # CI sets the real target branch, which skips the age check on stable branch merge requests.
+    stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', nil)
     allow(checker).to receive(:new_migrations).and_return(new_migrations)
   end
 
@@ -86,6 +88,47 @@ RSpec.describe MigrationTimestampChecker, feature_category: :database do
         it 'does not flag the pre-existing migration' do
           expect(check).to be_nil
         end
+      end
+
+      context 'and the merge request targets a branch' do
+        using RSpec::Parameterized::TableSyntax
+
+        let(:new_migrations) { [file_path] }
+
+        before do
+          stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', target_branch)
+        end
+
+        where(:target_branch, :flagged) do
+          '19-5-stable-ee'          | false
+          '19-5-stable'             | false
+          'master'                  | true
+          'my-19-5-stable-ee-patch' | true
+        end
+
+        with_them do
+          it 'only skips the age limit for stable branches' do
+            expect(check.present?).to eq(flagged)
+          end
+        end
+      end
+    end
+
+    context 'when a migration is in the future and the merge request targets a stable branch' do
+      let(:future_timestamp) { 1.day.from_now.strftime('%Y%m%d%H%M%S') }
+      let(:file_path) { "spec/fixtures/migrations/db/post_migrate/#{future_timestamp}_future_migration.rb" }
+
+      before do
+        stub_env('CI_MERGE_REQUEST_TARGET_BRANCH_NAME', '19-5-stable-ee')
+        File.write(file_path, "This is a future migration file", mode: 'w')
+      end
+
+      after do
+        File.delete(file_path)
+      end
+
+      it 'still flags the future timestamp' do
+        expect(check.error_message).to include(file_path, 'has a future timestamp')
       end
     end
 
