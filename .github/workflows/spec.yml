@@ -64,7 +64,7 @@ jobs:
 
       - name: Record what this nightly tests
         if: ${{ github.event_name == 'schedule' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-key
           path: nightly/key
@@ -133,7 +133,8 @@ jobs:
         run: |
           docker exec -u gdk gdk bash -c '
             eval "$(~/.local/bin/mise activate bash)" &&
-            cd '"$GITLAB"' && mise x -- bundle install --jobs 4'
+            cd '"$GITLAB"' && mise x -- bundle install --jobs 4 &&
+            mise x -- yarn install --immutable'
 
       # rspack because request specs under oc/spec/requests/projects render a
       # full page and read the asset manifest from its dev server; without it
@@ -208,7 +209,7 @@ jobs:
       # group's ruby-debug-ide does not build on this Ruby.
       BUNDLE_WITHOUT: development
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Resolve gdk.test
         run: echo "127.0.0.1 gdk.test" | sudo tee -a /etc/hosts
@@ -256,7 +257,7 @@ jobs:
             exit 1
           }
 
-      - uses: ruby/setup-ruby@v1
+      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
         with:
           ruby-version: '3.3.11'
           working-directory: qa

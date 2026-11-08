@@ -1,0 +1,15 @@
+version: 2
+updates:
+  # Actions are pinned to commit SHAs; this keeps the pins and their version
+  # comments current. Read from the default branch, so it takes effect once
+  # main catches up with oc-patches.
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: oc-patches
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+    commit-message:
+      prefix: 'oc: ci'
