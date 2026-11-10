@@ -2,6 +2,20 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.3.8 (2026-11-06)
+
+### Fixed (1 change)
+
+- [Skip the job token audit event in RequestAuthenticator](https://gitlab.com/gitlab-org/security/gitlab/-/commit/51d5c91823c5dd0a0ba5ed8240418155ad32b76c) **GitLab Enterprise Edition**
+
+### Changed (1 change)
+
+- [Use the system CA bundle for gRPC default roots](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9956cf4521ad03a9906a34ef9f227d954ef72636)
+
+### Performance (1 change)
+
+- [Remove unnecessary committer batch-load from mergeability fields](https://gitlab.com/gitlab-org/security/gitlab/-/commit/18a16ece3186a635258325530bcf34afbb6b42a2) **GitLab Enterprise Edition**
+
 ## 19.3.7 (2026-10-27)
 
 No changes.
