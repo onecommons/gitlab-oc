@@ -27,7 +27,7 @@ type Handler struct {
 	backend             http.Handler
 	relativeURLRoot     string
 	upgrader            websocket.Upgrader
-	runners             sync.Map // map[*runner]bool
+	runners             sync.Map // map[shutdown.GracefulCloser]bool: runners and connections waiting to start
 	stopWorkflowTimeout time.Duration
 }
 
@@ -54,7 +54,7 @@ func (h *Handler) Shutdown(ctx context.Context) error {
 	var runners []shutdown.GracefulCloser
 
 	h.runners.Range(func(key, _ interface{}) bool {
-		if r, ok := key.(*runner); ok {
+		if r, ok := key.(shutdown.GracefulCloser); ok {
 			runners = append(runners, r)
 		}
 		return true
@@ -88,7 +88,47 @@ func (h *Handler) Build() http.Handler {
 }
 
 func (h *Handler) handleWebSocketConnection(w http.ResponseWriter, r *http.Request, conn *websocket.Conn, duoWorkflowConfig *api.DuoWorkflow) {
-	runner, err := h.createRunner(conn, duoWorkflowConfig, r)
+	ws := newWsManager(conn)
+
+	// Track the connection while it waits for its StartRequest so a server
+	// shutdown still tells the client to reconnect.
+	waiter := &waitingConnection{ws: ws, req: r}
+	h.runners.Store(waiter, true)
+	client, duoWorkflowConfig, err := h.bindToStartRequest(r, conn, ws, duoWorkflowConfig)
+	h.runners.Delete(waiter)
+
+	switch {
+	case errors.Is(err, errClientGoneBeforeStart):
+		log.WithRequest(r).Info("duo workflow client disconnected before starting")
+		_ = ws.Close()
+		return
+	case errors.Is(err, errFirstEventUnreadable):
+		connectionErrorsTotal.WithLabelValues(errorTypeOther).Inc()
+		log.WithRequest(r).WithError(err).Error("failed to read the first duo workflow event")
+		_ = ws.Close()
+		return
+	case errors.Is(err, errWorkflowBindingRefused):
+		log.WithRequest(r).WithError(err).Info("duo workflow connection refused for the requested workflow")
+		_ = ws.SendInvalidRequest("workflow not found")
+		_ = ws.Close()
+		return
+	case errors.Is(err, errWorkflowBindingUnavailable):
+		connectionErrorsTotal.WithLabelValues(errorTypeOther).Inc()
+		log.WithRequest(r).WithError(err).Error("failed to authorize the duo workflow connection")
+		_ = ws.SendGoingAway()
+		_ = ws.Close()
+		return
+	case err != nil:
+		connectionErrorsTotal.WithLabelValues(errorTypeOther).Inc()
+		h.handleInitializationError(w, r, conn, err)
+		return
+	case ws.closed.Load():
+		// A shutdown already told the client to reconnect while it was binding.
+		_ = ws.Close()
+		return
+	}
+
+	runner, err := h.createRunner(client, duoWorkflowConfig, r)
 	if err != nil {
 		connectionErrorsTotal.WithLabelValues(errorTypeOther).Inc()
 		h.handleInitializationError(w, r, conn, err)
@@ -98,7 +138,7 @@ func (h *Handler) handleWebSocketConnection(w http.ResponseWriter, r *http.Reque
 	h.registerAndExecuteRunner(r, conn, runner)
 }
 
-func (h *Handler) createRunner(conn *websocket.Conn, duoWorkflowConfig *api.DuoWorkflow, r *http.Request) (*runner, error) {
+func (h *Handler) createRunner(conn websocketConn, duoWorkflowConfig *api.DuoWorkflow, r *http.Request) (*runner, error) {
 	runner, err := newRunner(conn, h.rails, h.backend, h.relativeURLRoot, r, duoWorkflowConfig, h.rdb)
 	if err != nil {
 		return nil, err

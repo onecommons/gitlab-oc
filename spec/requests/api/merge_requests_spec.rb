@@ -3302,6 +3302,20 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
         expect(json_response['description']).to eq('Test description for Test merge_request')
       end
 
+      it 'ignores merge_after when the user cannot set merge request metadata on the target project', :aggregate_failures do
+        post api("/projects/#{forked_project.id}/merge_requests", user2),
+          params: {
+            title: 'Test merge_request',
+            source_branch: 'feature_conflict',
+            target_branch: 'master',
+            target_project_id: project.id,
+            merge_after: '2025-01-09T20:47+0100'
+          }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['merge_after']).to be_nil
+      end
+
       it "does not return 422 when source_branch equals target_branch" do
         expect(project.id).not_to eq(forked_project.id)
         expect(forked_project.forked?).to be_truthy
@@ -3751,6 +3765,23 @@ RSpec.describe API::MergeRequests, :aggregate_failures, feature_category: :sourc
 
         expect(response).to have_gitlab_http_status(:ok)
         expect(json_response['merge_after']).to eq('2025-01-09T19:47:00.000Z')
+      end
+
+      context 'when the user is an assignee without permission to set merge request metadata' do
+        let_it_be(:planner) { create(:user, planner_of: project) }
+
+        before do
+          merge_request.update!(assignees: [planner])
+        end
+
+        it 'ignores merge_after', :aggregate_failures do
+          put api("/projects/#{project.id}/merge_requests/#{merge_request.iid}", planner),
+            params: params.merge(title: 'Updated title')
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['title']).to eq('Updated title')
+          expect(json_response['merge_after']).to be_nil
+        end
       end
     end
 

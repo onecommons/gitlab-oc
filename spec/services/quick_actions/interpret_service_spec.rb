@@ -3797,6 +3797,37 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         end
       end
     end
+
+    context 'with a scope validator' do
+      subject(:service) do
+        described_class.new(container: project, current_user: developer, params: { scope_validator: scope_validator })
+      end
+
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: false) }
+
+      it 'raises when the scope validator does not permit quick actions' do
+        expect { service.execute("text\n/close", issue) }
+          .to raise_error(described_class::QuickActionsNotAllowedError, /close cannot be used with AI workflows/)
+      end
+
+      it 'does not run a quick action that acts while it is interpreted' do
+        merge_request = create(:merge_request, source_project: project)
+        pipeline_service = instance_double(MergeRequests::CreatePipelineService, allowed?: true)
+        allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+
+        expect(pipeline_service).not_to receive(:execute_async)
+        expect { service.execute("text\n/run_pipeline", merge_request) }
+          .to raise_error(described_class::QuickActionsNotAllowedError)
+      end
+
+      context 'when the scope validator permits quick actions' do
+        let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: true) }
+
+        it 'does not raise' do
+          expect { service.execute("text\n/close", issue) }.not_to raise_error
+        end
+      end
+    end
   end
 
   describe '#explain' do
