@@ -95,7 +95,7 @@ module Ci
 
     def self.clone_accessors
       %i[pipeline project ref tag name allow_failure stage_idx
-        when environment description needs_attributes
+        when environment description protected needs_attributes
         scheduling_type ci_stage partition_id resource_group].freeze
     end
 

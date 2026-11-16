@@ -6,8 +6,12 @@ module Gitlab
       class CoverageReportGenerator
         include Gitlab::Utils::StrongMemoize
 
+        # The [accessibility, file_type] of every report artifact #report read
+        attr_reader :source_access
+
         def initialize(pipeline)
           @pipeline = pipeline
+          @source_access = []
         end
 
         def report
@@ -22,6 +26,8 @@ module Gitlab
 
           coverage_report.tap do |coverage_report|
             report_builds.find_each do |build|
+              @source_access |= build.report_access(:coverage)
+
               build.each_report(::Ci::JobArtifact.file_types_for_report(:coverage)) do |file_type, blob|
                 Gitlab::Ci::Parsers.fabricate!(file_type).parse!(
                   blob,

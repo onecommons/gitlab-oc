@@ -11,6 +11,10 @@ module Ci
         { files: coverage_files }
       end
 
+      def readable_by?(user)
+        source_access_readable_by?(user, raw_report[Ci::PipelineArtifact::SOURCE_ACCESS_KEY])
+      end
+
       private
 
       def raw_report

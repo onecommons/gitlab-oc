@@ -40,8 +40,20 @@ module Ci
 
       def head_report
         strong_memoize(:head_report) do
-          pipeline.codequality_reports
+          Gitlab::Ci::Reports::CodequalityReports.new.tap do |codequality_reports|
+            pipeline.latest_report_builds_in_self_and_project_descendants(
+              Ci::JobArtifact.of_report_type(:codequality)
+            ).each do |build|
+              source_access.concat(build.report_access(:codequality))
+              build.collect_codequality_reports!(codequality_reports)
+            end
+          end
         end
+      end
+
+      # The [accessibility, file_type] of every report artifact #head_report read
+      def source_access
+        @source_access ||= []
       end
 
       def base_report(merge_request)
@@ -75,7 +87,9 @@ module Ci
       end
 
       def build_quality_mr_diff_report(mr_diff_report)
-        Gitlab::Json.dump(mr_diff_report.each_with_object({}) do |diff_report, hash|
+        source = { Ci::PipelineArtifact::SOURCE_ACCESS_KEY => source_access.uniq }
+
+        Gitlab::Json.dump(mr_diff_report.each_with_object(source) do |diff_report, hash|
           hash[diff_report.first] = Ci::CodequalityMrDiffReportSerializer.new.represent(diff_report.second) # rubocop: disable CodeReuse/Serializer
         end)
       end

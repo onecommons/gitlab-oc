@@ -20,6 +20,8 @@ module Ci
       pipeline_variables: 'pipeline_variables.json'
     }.freeze
 
+    SOURCE_ACCESS_KEY = 'source_access'
+
     REPORT_TYPES = {
       code_coverage: :raw,
       code_quality_mr_diff: :raw
@@ -81,6 +83,23 @@ module Ci
 
     def present
       super(presenter_class: "Ci::PipelineArtifacts::#{self.file_type.camelize}Presenter".constantize)
+    end
+
+    # A report aggregate records the [accessibility, file_type] of its source
+    # artifacts under SOURCE_ACCESS_KEY when it is built, so later retries,
+    # erasures or expiries of the sources do not change who may read it.
+    # Fails closed for an aggregate built before the sources were recorded.
+    def source_access_readable_by?(user, source_access)
+      return false unless source_access.is_a?(Array) && source_access.present?
+
+      # An unsaved artifact carries only the attributes Ci::JobArtifactPolicy reads.
+      source_access.all? do |accessibility, file_type|
+        ::Ci::JobArtifact.accessibilities.key?(accessibility) &&
+          ::Ci::JobArtifact.file_types.key?(file_type) &&
+          Ability.allowed?(user, :read_job_artifacts,
+            ::Ci::JobArtifact.new(job: ::Ci::Build.new(project: project), accessibility: accessibility,
+              file_type: file_type))
+      end
     end
   end
 end

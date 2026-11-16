@@ -1486,11 +1486,21 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
         context 'when pipeline is on a protected ref' do
           before do
             allow(build.pipeline).to receive(:protected_ref?).and_return(true)
-            allow(build).to receive(:uses_protected_cache?).and_return(false)
+            allow(build).to receive_messages(uses_protected_cache?: false, protected?: true)
           end
 
           it 'uses protected cache even for non-maintainer users' do
             is_expected.to all(a_hash_including(key: a_string_matching(/-protected$/)))
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            before do
+              allow(build).to receive(:protected?).and_return(false)
+            end
+
+            it 'does not use protected cache' do
+              is_expected.to all(a_hash_including(key: a_string_matching(/-non_protected$/)))
+            end
           end
 
           context 'and the caches have fallback keys' do
@@ -1621,6 +1631,38 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     end
   end
 
+  describe '#protected_ref? #security' do
+    let(:build) { build_stubbed(:ci_build, pipeline: pipeline, protected: build_protected) }
+
+    subject { build.protected_ref? }
+
+    where(:build_protected, :pipeline_protected_ref, :expected) do
+      true  | true  | true
+      true  | false | false
+      false | true  | false
+      false | false | false
+      nil   | true  | false
+    end
+
+    with_them do
+      before do
+        allow(pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+      end
+
+      it { is_expected.to eq(expected) }
+    end
+
+    context 'without a pipeline' do
+      let(:build_protected) { true }
+
+      before do
+        allow(build).to receive(:pipeline).and_return(nil)
+      end
+
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe '#uses_protected_cache?' do
     let_it_be(:cache_user) { create(:user) }
 
@@ -1683,7 +1725,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
         context 'when developer triggers pipeline on protected branch' do
           let(:test_build) do
-            create(:ci_build, pipeline: protected_pipeline, user: developer_user, options: { cache: [{ key: 'test-cache' }] })
+            create(:ci_build, :protected, pipeline: protected_pipeline, user: developer_user, options: { cache: [{ key: 'test-cache' }] })
           end
 
           it 'uses protected cache due to branch protection' do
@@ -3460,6 +3502,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'when the branch is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3468,6 +3511,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'when the tag is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3504,6 +3548,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'when the branch is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3512,6 +3557,7 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
       context 'when the tag is protected' do
         before do
           allow(build.pipeline.project).to receive(:protected_for?).with(ref).and_return(true)
+          allow(build).to receive(:protected?).and_return(true)
         end
 
         it { is_expected.to include(protected_variable) }
@@ -3831,7 +3877,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     context 'for the apple_app_store integration' do
       before do
         allow(build.pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+        allow(build).to receive(:protected?).and_return(build_protected)
       end
+
+      let(:build_protected) { pipeline_protected_ref }
 
       let(:apple_app_store_variables) do
         [
@@ -3871,6 +3920,13 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
           context 'when a build is not protected' do
             let(:pipeline_protected_ref) { false }
+
+            include_examples 'does not include the apple_app_store variables'
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            let(:pipeline_protected_ref) { true }
+            let(:build_protected) { false }
 
             include_examples 'does not include the apple_app_store variables'
           end
@@ -3941,7 +3997,10 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
     context 'for the google_play integration' do
       before do
         allow(build.pipeline).to receive(:protected_ref?).and_return(pipeline_protected_ref)
+        allow(build).to receive(:protected?).and_return(build_protected)
       end
+
+      let(:build_protected) { pipeline_protected_ref }
 
       let(:google_play_variables) do
         [
@@ -3977,6 +4036,13 @@ RSpec.describe Ci::Build, feature_category: :continuous_integration, factory_def
 
           context 'when a build is not protected' do
             let(:pipeline_protected_ref) { false }
+
+            include_examples 'does not include the google_play_variables'
+          end
+
+          context 'when the build was created before the ref was protected #security' do
+            let(:pipeline_protected_ref) { true }
+            let(:build_protected) { false }
 
             include_examples 'does not include the google_play_variables'
           end

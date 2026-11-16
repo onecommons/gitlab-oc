@@ -28,7 +28,12 @@ module Gitlab
               variables.concat(job.yaml_variables)
 
               variables.concat(
-                user_defined_variables(options: job.options, environment: environment, job_variables: job.manual_variables)
+                user_defined_variables(
+                  options: job.options,
+                  environment: environment,
+                  protected_ref: protected_ref_for_job?(job),
+                  job_variables: job.manual_variables
+                )
               )
               next
             end
@@ -43,7 +48,12 @@ module Gitlab
             variables.concat(user_variables(job.user))
             variables.concat(job.dependency_variables) if dependencies
             variables.concat(
-              user_defined_variables(options: job.options, environment: environment, job_variables: job.manual_variables)
+              user_defined_variables(
+                options: job.options,
+                environment: environment,
+                protected_ref: protected_ref_for_job?(job),
+                job_variables: job.manual_variables
+              )
             )
             variables.concat(release_variables)
           end
@@ -73,7 +83,8 @@ module Gitlab
             variables.concat(job_attr[:yaml_variables])
             variables.concat(user_variables(user))
             # job.dependency_variables: No need because dependencies are not in the Seed step.
-            variables.concat(user_defined_variables(options: job_attr[:options], environment: environment))
+            # The job doesn't exist yet. It will be created with `protected: pipeline.protected_ref?`.
+            variables.concat(user_defined_variables(options: job_attr[:options], environment: environment, protected_ref: protected_ref?))
             variables.concat(release_variables)
           end
         end
@@ -85,17 +96,19 @@ module Gitlab
 
             variables.concat(project.predefined_variables)
             variables.concat(pipeline_variables_builder.predefined_variables)
-            variables.concat(user_defined_variables(options: {}, environment: nil))
+            variables.concat(user_defined_variables(options: {}, environment: nil, protected_ref: protected_ref?))
           end
         end
 
-        def kubernetes_variables(environment:, token:, kubernetes_namespace:)
+        def kubernetes_variables(environment:, token:, kubernetes_namespace:, protected_ref:)
           ::Gitlab::Ci::Variables::Collection.new.tap do |collection|
             # NOTE: deployment_variables will be removed as part of cleanup for
             # https://gitlab.com/groups/gitlab-org/configure/-/epics/8
             # Until then, we need to make both the old and the new KUBECONFIG contexts available
             collection.concat(deployment_variables(environment, kubernetes_namespace))
-            collection.concat(kubeconfig_variables(environment, kubernetes_namespace, token, collection['KUBECONFIG']&.value))
+            collection.concat(
+              kubeconfig_variables(environment, kubernetes_namespace, token, collection['KUBECONFIG']&.value, protected_ref)
+            )
           end
         end
 
@@ -110,11 +123,13 @@ module Gitlab
           end
         end
 
-        def kubeconfig_variables(environment, kubernetes_namespace, token, kubeconfig_yaml)
+        def kubeconfig_variables(environment, kubernetes_namespace, token, kubeconfig_yaml, protected_ref)
           # kubernetes_namespace is part of the cache key because the value of KUBECONFIG depends on it.
           # And we don't want to use `kubeconfig_yaml` in the cache key because it can be too large.
-          strong_memoize_with(:kubeconfig_variables, environment, token, kubernetes_namespace) do
-            template = ::Ci::GenerateKubeconfigService.new(pipeline, token: token, environment: environment).execute
+          strong_memoize_with(:kubeconfig_variables, environment, token, kubernetes_namespace, protected_ref) do
+            template = ::Ci::GenerateKubeconfigService
+              .new(pipeline, token: token, environment: environment, protected_ref: protected_ref)
+              .execute
             template.merge_yaml(kubeconfig_yaml) if kubeconfig_yaml.present?
 
             next [] unless template.valid?
@@ -136,30 +151,30 @@ module Gitlab
           end
         end
 
-        def secret_instance_variables(only: nil)
-          strong_memoize(:secret_instance_variables) do
+        def secret_instance_variables(protected_ref: protected_ref?, only: nil)
+          strong_memoize_with(:secret_instance_variables, protected_ref) do
             instance_variables_builder
-              .secret_variables(protected_ref: protected_ref?, only: only)
+              .secret_variables(protected_ref: protected_ref, only: only)
           end
         end
 
-        def secret_group_variables(environment:, only: nil)
-          strong_memoize_with(:secret_group_variables, environment) do
+        def secret_group_variables(environment:, protected_ref: protected_ref?, only: nil)
+          strong_memoize_with(:secret_group_variables, environment, protected_ref) do
             group_variables_builder
               .secret_variables(
                 environment: environment,
-                protected_ref: protected_ref?,
+                protected_ref: protected_ref,
                 only: only
               )
           end
         end
 
-        def secret_project_variables(environment:, only: nil)
-          strong_memoize_with(:secret_project_variables, environment) do
+        def secret_project_variables(environment:, protected_ref: protected_ref?, only: nil)
+          strong_memoize_with(:secret_project_variables, environment, protected_ref) do
             project_variables_builder
               .secret_variables(
                 environment: environment,
-                protected_ref: protected_ref?,
+                protected_ref: protected_ref,
                 only: only
               )
           end
@@ -260,7 +275,8 @@ module Gitlab
           kubernetes_variables(
             environment: environment,
             token: nil,
-            kubernetes_namespace: kubernetes_namespace
+            kubernetes_namespace: kubernetes_namespace,
+            protected_ref: pipeline.protected_ref?
           )
         end
 
@@ -268,20 +284,23 @@ module Gitlab
           kubernetes_variables(
             environment: environment,
             token: job.try(:token),
+            # Not `protected_ref_for_job?`: EE overrides the builder's `protected_ref?` to false for
+            # on-demand DAST, and agent access has always used the pipeline's ref check.
+            protected_ref: !!job.protected? && pipeline.protected_ref?,
             kubernetes_namespace: environment ? job.expanded_kubernetes_namespace : nil
             # environment.nil? means also that this is called from `simple_variables`.
           )
         end
 
-        def user_defined_variables(options:, environment:, job_variables: nil) # rubocop:disable Lint/UnusedMethodArgument -- options will be used in EE
+        def user_defined_variables(options:, environment:, protected_ref:, job_variables: nil) # rubocop:disable Lint/UnusedMethodArgument -- options will be used in EE
           only = if pipeline.only_workload_variables?
                    pipeline.workload&.included_ci_variable_names || []
                  end
 
           Gitlab::Ci::Variables::Collection.new.tap do |variables|
-            variables.concat(secret_instance_variables(only: only))
-            variables.concat(secret_group_variables(environment: environment, only: only))
-            variables.concat(secret_project_variables(environment: environment, only: only))
+            variables.concat(secret_instance_variables(protected_ref: protected_ref, only: only))
+            variables.concat(secret_group_variables(environment: environment, protected_ref: protected_ref, only: only))
+            variables.concat(secret_project_variables(environment: environment, protected_ref: protected_ref, only: only))
 
             next if pipeline.only_workload_variables?
 
@@ -305,6 +324,11 @@ module Gitlab
           strong_memoize(:protected_ref) do
             pipeline.protected_ref?
           end
+        end
+
+        # A job's protection is stored at creation, but the ref can change protection later.
+        def protected_ref_for_job?(job)
+          !!job.protected? && protected_ref?
         end
 
         def release

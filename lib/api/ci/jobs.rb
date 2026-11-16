@@ -346,7 +346,7 @@ module API
           agent_authorizations = ::Clusters::Agents::Authorizations::CiAccess::FilterService.new(
             ::Clusters::Agents::Authorizations::CiAccess::Finder.new(project).execute,
             { environment: persisted_environment&.name,
-              protected_ref: pipeline.protected_ref? },
+              protected_ref: current_authenticated_job.protected_ref? },
             pipeline.project
           ).execute
 
