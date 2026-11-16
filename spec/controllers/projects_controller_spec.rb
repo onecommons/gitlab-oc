@@ -1036,6 +1036,47 @@ RSpec.describe ProjectsController, feature_category: :groups_and_projects do
       end
     end
 
+    context 'when updating import_url #security', feature_category: :importers do
+      let(:import_url) { 'https://gitlab.example.com/group/project.git' }
+
+      before do
+        project.add_maintainer(user)
+        sign_in(user)
+      end
+
+      subject(:update_import_url) do
+        put :update, params: { namespace_id: project.namespace, id: project, project: { import_url: import_url } }
+      end
+
+      context 'when import by url is disabled' do
+        before do
+          stub_application_setting(import_sources: ['gitlab_project'])
+        end
+
+        it 'renders the edit page with an alert and does not persist the import configuration' do
+          update_import_url
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response).to render_template(:edit)
+          expect(flash[:alert]).to eq('git import source is disabled')
+          expect(project.reload).to have_attributes(import_url: nil, import_type: nil)
+        end
+      end
+
+      context 'when import by url is enabled' do
+        before do
+          stub_application_setting(import_sources: ['git'])
+        end
+
+        it 'persists the import configuration' do
+          update_import_url
+
+          expect(response).to have_gitlab_http_status(:found)
+          expect(project.reload).to have_attributes(import_url: import_url, import_type: 'git')
+        end
+      end
+    end
+
     context 'when updating boolean values on project_settings' do
       using RSpec::Parameterized::TableSyntax
 

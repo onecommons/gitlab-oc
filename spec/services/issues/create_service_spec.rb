@@ -396,6 +396,29 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         end
       end
 
+      context 'when discussion_locked is provided' do
+        let(:opts) { { title: 'Locked issue', label_ids: labels.map(&:id), discussion_locked: true } }
+
+        context 'when current user is a guest' do
+          it 'sets metadata but does not lock the discussion', :aggregate_failures do
+            expect(issue).to be_persisted
+            expect(issue.labels).to match_array(labels)
+            expect(issue).not_to be_discussion_locked
+          end
+        end
+
+        context 'when current user is a reporter' do
+          let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+          let(:service) { described_class.new(container: project, current_user: reporter, params: opts) }
+
+          it 'locks the discussion', :aggregate_failures do
+            expect(issue).to be_persisted
+            expect(issue).to be_discussion_locked
+          end
+        end
+      end
+
       it 'moves the issue to the end, in an asynchronous worker' do
         expect(Issues::PlacementWorker).to receive(:perform_async).with({ 'namespace_id' => group.id })
 

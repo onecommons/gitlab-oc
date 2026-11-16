@@ -16,10 +16,12 @@ module Tasks
           #   - `download_code` via `Gitlab::GitAccess` (git protocol commands)
           #   - `create_editor_telemetry` via `EventForwardController`
           #   - `read_dependency_proxy` via `Auth::ContainerProxyAuthenticationService` (dependency proxy JWT flow)
+          #   - `use_kubernetes_api_proxy` via `Clusters::Agents::AuthorizeProxyUserService` (KAS proxy user flow)
           GRANULAR_TOKEN_NON_API_CONSUMERS = Set[
             :download_code,
             :create_editor_telemetry,
-            :read_dependency_proxy
+            :read_dependency_proxy,
+            :use_kubernetes_api_proxy
           ].freeze
 
           def initialize

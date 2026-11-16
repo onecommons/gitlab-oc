@@ -27,7 +27,8 @@ module Gitlab
 
       def lfs_deploy_token?(for_project)
         type == :lfs_deploy_token &&
-          actor.try(:has_access_to?, for_project)
+          actor.try(:has_access_to?, for_project) &&
+          for_project.repository_access_level != ::ProjectFeature::DISABLED
       end
 
       def success?

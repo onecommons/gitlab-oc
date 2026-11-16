@@ -107,7 +107,11 @@ module Packages
       def project_ids_cte
         return unless use_project_ids_cte?
 
-        query = projects_visible_to_user_including_public_registries(@current_user, within_group: @project_or_group)
+        query = projects_visible_to_user_including_public_registries(
+          @current_user,
+          within_group: @project_or_group,
+          with_package_registry_enabled: true
+        )
 
         Gitlab::SQL::CTE.new(:project_ids, query.select(:id))
       end

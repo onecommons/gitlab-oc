@@ -74,6 +74,24 @@ RSpec.describe NotePolicy, feature_category: :team_planning do
           it_behaves_like 'a discussion with a private noteable'
         end
       end
+
+      context 'when a note on the same commit exists in another project', :request_store do
+        let_it_be(:public_project) { create(:project, :public, :repository) }
+        let_it_be(:private_project) { create(:project, :private, :repository) }
+        let_it_be(:sha) { public_project.repository.head_commit.id }
+        let_it_be(:public_note) { create(:note_on_commit, project: public_project, commit_id: sha) }
+        let_it_be(:private_note) { create(:note_on_commit, project: private_project, commit_id: sha) }
+
+        it 'checks each note against its own project when the public note is checked first' do
+          expect(Ability.allowed?(user, :read_note, public_note)).to be(true)
+          expect(Ability.allowed?(user, :read_note, private_note)).to be(false)
+        end
+
+        it 'checks each note against its own project when the private note is checked first' do
+          expect(Ability.allowed?(user, :read_note, private_note)).to be(false)
+          expect(Ability.allowed?(user, :read_note, public_note)).to be(true)
+        end
+      end
     end
 
     context 'when the noteable is a Design' do

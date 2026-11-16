@@ -108,4 +108,23 @@ RSpec.describe 'Create an issue', feature_category: :team_planning do
         errors: ['Only one of [labels, labelIds] arguments is allowed at the same time.']
     end
   end
+
+  context 'when user is a guest' do
+    let(:mutation) do
+      graphql_mutation(:createIssue, { 'projectPath' => project.full_path, 'title' => 'new title', 'locked' => true })
+    end
+
+    before do
+      project.add_guest(current_user)
+    end
+
+    it 'creates the issue without locking the discussion', :aggregate_failures do
+      expect do
+        post_graphql_mutation(mutation, current_user: current_user)
+      end.to change { Issue.count }.by(1)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(mutation_response['issue']).to include('discussionLocked' => false)
+    end
+  end
 end

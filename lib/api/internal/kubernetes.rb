@@ -107,7 +107,9 @@ module API
             agent = ::Clusters::Agent.find(params[:agent_id])
             unauthorized!('Feature disabled for agent') unless ::Gitlab::Kas::UserAccess.enabled?
 
-            service_response = ::Clusters::Agents::AuthorizeProxyUserService.new(user, agent).execute
+            personal_access_token = access_token if params[:access_type] == 'personal_access_token'
+            service_response = ::Clusters::Agents::AuthorizeProxyUserService
+              .new(user, agent, personal_access_token: personal_access_token).execute
             render_api_error!(service_response[:message], service_response[:reason]) unless service_response.success?
 
             set_feature_flag_header_for_agent(user: user, agent: agent)

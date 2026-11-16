@@ -39,7 +39,11 @@ module Packages
 
       override :group_packages
       def group_packages
-        packages_visible_to_user_including_public_registries(@current_user, within_group: @project_or_group)
+        packages_visible_to_user_including_public_registries(
+          @current_user,
+          within_group: @project_or_group,
+          with_package_registry_enabled: true
+        )
       end
 
       def client_forces_normalized_version?

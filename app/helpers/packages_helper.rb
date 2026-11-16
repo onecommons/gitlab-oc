@@ -24,7 +24,7 @@ module PackagesHelper
   end
 
   def terraform_module_presenter(package)
-    presenter = ::Packages::TerraformModule::PackagePresenter.new(package)
+    presenter = ::Packages::TerraformModule::PackagePresenter.new(package, current_user)
     presenter.to_json
   end
 

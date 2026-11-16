@@ -25,14 +25,14 @@ module Ci
     end
 
     def calculate_reactive_cache(sha, ref)
-      config = ::Gitlab::Ci::ProjectConfig.new(project: project, sha: sha)
+      return {} unless project_ref_contains_sha?(sha)
 
-      return empty_config_result unless config.exists?
-      return empty_config_result unless project_ref_contains_sha?(sha)
+      config = ::Gitlab::Ci::ProjectConfig.new(project: project, sha: sha)
+      return additional_variables(sha, ref) unless config.exists?
 
       result = build_ci_config(sha, ref, config)
 
-      result.valid? ? extract_variables(result) : {}
+      result.valid? ? result.variables_with_prefill_data.merge(additional_variables(sha, ref)) : {}
     rescue Gitlab::Ci::Config::ConfigError
       {}
     end
@@ -55,12 +55,7 @@ module Ci
     end
 
     # Overridden in EE
-    def extract_variables(result)
-      result.variables_with_prefill_data
-    end
-
-    # Overridden in EE
-    def empty_config_result
+    def additional_variables(_sha, _ref)
       {}
     end
 

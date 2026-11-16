@@ -4,6 +4,7 @@ module Projects
   class ImportService < BaseService
     Error = Class.new(StandardError)
     PermissionError = Class.new(StandardError)
+    ImportSourceDisabledError = Class.new(Error)
 
     # Returns true if this importer is supposed to perform its work in the
     # background.
@@ -16,6 +17,8 @@ module Projects
     end
 
     def execute
+      validate_import_source_enabled!
+
       track_start_import
 
       preallocate_iids
@@ -43,7 +46,12 @@ module Projects
       error(
         s_(
           "ImportProjects|Error importing repository %{project_safe_import_url} into %{project_full_path} - %{message}"
-        ) % { project_safe_import_url: project.safe_import_url, project_full_path: project.full_path, message: message }
+        ) % {
+          project_safe_import_url: project.safe_import_url,
+          project_full_path: project.full_path,
+          message: message
+        },
+        pass_back: { import_source_disabled: e.is_a?(ImportSourceDisabledError) }
       )
     end
 
@@ -69,6 +77,17 @@ module Projects
 
     def after_execute_hook
       # Defined in EE::Projects::ImportService
+    end
+
+    def validate_import_source_enabled!
+      return if Gitlab::ImportSources.pull_mirror?(project)
+
+      # A mirror that's unlicensed, unavailable, or on CE after a downgrade still clones its import_url
+      import_type = Gitlab::ImportSources.effective_import_type(project) || ('git' if project[:mirror])
+      return if Gitlab::ImportSources.enabled?(import_type)
+
+      raise ImportSourceDisabledError,
+        format(s_('ImportProjects|%{import_type} import source is disabled'), import_type: import_type)
     end
 
     def track_start_import

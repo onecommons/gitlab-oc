@@ -41709,6 +41709,9 @@ msgstr ""
 msgid "ImportHistory|%{groupName} import history"
 msgstr ""
 
+msgid "ImportProjects|%{import_type} import source is disabled"
+msgstr ""
+
 msgid "ImportProjects|%{provider} rate limit exceeded. Try again later"
 msgstr ""
 
@@ -84562,6 +84565,9 @@ msgstr ""
 msgid "Update your project name, description, avatar, and topics. %{link_start}Learn more about projects%{link_end}."
 msgstr ""
 
+msgid "UpdateProject|%{import_type} import source is disabled"
+msgstr ""
+
 msgid "UpdateProject|Are you sure you want to prune unreachable objects?"
 msgstr ""
 
@@ -95850,6 +95856,9 @@ msgid "mrWidget|Your password"
 msgstr ""
 
 msgid "multi-project"
+msgstr ""
+
+msgid "must be 1 day in the future at the most"
 msgstr ""
 
 msgid "must be 254 characters or less."

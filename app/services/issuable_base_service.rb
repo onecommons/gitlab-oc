@@ -96,8 +96,9 @@ class IssuableBaseService < ::BaseContainerService
       params.delete(:start_date)
       params.delete(:canonical_issue_id)
       params.delete(:project)
-      params.delete(:discussion_locked)
     end
+
+    params.delete(:discussion_locked) unless can_admin_issuable?(issuable)
 
     # confidential attribute is a special type of metadata and needs to be allowed to be set
     # by non-members on issues in public projects so that security issues can be reported as confidential.

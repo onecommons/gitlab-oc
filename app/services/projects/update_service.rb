@@ -89,12 +89,33 @@ module Projects
         raise_validation_error(s_('UpdateProject|New visibility level not allowed!'))
       end
 
+      validate_import_source_enabled
       validate_default_branch_change
       validate_renaming_project_with_tags
       validate_restrict_user_defined_variables_change
       validate_pages_primary_domain
       validate_pages_access_level
       validate_ci_inbound_job_token_scope_change
+    end
+
+    def validate_import_source_enabled
+      return if params[:import_url].blank? && params[:username_only_import_url].blank?
+
+      mirror_after_update =
+        if params.key?(:mirror)
+          ::Gitlab::Utils.to_boolean(params[:mirror])
+        else
+          ::Gitlab::ImportSources.pull_mirror?(project)
+        end
+
+      return if mirror_after_update
+
+      import_type = params[:import_type].presence || 'git'
+      return if ::Gitlab::ImportSources.enabled?(import_type)
+
+      message = format(s_('UpdateProject|%{import_type} import source is disabled'), import_type: import_type)
+      project.errors.add(:base, :import_source_disabled, message: message)
+      raise_validation_error(message)
     end
 
     def validate_ci_inbound_job_token_scope_change

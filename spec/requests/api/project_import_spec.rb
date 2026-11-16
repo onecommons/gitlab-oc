@@ -773,8 +773,28 @@ RSpec.describe API::ProjectImport, :aggregate_failures, feature_category: :impor
     let(:path) { api("/projects/#{project.id}/import/git", user) }
     let(:params) { { import_url: 'https://github.com/vim/vim.git' } }
 
+    before do
+      stub_application_setting(import_sources: ['git'])
+    end
+
     it_behaves_like 'requires authentication' do
       subject { post api("/projects/#{project.id}/import/git", nil), params: params }
+    end
+
+    context 'when git import_sources is disabled #security' do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+        project.import_state.update!(status: :failed)
+      end
+
+      it 'returns 403 and does not schedule the import' do
+        expect(RepositoryImportWorker).not_to receive(:perform_async)
+
+        post path, params: params
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(project.import_state.reload).to be_failed
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions', :create_project_import do

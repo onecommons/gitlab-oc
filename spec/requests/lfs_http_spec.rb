@@ -13,6 +13,17 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
   let_it_be_with_reload(:project) { create(:project, :empty_repo) }
   let_it_be(:user) { create(:user) }
 
+  shared_context 'with repository feature disabled' do
+    before do
+      # Re-fetched because `let_it_be` deep-freezes the project's loaded associations
+      ProjectFeature.find_by!(project_id: project.id).update!(
+        repository_access_level: ProjectFeature::DISABLED,
+        merge_requests_access_level: ProjectFeature::DISABLED,
+        builds_access_level: ProjectFeature::DISABLED
+      )
+    end
+  end
+
   context 'with projects' do
     it_behaves_like 'LFS http requests' do
       let_it_be_with_reload(:other_project) { create(:project, :empty_repo) }
@@ -149,6 +160,12 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
           end
 
           it_behaves_like 'LFS http 200 blob response'
+
+          context 'when repository feature is disabled' do
+            include_context 'with repository feature disabled'
+
+            it_behaves_like 'LFS http 404 response'
+          end
         end
 
         context 'when using a user key (LFSToken)' do
@@ -477,6 +494,24 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
             end
           end
 
+          context 'when using a deploy key' do
+            let_it_be(:key) { create(:deploy_key) }
+
+            let(:authorization) { authorize_deploy_key }
+
+            before do
+              project.deploy_keys << key
+            end
+
+            it_behaves_like 'an authorized request', renew_authorization: false
+
+            context 'when repository feature is disabled' do
+              include_context 'with repository feature disabled'
+
+              it_behaves_like 'LFS http 404 response'
+            end
+          end
+
           context 'when build is authorized as' do
             let(:authorization) { authorize_ci_project }
 
@@ -725,6 +760,12 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               it_behaves_like 'pushes new LFS objects', renew_authorization: false
+
+              context 'when repository feature is disabled' do
+                include_context 'with repository feature disabled'
+
+                it_behaves_like 'LFS http 404 response'
+              end
             end
           end
 

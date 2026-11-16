@@ -156,6 +156,14 @@ RSpec.describe Packages::Nuget::SearchService, feature_category: :package_regist
         end
 
         it_behaves_like 'handling all the conditions'
+
+        context 'when the project package registry is disabled' do
+          before do
+            Project.find(project.id).project_feature.update!(package_registry_access_level: ::ProjectFeature::DISABLED)
+          end
+
+          it { expect_search_results 0, [] }
+        end
       end
 
       context 'when user is not a group member' do
