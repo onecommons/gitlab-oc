@@ -55,6 +55,16 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
 
       it_behaves_like 'creating or updating a pipeline coverage report'
 
+      it 'records the access of every source report, including those of failed builds' do
+        create(:ci_job_artifact, :cobertura, :maintainer_only_access,
+          job: create(:ci_build, :failed, pipeline: pipeline, project: project))
+
+        subject
+
+        content = Gitlab::Json::SafeParser.parse(pipeline.reload.pipeline_artifacts.first.file.read)
+        expect(content['source_access']).to contain_exactly(%w[public cobertura], %w[maintainer cobertura])
+      end
+
       it "artifact has pipeline's locked status" do
         subject
 
@@ -69,6 +79,16 @@ RSpec.describe Ci::PipelineArtifacts::CoverageReportService, feature_category: :
       let_it_be(:child_pipeline) { create(:ci_pipeline, :with_coverage_reports, project: project, child_of: pipeline) }
 
       it_behaves_like 'creating or updating a pipeline coverage report'
+
+      it "records the access of the child pipeline's source reports" do
+        create(:ci_job_artifact, :cobertura, :maintainer_only_access,
+          job: create(:ci_build, :success, pipeline: child_pipeline, project: project))
+
+        subject
+
+        content = Gitlab::Json::SafeParser.parse(pipeline.reload.pipeline_artifacts.first.file.read)
+        expect(content['source_access']).to include(%w[maintainer cobertura])
+      end
     end
 
     context 'when pipeline has existing pipeline artifact for coverage report' do

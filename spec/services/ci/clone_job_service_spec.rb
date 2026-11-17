@@ -23,7 +23,7 @@ RSpec.describe Ci::CloneJobService, feature_category: :continuous_integration do
       create(:ci_bridge, :success, :resource_group,
         pipeline: pipeline, downstream: downstream_project,
         description: 'a trigger job', stage_id: stage.id,
-        environment: 'production')
+        environment: 'production', protected: true)
     end
 
     let(:clone_accessors) { ::Ci::Bridge.clone_accessors }

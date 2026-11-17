@@ -2310,12 +2310,12 @@ class MergeRequest < ApplicationRecord
   # result type, which is handled by the controller's #reports_response.
   # we should minimize mistakes by isolating the common parts.
   # issue: https://gitlab.com/gitlab-org/gitlab/issues/34224
-  def find_coverage_reports
+  def find_coverage_reports(current_user = nil)
     unless has_coverage_reports?
       return { status: :error, status_reason: 'This merge request does not have coverage reports' }
     end
 
-    compare_reports(Ci::GenerateCoverageReportsService)
+    compare_reports(Ci::GenerateCoverageReportsService, current_user)
   end
 
   def has_codequality_mr_diff_report?
@@ -2326,12 +2326,12 @@ class MergeRequest < ApplicationRecord
   # result type, which is handled by the controller's #reports_response.
   # we should minimize mistakes by isolating the common parts.
   # issue: https://gitlab.com/gitlab-org/gitlab/issues/34224
-  def find_codequality_mr_diff_reports
+  def find_codequality_mr_diff_reports(current_user = nil)
     unless has_codequality_mr_diff_report?
       return { status: :error, status_reason: 'This merge request does not have codequality mr diff reports' }
     end
 
-    compare_reports(Ci::GenerateCodequalityMrDiffReportService)
+    compare_reports(Ci::GenerateCodequalityMrDiffReportService, current_user)
   end
 
   def has_codequality_reports?
@@ -2368,12 +2368,12 @@ class MergeRequest < ApplicationRecord
   # result type, which is handled by the controller's #reports_response.
   # we should minimize mistakes by isolating the common parts.
   # issue: https://gitlab.com/gitlab-org/gitlab/issues/34224
-  def find_exposed_artifacts
+  def find_exposed_artifacts(current_user = nil)
     unless has_exposed_artifacts?
       return { status: :error, status_reason: 'This merge request does not have exposed artifacts' }
     end
 
-    compare_reports(Ci::GenerateExposedArtifactsReportService)
+    compare_reports(Ci::GenerateExposedArtifactsReportService, current_user)
   end
 
   # TODO: consider renaming this as with exposed artifacts we generate reports,

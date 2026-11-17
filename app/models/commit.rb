@@ -560,6 +560,11 @@ class Commit
     "commit:#{sha}"
   end
 
+  # The same SHA can exist in several repositories, so include the container in the policy cache key.
+  def declarative_policy_subject_key
+    "#{self.class.name}:#{container.class.name}:#{container.try(:id)}:#{id}"
+  end
+
   def readable_by?(user)
     Ability.allowed?(user, :read_commit, self)
   end

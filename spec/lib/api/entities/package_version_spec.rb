@@ -52,6 +52,25 @@ RSpec.describe API::Entities::PackageVersion, feature_category: :package_registr
     context 'without a user' do
       let(:user) { nil }
 
+      before do
+        project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
+      end
+
+      it { is_expected.not_to include(:pipeline) }
+    end
+
+    context 'when the pipeline belongs to a private project the user cannot read' do
+      let_it_be(:cross_project_package) { create(:npm_package, project: project) }
+
+      before_all do
+        create(:package_build_info, package: cross_project_package,
+          pipeline: create(:ci_pipeline, project: create(:project, :private)))
+      end
+
+      subject(:package_version) do
+        described_class.new(cross_project_package).as_json(namespace: project.namespace, user: user)
+      end
+
       it { is_expected.not_to include(:pipeline) }
     end
   end

@@ -225,7 +225,27 @@ module QuickActions
       end.compact
     end
 
+    def check_quick_actions_availability(command_names)
+      return if skip_quick_actions_check?(command_names)
+      return if params[:scope_validator].permit_quick_actions?
+
+      blocked = command_names.reject { |name| allowed_ai_quick_action?(name) }
+      return if blocked.empty?
+
+      raise QuickActionsNotAllowedError, "Quick actions #{blocked.join(', ')} cannot be used with AI workflows or MCP."
+    end
+
+    def allowed_ai_quick_action?(_name)
+      false
+    end
+
+    def skip_quick_actions_check?(command_names)
+      command_names.blank? || params[:scope_validator].blank?
+    end
+
     def extract_updates(commands)
+      check_quick_actions_availability(command_names(commands))
+
       commands.each do |name, arg|
         definition = self.class.definition_by_name(name)
         next unless definition

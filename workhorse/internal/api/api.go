@@ -168,6 +168,9 @@ type DuoWorkflow struct {
 	// ServerCapabilities is a list of capability strings provided by Rails.
 	ServerCapabilities  []string
 	TimeoutHTTPRequests bool
+	// WorkflowID is the workflow Rails authorized this request for. The
+	// client's StartWorkflowRequest must name it.
+	WorkflowID string
 }
 
 // Response represents a structure containing various GitLab-related environment variables.

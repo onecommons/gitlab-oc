@@ -11,6 +11,10 @@ module RapidDiffs
       }
     end
 
+    expose :has_encoded_file_paths do |diffs_resource, _|
+      encoded_file_paths?(diffs_resource)
+    end
+
     expose :overflow, if: ->(diffs_resource, _) {
       overflow_safe?(diffs_resource.diff_files)
     } do |diffs_resource, options|
@@ -22,6 +26,15 @@ module RapidDiffs
     end
 
     private
+
+    def encoded_file_paths?(diffs_resource)
+      return true if diffs_resource.raw_diff_files.any? { |diff_file| diff_file.diff.encoded_file_path }
+
+      # Context commit diffs are requested by their stored, already re-encoded paths,
+      # so Gitaly never returns the files whose raw paths are not valid UTF-8.
+      diffable = diffs_resource.diffable
+      diffable.is_a?(::ContextCommitsDiff) && diffable.has_encoded_file_paths?
+    end
 
     def overflow_safe?(diff_collection)
       diff_collection.collapsed_safe_limits? ||

@@ -88,7 +88,7 @@ RSpec.describe Ci::Bridge, feature_category: :continuous_integration do
     it 'returns the correct list of attributes to clone' do
       expected_accessors = %i[
         pipeline project ref tag name allow_failure stage_idx
-        when environment description needs_attributes
+        when environment description protected needs_attributes
         scheduling_type ci_stage partition_id resource_group
       ]
 

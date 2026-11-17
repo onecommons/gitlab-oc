@@ -86,6 +86,7 @@ module LfsRequest
 
   def deploy_token_can_download_code?
     deploy_token.present? &&
+      deploy_tokens_and_keys_allowed? &&
       deploy_token.has_access_to?(project) &&
       deploy_token.read_repository?
   end
@@ -108,7 +109,12 @@ module LfsRequest
   end
 
   def lfs_deploy_token?
-    authentication_result.lfs_deploy_token?(project)
+    deploy_tokens_and_keys_allowed? && authentication_result.lfs_deploy_token?(project)
+  end
+
+  # Mirrors GitAccess#deploy_key? / #deploy_token?, which LFS requests bypass
+  def deploy_tokens_and_keys_allowed?
+    Gitlab::ExternalAuthorization.allow_deploy_tokens_and_deploy_keys?
   end
 
   def user_can_download_code?

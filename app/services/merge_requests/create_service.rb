@@ -15,7 +15,9 @@ module MergeRequests
 
       created_merge_request = create(merge_request)
 
-      UpdateMergeScheduleService.new(created_merge_request, merge_after: merge_after).execute
+      if can_set_issuable_metadata?(created_merge_request)
+        UpdateMergeScheduleService.new(created_merge_request, merge_after: merge_after).execute
+      end
 
       created_merge_request
     end

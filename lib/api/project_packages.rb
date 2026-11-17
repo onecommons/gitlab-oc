@@ -122,7 +122,10 @@ module API
           package.build_infos.without_empty_pipelines,
           paginator_params: { per_page: declared_params[:per_page], cursor: declared_params[:cursor] }
         ) do |results|
-          ::Packages::PipelinesFinder.new(results.map(&:pipeline_id)).execute
+          # A pipeline can belong to another project when published with a cross-project CI_JOB_TOKEN.
+          ::Packages::PipelinesFinder.new(results.map(&:pipeline_id)).execute.select do |pipeline|
+            pipeline.project_id == user_project.id || Ability.allowed?(current_user, :read_pipeline, pipeline)
+          end
         end
 
         present pipelines, with: ::API::Entities::Package::Pipeline, user: current_user

@@ -30,6 +30,10 @@ RSpec.describe BlobViewer::Markup, :aggregate_failures, feature_category: :markd
       it 'includes use_filename_in_anchor: true' do
         expect(subject.banzai_render_context[:use_filename_in_anchor]).to be(true)
       end
+
+      it 'scopes the repository to the snippet' do
+        expect(subject.banzai_render_context[:repository]).to eq(snippet.repository)
+      end
     end
 
     context 'when blob container is nil' do

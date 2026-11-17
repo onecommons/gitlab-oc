@@ -68,7 +68,12 @@ module API
       end
 
       def can_read_pipeline?(package, opts)
-        Ability.allowed?(opts[:user], :read_pipeline, package.project)
+        return false unless Ability.allowed?(opts[:user], :read_pipeline, package.project)
+
+        # The pipeline can belong to another project when published with a cross-project CI_JOB_TOKEN.
+        pipeline = package.pipeline
+        pipeline.nil? || pipeline.project_id == package.project_id ||
+          Ability.allowed?(opts[:user], :read_pipeline, pipeline)
       end
     end
   end

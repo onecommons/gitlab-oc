@@ -717,6 +717,45 @@ RSpec.describe API::Internal::Kubernetes, feature_category: :deployment_manageme
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
+
+      context 'with a granular token' do
+        let(:token_boundary) { configuration_project }
+        let(:personal_access_token) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(token_boundary),
+            permissions: [:use_kubernetes_api_proxy])
+        end
+
+        before do
+          deployment_project.add_member(user, :developer)
+        end
+
+        it 'returns 200 when the token is scoped to the agent project' do
+          configuration_project.add_member(user, :guest)
+
+          send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+          expect(response).to have_gitlab_http_status(:success)
+        end
+
+        context 'when the token is scoped to a different project' do
+          let(:token_boundary) { deployment_project }
+
+          it 'returns 404 when the user cannot read the agent project' do
+            send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+
+          it 'returns 403 when the user can read the agent project', :aggregate_failures do
+            configuration_project.add_member(user, :guest)
+
+            send_request(params: { agent_id: agent.id, access_type: 'personal_access_token', access_key: personal_access_token.token })
+
+            expect(response).to have_gitlab_http_status(:forbidden)
+            expect(json_response['message']).to include('Kubernetes API Proxy: Use')
+          end
+        end
+      end
     end
 
     context 'when the access type is session_cookie' do

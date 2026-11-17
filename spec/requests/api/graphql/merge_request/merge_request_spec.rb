@@ -28,6 +28,53 @@ RSpec.describe 'Query.merge_request(id)', feature_category: :code_review_workflo
     end
   end
 
+  context 'when the merge request comes from a private fork' do
+    include ProjectForksHelper
+
+    let_it_be(:target_project) { create(:project, :repository, :public) }
+    let_it_be(:fork_owner) { create(:user) }
+    let_it_be(:forked_project) do
+      fork_project(target_project, fork_owner, repository: true).tap do |fork|
+        fork.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+      end
+    end
+
+    let_it_be(:fork_merge_request, freeze: false) do
+      create(:merge_request, source_project: forked_project, target_project: target_project,
+        source_branch: 'feature', target_branch: 'master')
+    end
+
+    let(:merge_request_params) { { 'id' => global_id_of(fork_merge_request) } }
+
+    before do
+      sha = fork_merge_request.commit_shas.first
+
+      create(:note_on_commit, project: target_project, commit_id: sha, note: 'target commit comment',
+        created_at: 2.minutes.ago)
+      create(:note_on_commit, project: forked_project, commit_id: sha, note: 'private fork commit comment',
+        created_at: 1.minute.ago)
+
+      # Building discussions loads commit notes' commits from Gitaly, which this field doesn't declare.
+      allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).and_call_original
+      allow(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(having_attributes(message: a_string_including('discussions unexpectedly calls Gitaly')))
+    end
+
+    it 'does not return the fork commit notes to users who cannot read the fork', :aggregate_failures do
+      field_selection = 'discussions { nodes { notes { nodes { body } } } }'
+
+      post_graphql(graphql_query_for('mergeRequest', merge_request_params, field_selection),
+        current_user: create(:user))
+
+      bodies = graphql_dig_at(merge_request_data, :discussions, :nodes)
+        .flat_map { |discussion| discussion['notes']['nodes'] }
+        .pluck('body')
+
+      expect(bodies).to include('target commit comment')
+      expect(bodies).not_to include('private fork commit comment')
+    end
+  end
+
   context 'when the user does have access' do
     before do
       project.add_reporter(current_user)

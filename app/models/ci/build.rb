@@ -769,13 +769,13 @@ module Ci
     def apple_app_store_variables
       return [] unless apple_app_store_integration.try(:activated?)
 
-      Gitlab::Ci::Variables::Collection.new(apple_app_store_integration.ci_variables(protected_ref: pipeline.protected_ref?))
+      Gitlab::Ci::Variables::Collection.new(apple_app_store_integration.ci_variables(protected_ref: protected_ref?))
     end
 
     def google_play_variables
       return [] unless google_play_integration.try(:activated?)
 
-      Gitlab::Ci::Variables::Collection.new(google_play_integration.ci_variables(protected_ref: pipeline.protected_ref?))
+      Gitlab::Ci::Variables::Collection.new(google_play_integration.ci_variables(protected_ref: protected_ref?))
     end
 
     def diffblue_cover_variables
@@ -908,6 +908,12 @@ module Ci
           authz_cache[key] = Ability.allowed?(user, :read_job_artifacts, artifact)
         end
       end
+    end
+
+    # The [accessibility, file_type] of every `report_type` report artifact on this build.
+    def report_access(report_type)
+      job_artifacts_for_types(::Ci::JobArtifact.file_types_for_report(report_type))
+        .map { |artifact| [artifact.accessibility, artifact.file_type] }
     end
 
     def ensure_trace_metadata!
@@ -1361,6 +1367,12 @@ module Ci
       super
     end
 
+    # Protection is stored when the job is created, but the ref can be protected or
+    # unprotected later. Grant protected-ref resources only when both agree.
+    def protected_ref?
+      !!protected? && !!pipeline&.protected_ref?
+    end
+
     def uses_protected_cache?
       return false unless user
       return false unless project.ci_separated_caches
@@ -1434,7 +1446,7 @@ module Ci
     def cache_suffix_for(entry)
       return 'non_protected' if entry[:unprotect]
       return 'protected' if uses_protected_cache?
-      return 'protected' if pipeline&.protected_ref?
+      return 'protected' if protected_ref?
 
       'non_protected'
     end

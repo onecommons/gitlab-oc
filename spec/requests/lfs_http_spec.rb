@@ -5,6 +5,7 @@ require 'spec_helper'
 RSpec.describe 'Git LFS API and storage', feature_category: :source_code_management do
   using RSpec::Parameterized::TableSyntax
 
+  include ExternalAuthorizationServiceHelpers
   include LfsHttpHelpers
   include ProjectForksHelper
   include WorkhorseHelpers
@@ -12,6 +13,23 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
 
   let_it_be_with_reload(:project) { create(:project, :empty_repo) }
   let_it_be(:user) { create(:user) }
+
+  shared_context 'with repository feature disabled' do
+    before do
+      # Re-fetched because `let_it_be` deep-freezes the project's loaded associations
+      ProjectFeature.find_by!(project_id: project.id).update!(
+        repository_access_level: ProjectFeature::DISABLED,
+        merge_requests_access_level: ProjectFeature::DISABLED,
+        builds_access_level: ProjectFeature::DISABLED
+      )
+    end
+  end
+
+  shared_context 'with deploy tokens and keys blocked by external authorization' do
+    before do
+      allow(Gitlab::ExternalAuthorization).to receive(:allow_deploy_tokens_and_deploy_keys?).and_return(false)
+    end
+  end
 
   context 'with projects' do
     it_behaves_like 'LFS http requests' do
@@ -149,6 +167,18 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
           end
 
           it_behaves_like 'LFS http 200 blob response'
+
+          context 'when repository feature is disabled' do
+            include_context 'with repository feature disabled'
+
+            it_behaves_like 'LFS http 404 response'
+          end
+
+          context 'when external authorization blocks deploy keys' do
+            include_context 'with deploy tokens and keys blocked by external authorization'
+
+            it_behaves_like 'LFS http 404 response'
+          end
         end
 
         context 'when using a user key (LFSToken)' do
@@ -474,6 +504,38 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               let(:deploy_token) { create(:deploy_token, projects: [project]) }
 
               it_behaves_like 'an authorized request', renew_authorization: false
+
+              context 'when external authorization blocks deploy tokens' do
+                include_context 'with deploy tokens and keys blocked by external authorization'
+
+                it_behaves_like 'LFS http 404 response'
+              end
+
+              context 'when external authorization is enabled with a service URL' do
+                before do
+                  enable_external_authorization_service_check
+                end
+
+                it_behaves_like 'LFS http 404 response'
+              end
+            end
+          end
+
+          context 'when using a deploy key' do
+            let_it_be(:key) { create(:deploy_key) }
+
+            let(:authorization) { authorize_deploy_key }
+
+            before do
+              project.deploy_keys << key
+            end
+
+            it_behaves_like 'an authorized request', renew_authorization: false
+
+            context 'when repository feature is disabled' do
+              include_context 'with repository feature disabled'
+
+              it_behaves_like 'LFS http 404 response'
             end
           end
 
@@ -725,6 +787,19 @@ RSpec.describe 'Git LFS API and storage', feature_category: :source_code_managem
               end
 
               it_behaves_like 'pushes new LFS objects', renew_authorization: false
+
+              context 'when repository feature is disabled' do
+                include_context 'with repository feature disabled'
+
+                it_behaves_like 'LFS http 404 response'
+              end
+
+              context 'when external authorization blocks deploy keys' do
+                include_context 'with deploy tokens and keys blocked by external authorization'
+
+                # 403 rather than 404 because this project is public, so its existence is not secret
+                it_behaves_like 'LFS http 403 response'
+              end
             end
           end
 

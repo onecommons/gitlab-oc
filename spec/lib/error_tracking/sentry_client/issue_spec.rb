@@ -115,6 +115,24 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
       it_behaves_like 'has correct external_url'
     end
 
+    context 'when stats.24h contains malicious non-numeric values' do
+      let(:sentry_api_response) do
+        issues_sample_response.first(1).each do |issue|
+          issue[:stats]['24h'] = [
+            { time: 1546437600, count: { value: 10, tooltip: { trigger: 'item', formatter: '<img src=x>' } } },
+            { time: { malicious: 'object' }, count: 3 },
+            'malformed-non-collection-point',
+            { time: '2026-10-04T00:00:00Z', count: 5 },
+            [1546441200, 7]
+          ]
+        end
+      end
+
+      it 'drops object counts, bad times, and malformed points, keeping valid pairs' do
+        expect(subject[:issues][0].frequency).to eq([['2026-10-04T00:00:00Z', 5], [1546441200, 7]])
+      end
+    end
+
     context 'with redirects' do
       let(:sentry_api_url) { "#{sentry_url}/issues/?limit=20&query=is:unresolved" }
 

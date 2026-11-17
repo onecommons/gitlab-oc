@@ -1445,6 +1445,73 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
         end
       end
     end
+
+    context 'when updating import_url #security', feature_category: :importers do
+      let(:import_url) { 'https://gitlab.example.com/group/project.git' }
+      let(:opts) { { import_url: import_url, import_type: 'git' } }
+
+      subject(:result) { update_project(project, user, opts) }
+
+      context 'when import by url is disabled' do
+        before do
+          stub_application_setting(import_sources: ['gitlab_project'])
+        end
+
+        it 'returns an error and does not persist the import configuration' do
+          expect(result).to include(status: :error, message: 'git import source is disabled')
+          expect(project.errors.of_kind?(:base, :import_source_disabled)).to be(true)
+          expect(project.errors.full_messages).to eq(['git import source is disabled'])
+          expect(project.reload).to have_attributes(import_url: nil, import_type: nil)
+        end
+
+        context 'when import_type is not given' do
+          let(:opts) { { import_url: import_url } }
+
+          it 'treats the import as a git import and rejects it' do
+            expect(result).to include(status: :error, message: 'git import source is disabled')
+          end
+        end
+
+        context 'when import_url is blank' do
+          let(:opts) { { import_url: '' } }
+
+          it 'does not reject the update' do
+            expect(result).to include(status: :success)
+          end
+        end
+
+        context 'when configuring a pull mirror' do
+          let(:opts) { { import_url: import_url, import_type: 'git', mirror: true } }
+
+          it 'does not reject the update' do
+            expect(result).to include(status: :success)
+          end
+        end
+
+        context 'when the mirror column is set but pull mirroring is unavailable' do
+          before do
+            stub_licensed_features(repository_mirrors: false)
+            project.update_column(:mirror, true)
+          end
+
+          it 'rejects the update and does not persist the import_url' do
+            expect(result).to include(status: :error, message: 'git import source is disabled')
+            expect(project.reload.import_url).to be_nil
+          end
+        end
+      end
+
+      context 'when import by url is enabled' do
+        before do
+          stub_application_setting(import_sources: ['git'])
+        end
+
+        it 'persists the import configuration' do
+          expect(result).to include(status: :success)
+          expect(project.reload).to have_attributes(import_url: import_url, import_type: 'git')
+        end
+      end
+    end
   end
 
   describe '#run_auto_devops_pipeline?' do

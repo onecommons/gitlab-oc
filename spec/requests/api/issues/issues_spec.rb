@@ -1411,6 +1411,40 @@ RSpec.describe API::Issues, feature_category: :team_planning do
         expect(response).to have_gitlab_http_status(:created)
       end
 
+      it 'refuses quick actions in the description' do
+        expect do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }
+        end.not_to change { project.issues.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to include('cannot be used with AI workflows')
+      end
+
+      context 'when the token also has the read_api scope' do
+        let(:mcp_token) { create(:personal_access_token, user: user, scopes: [:read_api, :mcp]) }
+
+        it 'refuses quick actions in the description' do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to include('cannot be used with AI workflows')
+        end
+      end
+
+      context 'when the token also has the api scope' do
+        let(:mcp_token) { create(:personal_access_token, user: user, scopes: [:api, :mcp]) }
+
+        it 'applies quick actions in the description' do
+          post api("/projects/#{project.id}/issues", personal_access_token: mcp_token),
+            params: { title: 'new issue', description: "text\n/close" }
+
+          expect(response).to have_gitlab_http_status(:created)
+          expect(project.issues.last).to be_closed
+        end
+      end
+
       it 'is rejected on a sibling write route that is not a registered mcp tool' do
         post api("/projects/#{project.id}/issues/#{issue.iid}/move", personal_access_token: mcp_token),
           params: { to_project_id: project.id }

@@ -196,6 +196,8 @@ module API
       end
       route_setting :authorization, permissions: :create_project_import, boundary_type: :project
       post ':id/import/git' do
+        forbidden! unless Gitlab::CurrentSettings.import_sources.include?('git')
+
         authorize_admin_project
 
         conflict!('Import already in progress') if user_project.import_in_progress?

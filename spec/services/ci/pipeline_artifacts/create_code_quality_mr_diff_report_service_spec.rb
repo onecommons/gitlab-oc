@@ -51,6 +51,16 @@ RSpec.describe ::Ci::PipelineArtifacts::CreateCodeQualityMrDiffReportService, fe
               end
             end
 
+            it 'records the access of every source report' do
+              create(:ci_job_artifact, :codequality, :maintainer_only_access,
+                job: create(:ci_build, :failed, pipeline: head_pipeline, project: project))
+
+              subject
+
+              content = Gitlab::Json::SafeParser.parse(Ci::PipelineArtifact.first.file.read)
+              expect(content['source_access']).to contain_exactly(%w[public codequality], %w[maintainer codequality])
+            end
+
             it "artifact has pipeline's locked status" do
               subject
 

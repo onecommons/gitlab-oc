@@ -169,7 +169,8 @@ class WikiPage
   end
 
   def front_matter_title
-    front_matter[:title]
+    value = front_matter[:title]
+    value.to_s if value.is_a?(String) || value.is_a?(Numeric)
   end
 
   def raw_content

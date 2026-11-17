@@ -17,7 +17,8 @@ RSpec.shared_examples 'forbids quick actions for ai_workflows scope' do
     it "returns 403 Forbidden when using blocked quick actions" do
       send(method, api(url, oauth_access_token: oauth_token), params: params.merge(field => '/close'))
       expect(response).to have_gitlab_http_status(:forbidden)
-      expect(json_response['message']).to match(/403 Forbidden - Quick actions .* cannot be used with AI workflows\./)
+      expect(json_response['message'])
+        .to match(/403 Forbidden - Quick actions .* cannot be used with AI workflows or MCP\./)
     end
 
     it "succeeds when using allowed quick actions" do
