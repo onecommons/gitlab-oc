@@ -8,14 +8,21 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
 
   let(:root_url) { Gitlab.config.gitlab.url }
   let(:blueprint_url) { "#{root_url}/#{blueprint.full_path}.git" }
-  let(:pipeline) { create(:ci_pipeline, project: deployer, finished_at: Time.current) }
+  let(:variables) { {} }
+  let(:pipeline) { create_pipeline }
+
+  # Stored as Ci::CreatePipelineService has stored them since 18.9, so set
+  # them before the pipeline is first used.
+  def create_pipeline(**attributes)
+    create(:ci_pipeline, project: deployer, finished_at: Time.current, **attributes).tap do |pipeline|
+      variables_attributes = variables.map { |key, value| { key: key, value: value } }
+      Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder.new(pipeline, variables_attributes).run
+      pipeline.save!
+    end
+  end
 
   def add_blueprint_variable(value)
-    variable = Ci::PipelineVariable.new(pipeline: pipeline, project_id: pipeline.project_id,
-      key: described_class::BLUEPRINT_URL_VARIABLE)
-    variable.variable_type = 'unencrypted_var'
-    variable.value = value
-    variable.save!
+    variables[described_class::BLUEPRINT_URL_VARIABLE] = value
   end
 
   describe '.blueprint_for' do
@@ -56,6 +63,16 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
 
       expect { described_class.record_from(pipeline, root_url) }
         .not_to change { described_class.count }
+    end
+
+    it 'reads the variable of a pipeline created before 18.9' do
+      variable = Ci::PipelineVariable.new(pipeline: pipeline, project_id: pipeline.project_id,
+        key: described_class::BLUEPRINT_URL_VARIABLE)
+      variable.value = blueprint_url
+      variable.save!
+
+      expect { described_class.record_from(pipeline, root_url) }
+        .to change { described_class.for_blueprint(blueprint).count }.by(1)
     end
   end
 

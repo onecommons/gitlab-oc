@@ -15,11 +15,9 @@ RSpec.describe Ci::RecordBlueprintDeploymentWorker, feature_category: :continuou
   end
 
   before do
-    variable = Ci::PipelineVariable.new(pipeline: pipeline, project_id: pipeline.project_id,
-      key: 'BLUEPRINT_PROJECT_URL')
-    variable.variable_type = 'unencrypted_var'
-    variable.value = "#{Gitlab.config.gitlab.url}/#{blueprint.full_path}.git"
-    variable.save!
+    variables = [{ key: 'BLUEPRINT_PROJECT_URL', value: "#{Gitlab.config.gitlab.url}/#{blueprint.full_path}.git" }]
+    Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder.new(pipeline, variables).run
+    pipeline.save!
   end
 
   it_behaves_like 'subscribes to event' do

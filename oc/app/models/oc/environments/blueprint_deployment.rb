@@ -5,10 +5,8 @@ module OC
     # OC Change -- one row per successful deployment of a blueprint.
     #
     # The same fact lives in the deployment pipeline's BLUEPRINT_PROJECT_URL
-    # variable, but p_ci_pipeline_variables is indexed on (project_id) and
-    # (pipeline_id, key, partition_id), so finding every pipeline carrying a
-    # given value means scanning every variable ever written. The deploy badge
-    # is public and unauthenticated, so that is not a query it can make.
+    # variable, but since 18.9 a pipeline's variables are stored as a file
+    # artifact, so no query can find the pipelines carrying a given value.
     class BlueprintDeployment < ApplicationRecord
       self.table_name = 'oc_blueprint_deployments'
 
@@ -42,11 +40,14 @@ module OC
         nil
       end
 
-      # Served by the unique index on (pipeline_id, key, partition_id). Read
-      # through the model, so it works whether or not the variable was stored
-      # in the clear.
       def self.blueprint_url(pipeline)
-        pipeline.variables.find_by(key: BLUEPRINT_URL_VARIABLE)&.value
+        variable_value(pipeline, BLUEPRINT_URL_VARIABLE)
+      end
+
+      # #variables is an Array read from the pipeline's artifact, or for a
+      # pipeline from before 18.9, its Ci::PipelineVariable rows.
+      def self.variable_value(pipeline, key)
+        pipeline.variables.find { |variable| variable.key == key }&.value
       end
 
       # The blueprint a deployment pipeline names, when it is a project here. A
