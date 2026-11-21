@@ -14,6 +14,10 @@ module Projects
       return render json: { message: '404 project not found' }, status: :not_found unless
         project.unfurl_dashboard?
 
+      # Looked up here, never taken from the request: the pipeline runs as this user.
+      bot = project.oc_project_token_bot
+      return render json: { message: "no #{::OC::PROJECT_TOKEN_NAME} bot" }, status: :bad_request unless bot
+
       token_results = deployment_params[:project_dependencies].to_h.map do |project_path, variable_name|
         setup_deploy_token(project_path, variable_name)
       end
@@ -24,7 +28,7 @@ module Projects
 
       render_pipeline(
         ::Ci::CreatePipelineService
-          .new(project, project_bot_user, pipeline_params)
+          .new(project, bot, pipeline_params)
           .execute(:web, ignore_skip_ci: true, save_on_errors: false)
       )
     end
@@ -117,7 +121,7 @@ module Projects
     end
 
     def deployment_params
-      params.require(:deployment).permit(:bot_id, :schedule, project_dependencies: {})
+      params.require(:deployment).permit(:schedule, project_dependencies: {})
     end
 
     # The dashboard asks for a delay in words; the job reads it back through
@@ -143,10 +147,6 @@ module Projects
           variable_type: attributes[:variable_type] || :env_var,
           value: attributes[:value] || attributes[:secret_value] }
       end
-    end
-
-    def project_bot_user
-      ::User.find_by_id(deployment_params[:bot_id])
     end
   end
 end

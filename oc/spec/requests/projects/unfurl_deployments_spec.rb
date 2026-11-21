@@ -4,22 +4,24 @@ require 'spec_helper'
 
 RSpec.describe 'Unfurl deployment trigger', feature_category: :continuous_delivery do
   let_it_be(:user) { create(:user, :with_namespace) }
-  let_it_be(:bot) { create(:user) }
+  let_it_be(:bot) { create(:user, :project_bot, name: OC::PROJECT_TOKEN_NAME) }
 
   let(:dashboard) do
     create(:project, :repository).tap do |project|
       project.record_unfurl_type!(OC::UNFURL_DASHBOARD)
       project.add_maintainer(user)
+      project.add_maintainer(bot)
     end
   end
 
   let(:pipeline) { build_stubbed(:ci_pipeline, project: dashboard) }
   let(:captured) { {} }
 
-  def trigger(project: dashboard, dependencies: {}, schedule: 'now', variables: [])
+  # oc-pages still sends bot_id; the controller ignores it.
+  def trigger(project: dashboard, dependencies: {}, schedule: 'now', variables: [], bot_id: bot.id)
     post project_trigger_unfurl_deployment_path(project),
       params: {
-        deployment: { bot_id: bot.id, schedule: schedule, project_dependencies: dependencies },
+        deployment: { bot_id: bot_id, schedule: schedule, project_dependencies: dependencies },
         pipeline: { ref: 'master', variables_attributes: variables }
       }
   end
@@ -155,6 +157,31 @@ RSpec.describe 'Unfurl deployment trigger', feature_category: :continuous_delive
 
       expect(response).to have_gitlab_http_status(:bad_request)
       expect(json_response['errors'].first['message']).to eq('404 upstream project not found')
+    end
+  end
+
+  describe 'who the pipeline runs as' do
+    before do
+      stub_pipeline_creation
+    end
+
+    it "is the dashboard's token bot, whatever user the request names" do
+      other_maintainer = create(:user).tap { |u| dashboard.add_maintainer(u) }
+
+      trigger(bot_id: other_maintainer.id)
+
+      expect(response).to have_gitlab_http_status(:created)
+      expect(captured[:user]).to eq(bot)
+    end
+
+    it 'is no one when the dashboard has no token bot' do
+      dashboard.member(bot).destroy!
+
+      expect(Ci::CreatePipelineService).not_to receive(:new)
+
+      trigger
+
+      expect(response).to have_gitlab_http_status(:bad_request)
     end
   end
 

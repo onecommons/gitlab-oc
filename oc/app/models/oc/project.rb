@@ -130,6 +130,14 @@ module OC
       unfurl_type == OC::REGULAR_PROJECT
     end
 
+    # The bot behind the dashboard's UNFURL_PROJECT_TOKEN, which its deployment
+    # pipelines run as.
+    # rubocop: disable CodeReuse/ActiveRecord -- an extension of the Project model
+    def oc_project_token_bot
+      bots.active.where(name: ::OC::PROJECT_TOKEN_NAME).order(id: :desc).first
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
     # OC Change -- how many times this blueprint has been deployed. Recorded as
     # deployments finish rather than counted from pipeline variables, which are
     # not indexed by value; see OC::Environments::BlueprintDeployment.
