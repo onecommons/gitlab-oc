@@ -805,6 +805,29 @@ rewritten. Jest specs reaching oc-pages need `oc-pages` in
 through symlinks Jest resolves back into `node_modules`, and the failure reads
 as `Cannot use import statement outside a module`.
 
+**When a spec needs data that upstream GitLab creates, build it through
+upstream's own service or builder, not by inserting model rows.** A row only
+shows how upstream stored the data when the spec was written; when upstream
+changes storage, the spec keeps passing against data production no longer
+produces. Since GitLab 18.9, `Ci::CreatePipelineService` stores a pipeline's
+variables as a pipeline artifact file, written by
+`Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder`.
+`Ci::Pipeline#variables` returns an Array of `Ci::PipelineVariableItem` read
+from that file, and falls back to `Ci::PipelineVariable` rows
+(`p_ci_pipeline_variables`) only for pipelines created before 18.9. The
+blueprint deploy count (`OC::Environments::BlueprintDeployment.record_from`,
+run by `Ci::RecordBlueprintDeploymentWorker`) called `find_by` on
+`pipeline.variables`, and its specs inserted `Ci::PipelineVariable` rows. They
+exercised the fallback and passed, while every real deployment raised
+`NoMethodError` and nothing was counted. It went unnoticed for two months: the
+error stayed inside Sidekiq, a count of zero looked plausible, and no e2e test
+checked the count. Specs now build variables with
+`PipelineVariablesArtifactBuilder.new(pipeline, attributes).run` followed by
+`pipeline.save!`. Where possible, also check the result on the GDK after an e2e
+run. The GDK's CI tables are in a separate database, `gitlabhq_development_ci`
+(`gdk psql -d gitlabhq_development_ci`), so a query against the main database
+finds no pipelines.
+
 Where tests belong:
 
 - `oc/spec/support/**` — helpers and shared examples, loaded by
