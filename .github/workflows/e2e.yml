@@ -167,7 +167,7 @@ jobs:
             -e UNFURL_LOGGING=trace \
             -e UNFURL_LOGFILE=/logs/unfurl.log \
             -e CACHE_REDIS_URL=redis://127.0.0.1:6379/6 \
-            -e UNFURL_PACKAGE_RULES='gitlab.com/onecommons/* unfurl.cloud/onecommons/* unfurl.cloud/onecommons/* http://gdk.test:3000/onecommons/*' \
+            -e UNFURL_PACKAGE_RULES='gitlab.com/onecommons/* unfurl.cloud/onecommons/* unfurl.cloud/onecommons/* http://gdk.test:3000/onecommons/*#main' \
             '${{ inputs.unfurl_image }}' \
             unfurl serve --port 8081 --cors http://gdk.test:3000 \
               --cloud-server http://gdk.test:3000 --clone-root /tmp/unfurl-repos

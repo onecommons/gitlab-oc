@@ -83,11 +83,13 @@ module GDK
       # resolves to, so onecommons packages come from this GDK. The second
       # replacement carries a scheme and the first does not, deliberately: a
       # value without "://" is read as another package id, which resolves
-      # against the original host and appends rather than redirects.
+      # against the original host and appends rather than redirects. #main
+      # rather than the newest version tag, so a pushed change is deployed
+      # without first being released.
       def package_rules
         [
           'gitlab.com/onecommons/*', 'unfurl.cloud/onecommons/*',
-          'unfurl.cloud/onecommons/*', "#{gitlab_url}/onecommons/*"
+          'unfurl.cloud/onecommons/*', "#{gitlab_url}/onecommons/*#main"
         ].join(' ')
       end
 

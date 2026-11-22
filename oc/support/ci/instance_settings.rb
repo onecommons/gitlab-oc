@@ -77,13 +77,23 @@ instance_vars = {
     '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml'
 }
 
+# For deploy jobs, so unprotected: in this fork a protected instance variable
+# reaches no job. The Unfurl server's rules (oc/scripts/unfurl.rb), so jobs
+# fetch onecommons packages from this instance as the server does.
+job_vars = {
+  'UNFURL_PACKAGE_RULES' => [
+    'gitlab.com/onecommons/*', 'unfurl.cloud/onecommons/*',
+    'unfurl.cloud/onecommons/*', "#{::Gitlab.config.gitlab.url}/onecommons/*#main"
+  ].join(' ')
+}
+
 # with_indifferent_access is not optional: the service looks the record up with
 # attributes[:id] but strips it with except('id'), because it is written for
 # ActionController::Parameters. A plain Hash misses the lookup and tries to
 # create a duplicate key.
-attributes = instance_vars.map do |key, value|
+attributes = instance_vars.merge(job_vars).map do |key, value|
   { id: ::Ci::InstanceVariable.find_by(key: key)&.id,
-    key: key, value: value, protected: true, masked: false }.compact.with_indifferent_access
+    key: key, value: value, protected: !job_vars.key?(key), masked: false }.compact.with_indifferent_access
 end
 
 service = ::Ci::UpdateInstanceVariablesService.new({ variables_attributes: attributes }, admin)

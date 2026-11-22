@@ -206,7 +206,9 @@ What the services set, and why:
   entry lets `POST /cloudmap/analyze` read this GDK's projects, and its
   `canonical_url` keys their records as `git://unfurl.cloud/...`.
 - **`UNFURL_PACKAGE_RULES`** — whitespace-separated pairs, resolving both
-  `gitlab.com/onecommons/*` and `unfurl.cloud/onecommons/*` to this GDK.
+  `gitlab.com/onecommons/*` and `unfurl.cloud/onecommons/*` to `main` on this
+  GDK. Without `#main` a package resolves to its newest version tag, so a
+  change pushed to the GDK's `onecommons/std` would wait for a release.
 - **`CACHE_REDIS_URL`** — GDK's redis on its socket, since the redis component
   (`components/redis/GDK.rb`) exposes no port, at db 6 because 0-5 are
   GitLab's in development. Both processes need the same one.
@@ -283,11 +285,19 @@ ApplicationSetting.current_without_cache.update!(
 )
 ```
 
-A GDK needs three instance CI variables as well, which production sets from
-its own blueprint. Mark all of them **protected**: in this fork that means a
-variable reaches no CI job at all, and every reader here goes through
-`all_cached`, which ignores the flag — so protecting them costs nothing and
-keeps them out of every tenant's pipeline.
+A GDK needs four instance CI variables as well. Production sets the first three
+from its own blueprint. Mark those **protected**: every reader here goes through
+`all_cached`, which ignores the flag, so protecting them costs nothing and keeps
+them out of every tenant's pipeline.
+
+The fourth, `UNFURL_PACKAGE_RULES`, is for deploy jobs, so leave it
+**unprotected**: in this fork a protected instance variable reaches no CI job at
+all (`Gitlab::Ci::Variables::Builder::Instance#secret_variables` returns only
+`Ci::InstanceVariable.unprotected_cached`). It holds the rules the GDK's Unfurl
+server gets from `oc/scripts/unfurl.rb`, which resolve `gitlab.com/onecommons/*`
+and `unfurl.cloud/onecommons/*` to `main` on this instance. Without it, deploy
+jobs fetch `std` from unfurl.cloud while the server uses the GDK's copy, so
+changes pushed to the GDK's `onecommons/std` never reach a deployment.
 
 ```ruby
 # rails console, continuing from above. 'cypress-e2e' is what the fork's
@@ -304,13 +314,22 @@ instance_vars = {
     '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml'
 }
 
+# For deploy jobs, so unprotected -- see above. The Unfurl server's rules
+# (oc/scripts/unfurl.rb), so jobs fetch onecommons packages from this instance.
+job_vars = {
+  'UNFURL_PACKAGE_RULES' => [
+    'gitlab.com/onecommons/*', 'unfurl.cloud/onecommons/*',
+    'unfurl.cloud/onecommons/*', "#{::Gitlab.config.gitlab.url}/onecommons/*#main"
+  ].join(' ')
+}
+
 # with_indifferent_access is not optional: the service looks the record up with
 # attributes[:id] but strips it with except('id'), because it is written for
 # ActionController::Parameters. A plain Hash misses the lookup and tries to
 # create a duplicate key.
-attributes = instance_vars.map do |key, value|
+attributes = instance_vars.merge(job_vars).map do |key, value|
   { id: ::Ci::InstanceVariable.find_by(key: key)&.id,
-    key: key, value: value, protected: true, masked: false }.compact.with_indifferent_access
+    key: key, value: value, protected: !job_vars.key?(key), masked: false }.compact.with_indifferent_access
 end
 
 service = ::Ci::UpdateInstanceVariablesService.new({ variables_attributes: attributes }, admin)
@@ -406,6 +425,22 @@ default. What that took, since none of it is obvious from a failure:
   reaches the runner unexpanded and is expanded there from the job's variables.
   Verified with a job whose YAML set the variable and whose trace reported the
   instance value.
+
+  The variable must be **unprotected**: in this fork a protected instance
+  variable reaches no CI job at all (see "Instance settings", which also
+  covers `UNFURL_PACKAGE_RULES`, the other variable deploy jobs need). Set it
+  by hand from the rails console on a GDK. The e2e workflow's "Start a runner"
+  step (`.github/workflows/e2e.yml`) sets it the same way, to the image under
+  test (default `ghcr.io/onecommons/unfurl:local-cloud-endpoint`):
+
+  ```ruby
+  Ci::InstanceVariable.find_or_initialize_by(key: 'DEPLOY_IMAGE')
+    .update!(value: '<image>', protected: false, masked: false)
+  ```
+
+  It is deliberately absent from `oc/support/ci/instance_settings.rb`: its
+  value is the image being tested, which that script (run when the CI image
+  is built) cannot know, and `e2e.yml` would overwrite it anyway.
 - **Do not run two runners against one `config.toml`.** A `gitlab-runner`
   launchd agent with no `--config` defaults to `~/.gitlab-runner/config.toml`
   and reloads it on change, so an old service silently starts competing for
