@@ -65,9 +65,10 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
         .not_to change { described_class.count }
     end
 
-    it 'reads the variable of a pipeline created before 18.9' do
+    it 'reads the variable as the 15.11 fork stored it' do
       variable = Ci::PipelineVariable.new(pipeline: pipeline, project_id: pipeline.project_id,
         key: described_class::BLUEPRINT_URL_VARIABLE)
+      variable.variable_type = 'unencrypted_var'
       variable.value = blueprint_url
       variable.save!
 
