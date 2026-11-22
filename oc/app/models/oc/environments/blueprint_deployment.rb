@@ -22,6 +22,7 @@ module OC
       # Set by Projects::UnfurlDeploymentsController, whose pipelines run as the
       # dashboard's bot.
       DEPLOYED_BY_VARIABLE = 'UNFURL_DEPLOYED_BY_ID'
+      COUNT_DRY_RUNS_VARIABLE = 'OC_COUNT_DRY_RUN_DEPLOYMENTS'
 
       # Counts for a page of blueprints in one query, for the tile grid.
       def self.counts_for(blueprint_project_ids)
@@ -66,8 +67,15 @@ module OC
         workflow = variable_value(pipeline, 'WORKFLOW')
         return false unless workflow.blank? || workflow == 'deploy'
         return false if variable_value(pipeline, 'UNFURL_MOCK_DEPLOY').present?
+        return true if count_dry_runs?
 
         variable_value(pipeline, 'EXTRA_WORKFLOW_ARGS').to_s.split.exclude?('--dryrun')
+      end
+
+      # For a development instance, whose e2e deploys are all dry runs;
+      # oc/support/ci/instance_settings.rb sets it. Never set on unfurl.cloud.
+      def self.count_dry_runs?
+        ::Ci::InstanceVariable.all_cached.find { |variable| variable.key == COUNT_DRY_RUNS_VARIABLE }&.value == 'true'
       end
 
       def self.blueprint_url(pipeline)

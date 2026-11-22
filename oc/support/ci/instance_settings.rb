@@ -74,7 +74,10 @@ instance_vars = {
   # and the interpolation is no longer silently relative.
   'UNFURL_CLOUDMAP_JSON' =>
     "#{unfurl_server_url}" \
-    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml'
+    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml',
+  # The e2e suite's deploys are dry runs, which otherwise count as nothing.
+  # Development and CI only: unfurl.cloud never sets it.
+  'OC_COUNT_DRY_RUN_DEPLOYMENTS' => 'true'
 }
 
 # For deploy jobs, so unprotected: in this fork a protected instance variable

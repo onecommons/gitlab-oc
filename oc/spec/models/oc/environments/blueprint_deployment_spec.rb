@@ -103,6 +103,13 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
         end
       end
 
+      it 'counts a dry run on an instance that asks for it, as a development one does' do
+        create(:ci_instance_variable, key: described_class::COUNT_DRY_RUNS_VARIABLE, value: 'true')
+        variables.merge!('WORKFLOW' => 'deploy', 'EXTRA_WORKFLOW_ARGS' => '--dryrun')
+
+        expect { described_class.record_from(pipeline, root_url) }.to change { described_class.count }.by(1)
+      end
+
       it 'does not count a blueprint the person who ran it cannot read, so it reveals nothing about it' do
         hidden = create(:project, :private)
         variables[described_class::BLUEPRINT_URL_VARIABLE] = "#{root_url}/#{hidden.full_path}.git"

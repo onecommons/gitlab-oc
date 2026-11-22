@@ -285,12 +285,15 @@ ApplicationSetting.current_without_cache.update!(
 )
 ```
 
-A GDK needs four instance CI variables as well. Production sets the first three
+A GDK needs five instance CI variables as well. Production sets the first three
 from its own blueprint. Mark those **protected**: every reader here goes through
 `all_cached`, which ignores the flag, so protecting them costs nothing and keeps
-them out of every tenant's pipeline.
+them out of every tenant's pipeline. `OC_COUNT_DRY_RUN_DEPLOYMENTS` is protected
+for the same reason, and is for development and CI only: the e2e suite deploys
+with `--dryrun`, which a blueprint's deploy count otherwise ignores. Never set it
+on unfurl.cloud, where it would make dry runs count on the public badges.
 
-The fourth, `UNFURL_PACKAGE_RULES`, is for deploy jobs, so leave it
+The last, `UNFURL_PACKAGE_RULES`, is for deploy jobs, so leave it
 **unprotected**: in this fork a protected instance variable reaches no CI job at
 all (`Gitlab::Ci::Variables::Builder::Instance#secret_variables` returns only
 `Ci::InstanceVariable.unprotected_cached`). It holds the rules the GDK's Unfurl
@@ -311,7 +314,9 @@ instance_vars = {
   # extra.unfurl_server_url -- see below.
   'UNFURL_CLOUDMAP_JSON' =>
     "#{::Gitlab.config.extra['unfurl_server_url']}" \
-    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml'
+    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml',
+  # Development and CI only -- see above.
+  'OC_COUNT_DRY_RUN_DEPLOYMENTS' => 'true'
 }
 
 # For deploy jobs, so unprotected -- see above. The Unfurl server's rules
