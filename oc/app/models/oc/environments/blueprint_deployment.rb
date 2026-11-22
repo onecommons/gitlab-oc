@@ -19,23 +19,30 @@ module OC
       scope :for_blueprints, ->(ids) { where(blueprint_project_id: ids) }
 
       BLUEPRINT_URL_VARIABLE = 'BLUEPRINT_PROJECT_URL'
+      # Set by Projects::UnfurlDeploymentsController, whose pipelines run as the
+      # dashboard's bot.
+      DEPLOYED_BY_VARIABLE = 'UNFURL_DEPLOYED_BY_ID'
 
       # Counts for a page of blueprints in one query, for the tile grid.
       def self.counts_for(blueprint_project_ids)
         for_blueprints(blueprint_project_ids).group(:blueprint_project_id).count
       end
 
-      # Records a finished deployment pipeline, if it names a blueprint here.
-      #
-      # The unique index on (deployed_project_id, finished_at) is what makes a
-      # redelivered event a no-op: Ci::PipelineFinishedEvent is delivered at
-      # least once, and a redelivery carries the same timestamp.
+      # The unique index on (deployed_project_id, finished_at) makes a redelivered
+      # Ci::PipelineFinishedEvent a no-op, and the activity event shares the
+      # transaction, so it is deduplicated with the row.
       def self.record_from(pipeline, root_url)
         blueprint = blueprint_for(blueprint_url(pipeline), root_url)
         return unless blueprint
 
-        create!(blueprint_project: blueprint, deployed_project: pipeline.project,
-          finished_at: pipeline.finished_at || Time.current)
+        deployer = deployer_for(pipeline)
+
+        transaction do
+          deployment = create!(blueprint_project: blueprint, deployed_project: pipeline.project,
+            finished_at: pipeline.finished_at || Time.current)
+          ::EventCreateService.new.oc_deploy_blueprint(deployment, deployer) if deployer
+          deployment
+        end
       rescue ActiveRecord::RecordNotUnique
         nil
       end
@@ -60,6 +67,21 @@ module OC
 
         # Bare `Project` inside module OC resolves to OC::Project.
         ::Project.find_by_full_path(path)
+      end
+
+      # A redeploy from the dashboard runs as the person and copies the earlier
+      # pipeline's variables, stamp included, so the stamp counts only for a bot
+      # run, and only names someone who could have run the deployment.
+      def self.deployer_for(pipeline)
+        return pipeline.user if pipeline.user&.human?
+
+        user_id = variable_value(pipeline, DEPLOYED_BY_VARIABLE)
+        user = ::User.find_by_id(user_id) if user_id.present?
+        user if user && ::Ability.allowed?(user, :create_pipeline, pipeline.project)
+      end
+
+      def resource_parent
+        deployed_project
       end
     end
   end

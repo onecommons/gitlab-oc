@@ -168,7 +168,7 @@ export default class UserTabs {
   static renderActivityCalendar(data, $calendarWrap) {
     const calendarActivitiesPath = $calendarWrap.data('calendarActivitiesPath');
     const utcOffset = $calendarWrap.data('utcOffset');
-    const calendarHint = __('Issues, merge requests, pushes, and comments.');
+    const calendarHint = __('Issues, merge requests, pushes, comments, and deployments.'); // OC Change
 
     $calendarWrap.html(CALENDAR_TEMPLATE);
 

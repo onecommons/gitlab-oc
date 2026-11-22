@@ -174,6 +174,15 @@ RSpec.describe 'Unfurl deployment trigger', feature_category: :continuous_delive
       expect(captured[:user]).to eq(bot)
     end
 
+    it 'records the requesting user for the activity feed, whatever the client sends' do
+      key = OC::Environments::BlueprintDeployment::DEPLOYED_BY_VARIABLE
+
+      trigger(variables: [{ key: key, variable_type: 'env_var', secret_value: bot.id.to_s }])
+
+      stamped = captured[:params][:variables_attributes].select { |a| a[:key] == key }
+      expect(stamped).to contain_exactly(hash_including(value: user.id.to_s))
+    end
+
     it 'is no one when the dashboard has no token bot' do
       dashboard.member(bot).destroy!
 

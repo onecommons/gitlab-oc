@@ -131,8 +131,14 @@ module Projects
       schedule = '0 seconds' if schedule == 'now'
 
       { ref: permitted_pipeline_params[:ref],
-        variables_attributes: pipeline_variables +
-          [{ key: 'START_IN', variable_type: :env_var, value: schedule }] }
+        variables_attributes: pipeline_variables + [
+          { key: 'START_IN', variable_type: :env_var, value: schedule },
+          { key: deployed_by_key, variable_type: :env_var, value: current_user.id.to_s }
+        ] }
+    end
+
+    def deployed_by_key
+      ::OC::Environments::BlueprintDeployment::DEPLOYED_BY_VARIABLE
     end
 
     def permitted_pipeline_params
@@ -141,7 +147,8 @@ module Projects
 
     # oc-pages still sends 19.3's `value` under its old name.
     def pipeline_variables
-      permitted_pipeline_params.to_h.fetch('variables_attributes', []).map do |attributes|
+      variables = permitted_pipeline_params.to_h.fetch('variables_attributes', [])
+      variables.reject { |attributes| attributes['key'] == deployed_by_key }.map do |attributes|
         attributes = attributes.symbolize_keys
         { key: attributes[:key],
           variable_type: attributes[:variable_type] || :env_var,

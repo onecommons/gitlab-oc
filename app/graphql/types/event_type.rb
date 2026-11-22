@@ -52,6 +52,7 @@ module Types
     def target
       # If we don't have target info, bail
       return unless object.target_type && object.target_id
+      return if object.try(:oc_blueprint_deployment?) # OC Change -- not a member of EventTargetType
 
       Gitlab::Graphql::Loaders::BatchModelLoader.new(target_type_class, object.target_id).find
     end

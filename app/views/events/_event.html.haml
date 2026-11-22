@@ -32,6 +32,9 @@
         = render "events/event/left", event: event
       - elsif event.transferred_action?
         = render "events/event/transferred", event: event
+      - elsif event.try(:oc_blueprint_deployment?)
+        -# OC Change
+        = render "events/event/oc_blueprint_deployment", event: event
       - else
         = render "events/event/common", event: event
     - elsif @user&.include_private_contributions?

@@ -1,0 +1,113 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :user_profile do
+  include ApiHelpers
+  include GraphqlHelpers
+
+  let_it_be(:blueprint) { create(:project, :public, name: 'Minecraft Blueprint') }
+  let_it_be(:private_blueprint) { create(:project, :private, name: 'Secret Blueprint') }
+  let_it_be(:private_dashboard) { create(:project, :private, name: 'Private Dashboard') }
+  let_it_be(:public_dashboard) { create(:project, :public, name: 'Public Dashboard') }
+  let_it_be_with_reload(:deployer) do
+    create(:user, :with_namespace, developer_of: [private_dashboard, public_dashboard], reporter_of: private_blueprint)
+  end
+
+  let_it_be(:stranger) { create(:user) }
+
+  def deploy(blueprint_project, dashboard)
+    deployment = OC::Environments::BlueprintDeployment.create!(
+      blueprint_project: blueprint_project, deployed_project: dashboard, finished_at: Time.current)
+    EventCreateService.new.oc_deploy_blueprint(deployment, deployer)
+  end
+
+  before_all do
+    deploy(blueprint, private_dashboard)
+    deploy(private_blueprint, public_dashboard)
+  end
+
+  describe 'profile activity' do
+    it 'names the blueprint for a viewer who can read it', :aggregate_failures do
+      sign_in(deployer)
+
+      get user_activity_path(deployer, format: :json)
+
+      html = json_response['html']
+      expect(html).to include('deployed', blueprint.name, private_blueprint.name)
+    end
+
+    it 'shows only what the viewer can see', :aggregate_failures do
+      sign_in(stranger)
+
+      get user_activity_path(deployer, format: :json)
+
+      html = json_response['html']
+      expect(html).to include('deployed', 'a blueprint', public_dashboard.name)
+      expect(html).not_to include(private_blueprint.name, private_dashboard.name, blueprint.name)
+    end
+
+    it 'shows a private deployment only as a private contribution when the deployer opts in', :aggregate_failures do
+      deployer.update!(include_private_contributions: true)
+      sign_in(stranger)
+
+      get user_activity_path(deployer, format: :json)
+
+      html = json_response['html']
+      expect(html).to include(s_('Profiles|Made a private contribution'))
+      expect(html).not_to include(private_dashboard.name, blueprint.name)
+    end
+
+    it 'serializes the raw feed with the dashboard as the target url' do
+      sign_in(deployer)
+
+      get user_activity_path(deployer, format: :json, type: 'raw')
+
+      targets = json_response.pluck('target').select { |t| t['type'] == 'OC::Environments::BlueprintDeployment' }
+      expect(targets.pluck('web_url')).to contain_exactly(
+        Gitlab::UrlBuilder.build(private_dashboard), Gitlab::UrlBuilder.build(public_dashboard))
+    end
+  end
+
+  it 'lists the deployment on its calendar day' do
+    sign_in(deployer)
+
+    get user_calendar_activities_path(deployer, date: Time.current.to_date.iso8601)
+
+    expect(response.body).to include('deployed', blueprint.name)
+  end
+
+  it 'titles the Atom entry' do
+    sign_in(deployer)
+
+    get user_path(deployer, format: :atom)
+
+    expect(response.body).to include('deployed', blueprint.name)
+  end
+
+  it "appears in the dashboard's own activity" do
+    sign_in(deployer)
+
+    get activity_project_path(private_dashboard, format: :json)
+
+    expect(json_response['html']).to include('deployed', blueprint.name)
+  end
+
+  it 'lists deployments in the REST events API' do
+    get api("/users/#{deployer.id}/events", deployer)
+
+    deployments = json_response.select { |event| event['target_type'] == 'OC::Environments::BlueprintDeployment' }
+    expect(deployments.pluck('action_name')).to eq(%w[oc_deployed oc_deployed])
+  end
+
+  it 'leaves the GraphQL target empty rather than failing', :aggregate_failures do
+    query = graphql_query_for(:user, { username: deployer.username },
+      query_graphql_field(:events, {}, 'nodes { action target { __typename } }'))
+
+    post_graphql(query, current_user: deployer)
+
+    created = graphql_data_at(:user, :events, :nodes).select { |node| node['action'] == 'CREATED' }
+    expect(graphql_errors).to be_nil
+    expect(created).to match_array(Array.new(2, { 'action' => 'CREATED', 'target' => nil }))
+  end
+end

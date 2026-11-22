@@ -75,6 +75,68 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
       expect { described_class.record_from(pipeline, root_url) }
         .to change { described_class.for_blueprint(blueprint).count }.by(1)
     end
+
+    describe 'the activity event' do
+      let_it_be(:deployer_user) { create(:user, developer_of: deployer) }
+      let_it_be(:bot) { create(:user, :project_bot, maintainer_of: deployer) }
+
+      let(:pipeline) { create_pipeline(user: bot) }
+      let(:deployment_events) { Event.oc_for_blueprint_deployment }
+
+      # As Projects::UnfurlDeploymentsController stamps it.
+      def stamp(user)
+        variables[described_class::DEPLOYED_BY_VARIABLE] = user.id.to_s
+      end
+
+      before do
+        add_blueprint_variable(blueprint_url)
+      end
+
+      it 'credits the user a bot-run deployment was stamped with', :aggregate_failures do
+        stamp(deployer_user)
+
+        expect { described_class.record_from(pipeline, root_url) }.to change { deployment_events.count }.by(1)
+
+        event = deployment_events.last
+        expect(event.author).to eq(deployer_user)
+        expect(event.project).to eq(deployer)
+        expect(event.target).to eq(described_class.for_blueprint(blueprint).last)
+        expect(event).to be_created_action
+      end
+
+      it 'is recorded once for a redelivered event' do
+        stamp(deployer_user)
+        described_class.record_from(pipeline, root_url)
+
+        expect { described_class.record_from(pipeline, root_url) }.not_to change { deployment_events.count }
+      end
+
+      it 'is skipped, but the deployment still counted, when nobody is named' do
+        expect { described_class.record_from(pipeline, root_url) }
+          .to change { described_class.count }.by(1)
+          .and not_change { deployment_events.count }
+      end
+
+      it 'is skipped for a named user who could not have run the deployment' do
+        stamp(create(:user))
+
+        expect { described_class.record_from(pipeline, root_url) }
+          .to change { described_class.count }.by(1)
+          .and not_change { deployment_events.count }
+      end
+
+      context 'when a person runs the pipeline' do
+        let(:pipeline) { create_pipeline(user: deployer_user) }
+
+        it 'credits them, not a stamp copied from an earlier deployment' do
+          stamp(create(:user, maintainer_of: deployer))
+
+          described_class.record_from(pipeline, root_url)
+
+          expect(deployment_events.last.author).to eq(deployer_user)
+        end
+      end
+    end
   end
 
   it 'reads back through the project as a deployment count' do
