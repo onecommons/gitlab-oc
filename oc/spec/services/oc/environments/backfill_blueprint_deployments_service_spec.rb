@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe OC::Environments::BackfillBlueprintDeploymentsService, feature_category: :continuous_delivery do
-  let_it_be(:blueprint) { create(:project) }
+  let_it_be(:blueprint) { create(:project, :public) } # as blueprints are
   let_it_be(:dashboard) { create(:project) }
 
   let(:root_url) { Gitlab.config.gitlab.url }
@@ -27,11 +27,21 @@ RSpec.describe OC::Environments::BackfillBlueprintDeploymentsService, feature_ca
     end
   end
 
-  def deployed_since_18_9(url = blueprint_url, **attributes)
+  def deployed_since_18_9(url = blueprint_url, workflow: nil, **attributes)
+    variables = [{ key: url_key, value: url }]
+    variables << { key: 'WORKFLOW', value: workflow } if workflow
+
     create_pipeline(**attributes).tap do |pipeline|
-      Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder.new(pipeline, [{ key: url_key, value: url }]).run
+      Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder.new(pipeline, variables).run
       pipeline.save!
     end
+  end
+
+  it 'skips what the recorder would, such as an undeploy', :aggregate_failures do
+    deployed_since_18_9(workflow: 'undeploy')
+
+    expect(backfill.payload).to include(scanned: 1, skipped: 1)
+    expect(OC::Environments::BlueprintDeployment.count).to eq(0)
   end
 
   it 'records successful deployments however their variables were stored', :aggregate_failures do
@@ -48,7 +58,7 @@ RSpec.describe OC::Environments::BackfillBlueprintDeploymentsService, feature_ca
     create_pipeline
     deployed_on_15_11("https://elsewhere.test/#{blueprint.full_path}.git", finished_at: 2.days.ago)
 
-    expect(backfill.payload).to include(scanned: 2, blueprint_not_here: 1)
+    expect(backfill.payload).to include(scanned: 2, skipped: 1)
     expect(OC::Environments::BlueprintDeployment.count).to eq(0)
   end
 

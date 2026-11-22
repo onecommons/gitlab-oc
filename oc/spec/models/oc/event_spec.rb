@@ -10,10 +10,11 @@ RSpec.describe Event, '(OC blueprint deployments)', feature_category: :continuou
   let_it_be(:private_event) { deploy(private_dashboard) }
   let_it_be(:public_event) { deploy(public_dashboard) }
 
-  def deploy(dashboard)
+  def deploy(dashboard, blueprint_project: blueprint)
     deployment = OC::Environments::BlueprintDeployment.create!(
-      blueprint_project: blueprint, deployed_project: dashboard, finished_at: Time.current)
+      blueprint_project: blueprint_project, deployed_project: dashboard, finished_at: Time.current)
     EventCreateService.new.oc_deploy_blueprint(deployment, deployer)
+    Event.find_by!(target_type: deployment.class.name, target_id: deployment.id)
   end
 
   it 'is a created event on the dashboard that names itself a deployment', :aggregate_failures do
@@ -52,10 +53,7 @@ RSpec.describe Event, '(OC blueprint deployments)', feature_category: :continuou
     end
 
     it 'follows the dashboard even when the blueprint is private' do
-      private_blueprint = create(:project, :private)
-      deployment = OC::Environments::BlueprintDeployment.create!(
-        blueprint_project: private_blueprint, deployed_project: public_dashboard, finished_at: Time.current)
-      event = EventCreateService.new.oc_deploy_blueprint(deployment, deployer)
+      event = deploy(public_dashboard, blueprint_project: create(:project, :private))
 
       expect(event.visible_to_user?(stranger)).to be(true)
     end

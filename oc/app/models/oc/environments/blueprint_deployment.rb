@@ -32,10 +32,8 @@ module OC
       # Ci::PipelineFinishedEvent a no-op, and the activity event shares the
       # transaction, so it is deduplicated with the row.
       def self.record_from(pipeline, root_url)
-        blueprint = blueprint_for(blueprint_url(pipeline), root_url)
+        blueprint, deployer = deployment_of(pipeline, root_url)
         return unless blueprint
-
-        deployer = deployer_for(pipeline)
 
         transaction do
           deployment = create!(blueprint_project: blueprint, deployed_project: pipeline.project,
@@ -45,6 +43,31 @@ module OC
         end
       rescue ActiveRecord::RecordNotUnique
         nil
+      end
+
+      # [blueprint, deployer] when pipeline is a deployment to record, else nil.
+      # Naming a project the deployer cannot read records nothing, so it reveals
+      # nothing either; with nobody credited, the pipeline's own user is asked.
+      def self.deployment_of(pipeline, root_url)
+        return unless real_deploy?(pipeline)
+
+        blueprint = blueprint_for(blueprint_url(pipeline), root_url)
+        return unless blueprint
+
+        deployer = deployer_for(pipeline)
+        return unless ::Ability.allowed?(deployer || pipeline.user, :read_project, blueprint)
+
+        [blueprint, deployer]
+      end
+
+      # Undeploys, dry runs and mock deploys come through the same controller
+      # with the same variables. One with no WORKFLOW may predate it.
+      def self.real_deploy?(pipeline)
+        workflow = variable_value(pipeline, 'WORKFLOW')
+        return false unless workflow.blank? || workflow == 'deploy'
+        return false if variable_value(pipeline, 'UNFURL_MOCK_DEPLOY').present?
+
+        variable_value(pipeline, 'EXTRA_WORKFLOW_ARGS').to_s.split.exclude?('--dryrun')
       end
 
       def self.blueprint_url(pipeline)
@@ -69,10 +92,12 @@ module OC
         ::Project.find_by_full_path(path)
       end
 
-      # A redeploy from the dashboard runs as the person and copies the earlier
-      # pipeline's variables, stamp included, so the stamp counts only for a bot
-      # run, and only names someone who could have run the deployment.
+      # The stamp counts only on a bot run (a redeploy runs as the person, copying
+      # it) and only for someone who could have deployed. Whoever holds the bot's
+      # token can forge it; accepted while a dashboard has one member.
       def self.deployer_for(pipeline)
+        # A retried job ran as whoever retried it, which neither user records.
+        return if pipeline.statuses.retried.exists?
         return pipeline.user if pipeline.user&.human?
 
         user_id = variable_value(pipeline, DEPLOYED_BY_VARIABLE)

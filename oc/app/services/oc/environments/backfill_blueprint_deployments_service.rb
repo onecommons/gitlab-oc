@@ -10,12 +10,11 @@ module OC
 
       def initialize(root_url = ::Gitlab.config.gitlab.url)
         @root_url = root_url
-        @blueprints = {}
       end
 
-      # One variables lookup per pipeline, through Ci::Pipeline#variables, so it
-      # reads 15.11's rows and 18.9's artifacts alike. Rows only: an activity
-      # event would be dated now, not when the deployment ran.
+      # The recorder's own test (BlueprintDeployment.deployment_of), so it reads
+      # 15.11's rows and 18.9's artifacts alike and skips what the recorder
+      # would. Rows only: the deployers of most past runs are not on record.
       def execute
         counts = Hash.new(0)
 
@@ -38,21 +37,16 @@ module OC
 
       def row_for(pipeline, counts)
         counts[:scanned] += 1
-        url = BlueprintDeployment.blueprint_url(pipeline)
-        return if url.blank?
+        return if BlueprintDeployment.blueprint_url(pipeline).blank?
 
-        blueprint = blueprint_for(url)
+        blueprint, _deployer = BlueprintDeployment.deployment_of(pipeline, root_url)
         unless blueprint
-          counts[:blueprint_not_here] += 1
+          counts[:skipped] += 1
           return
         end
 
         { blueprint_project_id: blueprint.id, deployed_project_id: pipeline.project_id,
           finished_at: pipeline.finished_at || pipeline.updated_at }
-      end
-
-      def blueprint_for(url)
-        @blueprints.fetch(url) { @blueprints[url] = BlueprintDeployment.blueprint_for(url, root_url) }
       end
     end
   end

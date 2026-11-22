@@ -27,6 +27,11 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
     deploy(private_blueprint, public_dashboard)
   end
 
+  # The label's element, since its `oc_deployed` CSS class also says "deployed".
+  def have_deployed_labels(count)
+    have_css('.event-type', text: s_('UnfurlActivity|deployed'), count: count)
+  end
+
   describe 'profile activity' do
     it 'names the blueprint for a viewer who can read it', :aggregate_failures do
       sign_in(deployer)
@@ -34,7 +39,8 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
       get user_activity_path(deployer, format: :json)
 
       html = json_response['html']
-      expect(html).to include('deployed', blueprint.name, private_blueprint.name)
+      expect(Capybara.string(html)).to have_deployed_labels(2)
+      expect(Capybara.string(html)).to have_link(blueprint.full_name).and have_link(private_blueprint.full_name)
     end
 
     it 'shows only what the viewer can see', :aggregate_failures do
@@ -43,7 +49,9 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
       get user_activity_path(deployer, format: :json)
 
       html = json_response['html']
-      expect(html).to include('deployed', 'a blueprint', public_dashboard.name)
+      expect(Capybara.string(html)).to have_deployed_labels(1)
+      expect(Capybara.string(html)).to have_css('.event-target-type', text: s_('UnfurlActivity|a blueprint'))
+      expect(html).to include(public_dashboard.name)
       expect(html).not_to include(private_blueprint.name, private_dashboard.name, blueprint.name)
     end
 
@@ -74,7 +82,7 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
 
     get user_calendar_activities_path(deployer, date: Time.current.to_date.iso8601)
 
-    expect(response.body).to include('deployed', blueprint.name)
+    expect(Capybara.string(response.body)).to have_deployed_labels(2)
   end
 
   it 'titles the Atom entry' do
@@ -82,7 +90,8 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
 
     get user_path(deployer, format: :atom)
 
-    expect(response.body).to include('deployed', blueprint.name)
+    expect(response.body).to include(format(s_('UnfurlActivity|%{author} deployed %{blueprint} at %{dashboard}'),
+      author: deployer.name, blueprint: blueprint.full_name, dashboard: private_dashboard.full_name))
   end
 
   it "appears in the dashboard's own activity" do
@@ -90,7 +99,7 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
 
     get activity_project_path(private_dashboard, format: :json)
 
-    expect(json_response['html']).to include('deployed', blueprint.name)
+    expect(Capybara.string(json_response['html'])).to have_deployed_labels(1)
   end
 
   it 'lists deployments in the REST events API' do

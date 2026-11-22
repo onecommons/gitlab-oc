@@ -9,7 +9,7 @@ module Ci
     feature_category :continuous_delivery
     urgency :low
     worker_resource_boundary :cpu
-    defer_on_database_health_signal :gitlab_main_org, %i[oc_blueprint_deployments], 1.minute
+    defer_on_database_health_signal :gitlab_main_org, %i[oc_blueprint_deployments events], 1.minute
     data_consistency :delayed
     idempotent!
 

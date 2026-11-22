@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Ci::RecordBlueprintDeploymentWorker, feature_category: :continuous_delivery do
-  let_it_be(:blueprint) { create(:project) }
+  let_it_be(:blueprint) { create(:project, :public) } # as blueprints are
   let_it_be(:deployer) { create(:project) }
 
   let(:pipeline) { create(:ci_pipeline, project: deployer, status: :success, finished_at: Time.current) }

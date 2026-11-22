@@ -14,6 +14,7 @@ RSpec.describe Gitlab::ContributionsCalendar, '(OC blueprint deployments)', feat
     deployment = OC::Environments::BlueprintDeployment.create!(
       blueprint_project: blueprint, deployed_project: dashboard, finished_at: Time.current)
     EventCreateService.new.oc_deploy_blueprint(deployment, deployer)
+    Event.find_by!(target_type: deployment.class.name, target_id: deployment.id)
   end
 
   def contributions_seen_by(viewer)
@@ -38,6 +39,12 @@ RSpec.describe Gitlab::ContributionsCalendar, '(OC blueprint deployments)', feat
       deployer.update!(include_private_contributions: true)
 
       expect(contributions_seen_by(stranger)).to eq(1)
+    end
+
+    it 'stops counting once the deployment row is gone, as when its blueprint is deleted' do
+      OC::Environments::BlueprintDeployment.where(id: event.target_id).delete_all
+
+      expect(contributions_seen_by(member)).to eq(0)
     end
   end
 

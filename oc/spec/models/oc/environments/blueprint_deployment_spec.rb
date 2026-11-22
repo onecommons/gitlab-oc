@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continuous_delivery do
-  let_it_be(:blueprint) { create(:project, path: 'minecraft') }
+  let_it_be(:blueprint) { create(:project, :public, path: 'minecraft') } # as blueprints are
   let_it_be(:deployer) { create(:project) }
 
   let(:root_url) { Gitlab.config.gitlab.url }
@@ -14,7 +14,7 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
   # Stored as Ci::CreatePipelineService has stored them since 18.9, so set
   # them before the pipeline is first used.
   def create_pipeline(**attributes)
-    create(:ci_pipeline, project: deployer, finished_at: Time.current, **attributes).tap do |pipeline|
+    create(:ci_pipeline, **{ project: deployer, finished_at: Time.current }.merge(attributes)).tap do |pipeline|
       variables_attributes = variables.map { |key, value| { key: key, value: value } }
       Gitlab::Ci::Pipeline::Build::PipelineVariablesArtifactBuilder.new(pipeline, variables_attributes).run
       pipeline.save!
@@ -76,11 +76,47 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
         .to change { described_class.for_blueprint(blueprint).count }.by(1)
     end
 
+    describe 'what counts as a deployment' do
+      before do
+        add_blueprint_variable(blueprint_url)
+      end
+
+      it 'counts a deploy, including one that checks first' do
+        variables.merge!('WORKFLOW' => 'deploy', 'EXTRA_WORKFLOW_ARGS' => '--check')
+
+        expect { described_class.record_from(pipeline, root_url) }.to change { described_class.count }.by(1)
+      end
+
+      where(:name, :extra) do
+        [
+          ['an undeploy', { 'WORKFLOW' => 'undeploy' }],
+          ['a dry run', { 'WORKFLOW' => 'deploy', 'EXTRA_WORKFLOW_ARGS' => '--check --dryrun' }],
+          ['a mock deploy', { 'WORKFLOW' => 'deploy', 'UNFURL_MOCK_DEPLOY' => 'true' }]
+        ]
+      end
+
+      with_them do
+        it 'does not count it' do
+          variables.merge!(extra)
+
+          expect { described_class.record_from(pipeline, root_url) }.not_to change { described_class.count }
+        end
+      end
+
+      it 'does not count a blueprint the person who ran it cannot read, so it reveals nothing about it' do
+        hidden = create(:project, :private)
+        variables[described_class::BLUEPRINT_URL_VARIABLE] = "#{root_url}/#{hidden.full_path}.git"
+        run_by_outsider = create_pipeline(user: create(:user))
+
+        expect { described_class.record_from(run_by_outsider, root_url) }.not_to change { described_class.count }
+      end
+    end
+
     describe 'the activity event' do
       let_it_be(:deployer_user) { create(:user, developer_of: deployer) }
       let_it_be(:bot) { create(:user, :project_bot, maintainer_of: deployer) }
 
-      let(:pipeline) { create_pipeline(user: bot) }
+      let(:pipeline) { create_pipeline(user: bot, finished_at: 1.hour.ago) }
       let(:deployment_events) { Event.oc_for_blueprint_deployment }
 
       # As Projects::UnfurlDeploymentsController stamps it.
@@ -102,6 +138,17 @@ RSpec.describe OC::Environments::BlueprintDeployment, feature_category: :continu
         expect(event.project).to eq(deployer)
         expect(event.target).to eq(described_class.for_blueprint(blueprint).last)
         expect(event).to be_created_action
+        # Dated when the deployment finished, not when the worker got to it.
+        expect(event.created_at).to be_within(1.second).of(pipeline.finished_at)
+      end
+
+      it 'credits nobody when a job was retried, though the deployment still counts' do
+        stamp(deployer_user)
+        create(:ci_build, :retried, pipeline: pipeline)
+
+        expect { described_class.record_from(pipeline, root_url) }
+          .to change { described_class.count }.by(1)
+          .and not_change { deployment_events.count }
       end
 
       it 'is recorded once for a redelivered event' do
