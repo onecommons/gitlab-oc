@@ -14,6 +14,7 @@ export. For what an export holds, see
 
 ```plaintext
 sync.yml
+_incoming/add-docs.yml
 9f3c1e77-4b2a-4d18-9a6e-2c5f8b710d43/issues/1-login-fails.yml
 9f3c1e77-4b2a-4d18-9a6e-2c5f8b710d43/issues/2-session-cache.yml
 9f3c1e77-4b2a-4d18-9a6e-2c5f8b710d43/merge_requests/1-update-readme.yml
@@ -83,6 +84,10 @@ these files. The commit that creates the branch adds a `README.md` and an
 `example.yml.sample` draft to copy, so the folder exists before the first
 draft. They are not added again if you delete them. For details, see
 [Create issues offline with drafts](drafts.md).
+
+The branch also accepts drafts in an `_incoming/` folder at the root, outside
+every installation directory. For which installation creates them, see
+[Choose a drafts folder](drafts.md#choose-a-drafts-folder).
 
 ## Reference files for imported items
 

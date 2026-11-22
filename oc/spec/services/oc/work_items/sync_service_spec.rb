@@ -356,6 +356,50 @@ RSpec.describe OC::WorkItems::SyncService, feature_category: :source_code_manage
       expect(on_branch?('_incoming/secret.yml')).to be(false)
       expect(on_branch?('_incoming/broken.yml')).to be(false)
     end
+
+    context 'in the root _incoming, which is ours while ours is the first installation directory' do
+      def put_root_draft(name, extra = {})
+        content = { '_schema' => 'issue_draft@1', 'title' => 'T' }.merge(extra).to_yaml
+        repository.create_file(owner, "_incoming/#{name}", content, message: 'draft', branch_name: branch)
+      end
+
+      def root_on_branch?(path)
+        repository.blob_at(repository.commit(branch).sha, path).present?
+      end
+
+      before do
+        service.execute([issue])
+      end
+
+      it 'deletes the draft in the commit that publishes its issue', :aggregate_failures do
+        made = create(:issue, project: project)
+        put_root_draft('fix-login.yml')
+        create(:oc_work_item_draft, project: project, issue: made, key: 'fix-login')
+
+        described_class.new(project).execute([made])
+
+        expect(root_on_branch?('_incoming/fix-login.yml')).to be(false)
+        expect(on_branch?("issues/#{made.iid}-fix-login.yml")).to be(true)
+      end
+
+      it 'removes a stale draft on request' do
+        put_root_draft('old.yml')
+
+        described_class.new(project).remove_drafts(['_incoming/old.yml'])
+
+        expect(root_on_branch?('_incoming/old.yml')).to be(false)
+      end
+
+      it 'drops a confidential one in a purge, like any other draft of ours', :aggregate_failures do
+        put_root_draft('plain.yml')
+        put_root_draft('secret.yml', 'confidential' => true)
+
+        described_class.new(project).purge_own_history!
+
+        expect(root_on_branch?('_incoming/plain.yml')).to be(true)
+        expect(root_on_branch?('_incoming/secret.yml')).to be(false)
+      end
+    end
   end
 
   describe '#purge_own_history!' do

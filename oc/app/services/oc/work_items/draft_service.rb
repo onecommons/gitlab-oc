@@ -3,8 +3,9 @@
 module OC
   module WorkItems
     # Creates issues from the drafts waiting in this installation's
-    # `<uuid>/_incoming/` on the sync branch, as the user whose push triggered
-    # the run. See DraftFile for the format.
+    # `<uuid>/_incoming/` on the sync branch, and in the root `_incoming/` when
+    # it is this installation's (DraftFile.root_inbox_owner), as the user whose
+    # push triggered the run. See DraftFile for the format.
     #
     # Through Issues::CreateService rather than the import machinery: a draft is
     # a new issue made by a person now, so it gets the normal permission checks,
@@ -16,7 +17,6 @@ module OC
     # Publishing the issue and deleting its draft is the sync's job: creating
     # the issue enqueues it (OC::Issues::BaseService).
     class DraftService
-      include BranchTree
       include IssueMetadata
 
       BATCH_SIZE = 100
@@ -193,15 +193,8 @@ module OC
         ::User.by_username(draft.assignees).to_a
       end
 
-      # Paths of the drafts waiting in our inbox, in file-name order.
       def waiting_drafts
-        @waiting_drafts ||= begin
-          inbox = "#{OC::WorkItems.instance_directory}/#{DraftFile::DIRECTORY}"
-
-          blob_oids_at(@repository, head_sha, inbox).keys
-            .select { |path| DraftFile.draft_path?(path, OC::WorkItems.instance_directory) }
-            .sort
-        end
+        @waiting_drafts ||= DraftFile.own_draft_paths(@repository, head_sha)
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- one indexed lookup per run

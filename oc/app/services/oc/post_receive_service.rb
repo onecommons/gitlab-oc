@@ -124,16 +124,15 @@ module OC
     def touches_our_drafts?(change)
       return false if ::Gitlab::Git.blank_ref?(change[:oldrev])
 
+      ours = ::OC::WorkItems::DraftFile.own_draft_paths(project.repository, change[:newrev]).to_set
       diff = ::Gitlab::Git::DiffTree.new(change[:oldrev], change[:newrev])
       project.repository.find_changed_paths([diff]).any? do |changed|
-        !changed.deleted_file? && ::OC::WorkItems::DraftFile.draft_path?(changed.path, instance_uuid)
+        !changed.deleted_file? && ours.include?(changed.path)
       end
     end
 
     def draft_report(sha)
-      inbox = "#{instance_uuid}/#{::OC::WorkItems::DraftFile::DIRECTORY}"
-      paths = project.repository.tree(sha, inbox).blobs.map(&:path)
-        .select { |path| ::OC::WorkItems::DraftFile.draft_path?(path, instance_uuid) }
+      paths = ::OC::WorkItems::DraftFile.own_draft_paths(project.repository, sha)
       keys = paths.index_by { |path| ::OC::WorkItems::DraftFile.key_for(path) }
       used = ::OC::WorkItems::Draft.for_project(project).where(key: keys.keys).pluck(:key) # rubocop:disable CodeReuse/ActiveRecord -- one indexed lookup
       service = ::OC::WorkItems::DraftService.new(project, user)

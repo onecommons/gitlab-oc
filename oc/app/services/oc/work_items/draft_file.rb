@@ -49,16 +49,51 @@ module OC
       attr_reader :path, :key, :title, :description, :labels, :milestone, :assignees,
         :due_date, :confidential, :type
 
+      # An installation's directory on the branch is named with its uuid.
+      INSTALLATION_DIRECTORY = /\A\h{8}-\h{4}-\h{4}-\h{4}-\h{12}\z/
+
       class << self
-        # Whether path is a draft for the installation owning `directory`: a
-        # file directly in its `_incoming/`, with a draft extension. Anything
-        # else there (a README, an editor backup) is not a draft.
-        def draft_path?(path, directory)
-          prefix = "#{directory}/#{DIRECTORY}/"
+        include BranchTree
+
+        # `<directory>/_incoming`, or the root `_incoming` for a nil directory.
+        def inbox_for(directory)
+          directory ? "#{directory}/#{DIRECTORY}" : DIRECTORY
+        end
+
+        # Whether path is a draft in `inbox`: a file directly in it, with a
+        # draft extension. Anything else there (a README, an editor backup) is
+        # not a draft.
+        def draft_path?(path, inbox)
+          prefix = "#{inbox}/"
           return false unless path.start_with?(prefix)
 
           name = path.delete_prefix(prefix)
           name.exclude?('/') && EXTENSIONS.include?(::File.extname(name))
+        end
+
+        # The installation directory whose drafts the root `_incoming/` adds to
+        # at sha: the first one on the branch, so that only one installation
+        # creates them. With none yet, it is this installation's.
+        def root_inbox_owner(repository, sha)
+          first = repository.tree(sha, nil).trees.map(&:name).sort
+            .find { |name| INSTALLATION_DIRECTORY.match?(name) }
+
+          first || OC::WorkItems.instance_directory
+        end
+
+        # The inboxes this installation creates drafts from at sha.
+        def own_inboxes(repository, sha)
+          own = OC::WorkItems.instance_directory
+          root = root_inbox_owner(repository, sha) == own ? [inbox_for(nil)] : []
+
+          [inbox_for(own)] + root
+        end
+
+        # Paths of the drafts in own_inboxes at sha, in file-name order.
+        def own_draft_paths(repository, sha)
+          own_inboxes(repository, sha).flat_map do |inbox|
+            blob_oids_at(repository, sha, inbox).keys.select { |path| draft_path?(path, inbox) }
+          end.sort
         end
 
         def key_for(path)

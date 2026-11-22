@@ -18,17 +18,59 @@ RSpec.describe OC::WorkItems::DraftFile, feature_category: :source_code_manageme
   end
 
   describe '.draft_path?' do
-    it 'accepts .yml and .yaml directly in the installation\'s _incoming' do
-      expect(described_class.draft_path?("#{uuid}/_incoming/a.yml", uuid)).to be(true)
-      expect(described_class.draft_path?("#{uuid}/_incoming/a.yaml", uuid)).to be(true)
+    let(:inbox) { described_class.inbox_for(uuid) }
+
+    it 'accepts .yml and .yaml directly in the inbox, including the root one', :aggregate_failures do
+      expect(described_class.draft_path?("#{uuid}/_incoming/a.yml", inbox)).to be(true)
+      expect(described_class.draft_path?("#{uuid}/_incoming/a.yaml", inbox)).to be(true)
+      expect(described_class.draft_path?('_incoming/a.yml', described_class.inbox_for(nil))).to be(true)
     end
 
-    it 'ignores other files, subdirectories, and other installations' do
-      expect(described_class.draft_path?("#{uuid}/_incoming/README.md", uuid)).to be(false)
-      expect(described_class.draft_path?("#{uuid}/_incoming/a.yml~", uuid)).to be(false)
-      expect(described_class.draft_path?("#{uuid}/_incoming/sub/a.yml", uuid)).to be(false)
-      expect(described_class.draft_path?("other/_incoming/a.yml", uuid)).to be(false)
-      expect(described_class.draft_path?("#{uuid}/issues/1.yml", uuid)).to be(false)
+    it 'ignores other files, subdirectories, and other inboxes', :aggregate_failures do
+      expect(described_class.draft_path?("#{uuid}/_incoming/README.md", inbox)).to be(false)
+      expect(described_class.draft_path?("#{uuid}/_incoming/a.yml~", inbox)).to be(false)
+      expect(described_class.draft_path?("#{uuid}/_incoming/sub/a.yml", inbox)).to be(false)
+      expect(described_class.draft_path?("other/_incoming/a.yml", inbox)).to be(false)
+      expect(described_class.draft_path?('_incoming/a.yml', inbox)).to be(false)
+      expect(described_class.draft_path?("#{uuid}/issues/1.yml", inbox)).to be(false)
+    end
+  end
+
+  describe 'the root _incoming' do
+    let_it_be(:user) { create(:user) }
+    let(:project) { create(:project, :repository) }
+    let(:repository) { project.repository }
+    let(:peer) { '00000000-0000-4000-8000-000000000000' } # sorts before ours
+    let(:later) { 'ffffffff-ffff-4fff-8fff-ffffffffffff' } # sorts after ours
+
+    before do
+      allow(Gitlab::CurrentSettings).to receive(:uuid).and_return(uuid)
+    end
+
+    def branch_with(*paths)
+      actions = paths.map { |file| { action: :create, file_path: file, content: "x\n" } }
+      repository.commit_files(user, branch_name: OC::WorkItems::SYNC_BRANCH, message: 'seed', actions: actions)
+      repository.commit(OC::WorkItems::SYNC_BRANCH).sha
+    end
+
+    it 'is ours while the branch has no installation directory yet' do
+      sha = branch_with('_incoming/a.yml', 'sync.yml', 'notes/x.md')
+
+      expect(described_class.own_draft_paths(repository, sha)).to eq(['_incoming/a.yml'])
+    end
+
+    it 'is ours when ours is the first installation directory', :aggregate_failures do
+      sha = branch_with('_incoming/a.yml', "#{uuid}/_incoming/b.yml", "#{later}/ids.yml")
+
+      expect(described_class.root_inbox_owner(repository, sha)).to eq(uuid)
+      expect(described_class.own_draft_paths(repository, sha)).to eq(["#{uuid}/_incoming/b.yml", '_incoming/a.yml'])
+    end
+
+    it 'belongs to the first installation directory when that is another installation\'s', :aggregate_failures do
+      sha = branch_with('_incoming/a.yml', "#{uuid}/_incoming/b.yml", "#{peer}/ids.yml")
+
+      expect(described_class.root_inbox_owner(repository, sha)).to eq(peer)
+      expect(described_class.own_draft_paths(repository, sha)).to eq(["#{uuid}/_incoming/b.yml"])
     end
   end
 

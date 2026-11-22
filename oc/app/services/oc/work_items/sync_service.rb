@@ -40,7 +40,7 @@ module OC
           OC::WorkItems.syncable?(issuable) ? actions_for(issuable, oids) : []
         end
 
-        commit!(actions + draft_actions(issuables, oids) + identities_actions(oids))
+        commit!(actions + draft_actions(issuables) + identities_actions(oids))
       end
 
       # commit_ids: enumerable of commit shas whose notes changed. Each sha's
@@ -96,8 +96,11 @@ module OC
       def remove_drafts(paths)
         return unless commit_user
 
-        oids = branch_blob_oids
-        deletions = paths.select { |path| oids.key?(path) }.map { |path| { action: :delete, file_path: path } }
+        sha = head_sha
+        return unless sha
+
+        present = DraftFile.own_draft_paths(@repository, sha).to_set
+        deletions = paths.select { |path| present.include?(path) }.map { |path| { action: :delete, file_path: path } }
         return if deletions.empty?
 
         commit!(deletions)
@@ -270,9 +273,11 @@ module OC
       # prefix of itself.
       def foreign_files(branch_sha)
         ours = "#{OC::WorkItems.instance_directory}/"
+        # Root drafts that are ours go through #waiting_drafts' filter instead.
+        own_drafts = DraftFile.own_draft_paths(@repository, branch_sha).to_set
 
         blob_oids_at(@repository, branch_sha, nil).keys.each_with_object({}) do |path, files|
-          next if path.start_with?(ours)
+          next if path.start_with?(ours) || own_drafts.include?(path)
 
           blob = @repository.blob_at(branch_sha, path)
           next unless blob
@@ -282,14 +287,11 @@ module OC
         end
       end
 
-      # Drafts still waiting in our inbox, to survive a purge -- except a
+      # Drafts still waiting in our inboxes, to survive a purge -- except a
       # confidential one, which is the kind of text a purge exists to remove,
       # and one that does not parse, whose confidentiality cannot be read.
       def waiting_drafts(branch_sha)
-        directory = OC::WorkItems.instance_directory
-
-        blob_oids_at(@repository, branch_sha, "#{directory}/#{DraftFile::DIRECTORY}").keys
-          .select { |path| DraftFile.draft_path?(path, directory) }
+        DraftFile.own_draft_paths(@repository, branch_sha)
           .each_with_object({}) do |path, drafts|
             blob = @repository.blob_at(branch_sha, path)
             blob.load_all_data!
@@ -311,13 +313,14 @@ module OC
       # Deletes the drafts the issues in this commit were created from, in the
       # commit that publishes them as `<iid>-<key>.yml`, so the branch never
       # shows an issue without its draft gone or a draft gone without its issue.
-      def draft_actions(issuables, oids)
-        inbox = "#{OC::WorkItems.instance_directory}/#{DraftFile::DIRECTORY}"
+      def draft_actions(issuables)
+        keys = issuables.grep(::Issue).filter_map { |issue| @draft_keys[issue.id] }.to_set
+        sha = head_sha
+        return [] if keys.empty? || sha.nil?
 
-        keys = issuables.grep(::Issue).filter_map { |issue| @draft_keys[issue.id] }
-        paths = keys.product(DraftFile::EXTENSIONS).map { |key, extension| "#{inbox}/#{key}#{extension}" }
-
-        paths.select { |path| oids.key?(path) }.map { |path| { action: :delete, file_path: path } }
+        DraftFile.own_draft_paths(@repository, sha)
+          .select { |path| keys.include?(DraftFile.key_for(path)) }
+          .map { |path| { action: :delete, file_path: path } }
       end
 
       # {issue id => draft key} for the issues among issuables made from drafts.

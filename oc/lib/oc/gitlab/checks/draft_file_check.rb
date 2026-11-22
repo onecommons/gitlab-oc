@@ -4,7 +4,8 @@ module OC
   module Gitlab
     module Checks
       # Refuses a push that adds or changes an issue draft this installation
-      # could not read, under any installation's `<uuid>/_incoming/`. Like
+      # could not read, under any installation's `<uuid>/_incoming/` or the
+      # root `_incoming/`. Like
       # SyncFileCheck it decides form only, while the person who wrote the
       # draft is still present; whether an assignee exists or the pusher may
       # create labels is the run's business.
@@ -14,8 +15,9 @@ module OC
       class DraftFileCheck < ::Gitlab::Checks::BaseSingleChecker
         MAX_BYTES = SyncFileCheck::MAX_BYTES
 
-        # `<dir>/_incoming/<name>`, directly: deeper paths are not drafts.
-        DRAFT_PATH = %r{\A(?<dir>[^/]+)/#{::OC::WorkItems::DraftFile::DIRECTORY}/(?<name>[^/]+)\z}
+        # `<dir>/_incoming/<name>` or the root `_incoming/<name>`, directly:
+        # deeper paths are not drafts.
+        DRAFT_PATH = %r{\A(?:(?<dir>[^/]+)/)?#{::OC::WorkItems::DraftFile::DIRECTORY}/(?<name>[^/]+)\z}
 
         def validate!
           return true unless validating?
@@ -45,23 +47,35 @@ module OC
             next if changed.deleted_file?
 
             match = DRAFT_PATH.match(changed.path)
-            changed.path if match && ::OC::WorkItems::DraftFile.draft_path?(changed.path, match[:dir])
+            # `_incoming/_incoming/` is a subfolder of the root inbox, not an inbox.
+            next unless match && match[:dir] != ::OC::WorkItems::DraftFile::DIRECTORY
+
+            inbox = ::OC::WorkItems::DraftFile.inbox_for(match[:dir])
+            changed.path if ::OC::WorkItems::DraftFile.draft_path?(changed.path, inbox)
           end
         end
 
         def check_draft!(path)
           draft = ::OC::WorkItems::DraftFile.parse(content_at(path), path: path)
-          directory = DRAFT_PATH.match(path)[:dir]
-          siblings = draft_keys_in(directory)
+          owner = DRAFT_PATH.match(path)[:dir] || root_inbox_owner
+          paths = draft_paths_for(owner)
+          siblings = paths.map { |sibling| ::OC::WorkItems::DraftFile.key_for(sibling) }
 
-          if siblings.count(draft.key) > 1
-            fail!(path, "another draft in #{directory}/#{::OC::WorkItems::DraftFile::DIRECTORY}/ " \
-              "has the key #{draft.key.inspect}; .yml and .yaml name the same draft")
+          other = paths.find { |sibling| sibling != path && ::OC::WorkItems::DraftFile.key_for(sibling) == draft.key }
+          if other
+            folder = ::File.dirname(other)
+            reason = if folder == ::File.dirname(path)
+                       '.yml and .yaml name the same draft'
+                     else
+                       "#{inboxes_of(owner).map { |inbox| "#{inbox}/" }.join(' and ')} share one set of keys"
+                     end
+
+            fail!(path, "another draft in #{folder}/ has the key #{draft.key.inspect}; #{reason}")
           end
 
           # Visibility and recorded keys are this installation's; another
           # installation's drafts are checked for form only.
-          return unless directory == ::OC::WorkItems.instance_directory
+          return unless owner == ::OC::WorkItems.instance_directory
 
           if draft.confidential? && !project.private?
             fail!(path, '"confidential: true" is only allowed on private projects')
@@ -84,16 +98,22 @@ module OC
             'from one')
         end
 
-        # Once per directory, however many of its drafts the push changed.
-        def draft_keys_in(directory)
-          @draft_keys ||= {}
-          @draft_keys[directory] ||= begin
-            tree = project.repository.tree(newrev, "#{directory}/#{::OC::WorkItems::DraftFile::DIRECTORY}")
+        def root_inbox_owner
+          @root_inbox_owner ||= ::OC::WorkItems::DraftFile.root_inbox_owner(project.repository, newrev)
+        end
 
-            tree.blobs.filter_map do |blob|
-              ::OC::WorkItems::DraftFile.key_for(blob.path) if
-                ::OC::WorkItems::DraftFile.draft_path?(blob.path, directory)
-            end
+        # The installation's own inbox, and the root one when it adds to it.
+        def inboxes_of(owner)
+          own = ::OC::WorkItems::DraftFile.inbox_for(owner)
+          owner == root_inbox_owner ? [own, ::OC::WorkItems::DraftFile.inbox_for(nil)] : [own]
+        end
+
+        # Once per installation, however many of its drafts the push changed.
+        def draft_paths_for(owner)
+          @draft_paths ||= {}
+          @draft_paths[owner] ||= inboxes_of(owner).flat_map do |inbox|
+            project.repository.tree(newrev, inbox).blobs.map(&:path)
+              .select { |blob_path| ::OC::WorkItems::DraftFile.draft_path?(blob_path, inbox) }
           end
         end
 

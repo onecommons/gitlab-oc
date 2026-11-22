@@ -318,6 +318,29 @@ RSpec.describe 'pushing the work items sync file', feature_category: :source_cod
           'Work items sync: draft nobody cannot be created by you: no user nobody-here can be assigned here')
       end
 
+      context 'in the root _incoming' do
+        def push_root(files)
+          oldrev = project.repository.commit(branch).sha
+          actions = files.map { |path, content| { action: :create, file_path: path, content: content } }
+          project.repository.commit_files(owner, branch_name: branch, message: 'drafts', actions: actions)
+
+          "#{oldrev} #{project.repository.commit(branch).sha} refs/heads/#{branch}"
+        end
+
+        it 'counts them as ours while ours is the first installation directory' do
+          post_receive(pushing: push_root(
+            "#{instance_uuid}/_incoming/a.yml" => draft, '_incoming/b.yml' => draft))
+
+          expect(draft_lines).to include('Work items sync: 2 drafts will be created (a, b)')
+        end
+
+        it 'leaves them to the first installation directory when that is a peer\'s' do
+          post_receive(pushing: push_root('_incoming/b.yml' => draft))
+
+          expect(draft_lines).to be_empty
+        end
+      end
+
       it 'says drafts wait while work items sync is off' do
         allow_next_found_instance_of(Project) do |found|
           allow(found).to receive(:work_items_sync_enabled?).and_return(false)

@@ -94,4 +94,36 @@ RSpec.describe 'work item drafts end to end', feature_category: :source_code_man
 
     expect(on_branch('_incoming/fix-login.yml')).to be_nil
   end
+
+  describe 'a draft in the root _incoming' do
+    let(:draft) { "_schema: issue_draft@1\ntitle: Written before the first sync\n" }
+
+    def root_blob(path)
+      repository.blob_at(repository.commit(branch).sha, path)
+    end
+
+    it 'is created here on a branch with no installation directory yet, as a new repository has' do
+      repository.commit_files(developer, branch_name: branch, message: 'offline', actions: [
+        { action: :delete, file_path: sync_path('ids.yml') },
+        { action: :create, file_path: '_incoming/first.yml', content: draft }
+      ])
+
+      run_push
+
+      issue = issue_for('first')
+      expect(issue.title).to eq('Written before the first sync')
+      expect(root_blob('_incoming/first.yml')).to be_nil
+      expect(on_branch("issues/#{issue.iid}-first.yml")).to be_present
+    end
+
+    it 'is left to another installation whose directory comes first' do
+      repository.commit_files(developer, branch_name: branch, message: 'offline', actions: [
+        { action: :create, file_path: '00000000-0000-4000-8000-000000000000/ids.yml', content: "---\n" },
+        { action: :create, file_path: '_incoming/theirs.yml', content: draft }
+      ])
+
+      expect { run_push }.not_to change { project.issues.count }
+      expect(root_blob('_incoming/theirs.yml')).to be_present
+    end
+  end
 end

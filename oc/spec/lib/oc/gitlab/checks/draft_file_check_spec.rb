@@ -129,6 +129,33 @@ RSpec.describe OC::Gitlab::Checks::DraftFileCheck, feature_category: :source_cod
     expect(refusal("#{other}/b.yml" => "_schema: nope\n")).to include("#{other}/b.yml")
   end
 
+  describe 'the root _incoming' do
+    it 'checks its drafts as ours while ours is the first installation directory', :aggregate_failures do
+      expect(refusal('_incoming/a.yml' => draft(description: "see #draft:b"), "#{inbox}/b.yml" => draft)).to be_nil
+
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+      expect(refusal('_incoming/c.yml' => draft(confidential: true)))
+        .to include('"confidential: true" is only allowed on private projects')
+    end
+
+    it 'refuses a key it shares with our own inbox' do
+      expect(refusal('_incoming/a.yml' => draft, "#{inbox}/a.yml" => draft))
+        .to include("_incoming/ share one set of keys")
+    end
+
+    it 'ignores files that are not drafts, including a nested _incoming' do
+      expect(refusal('_incoming/README.md' => 'not yaml: [', '_incoming/_incoming/x.yml' => 'nope: [')).to be_nil
+    end
+
+    it 'checks its drafts for form only when another installation\'s directory comes first', :aggregate_failures do
+      commit({ '00000000-0000-4000-8000-000000000000/ids.yml' => "---\n" })
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+
+      expect(refusal('_incoming/a.yml' => draft(confidential: true, description: '#draft:unknown'))).to be_nil
+      expect(refusal('_incoming/b.yml' => "_schema: nope\n")).to include('_incoming/b.yml')
+    end
+  end
+
   it 'never refuses a deletion' do
     old = seed
     commit({ "#{inbox}/a.yml" => draft })

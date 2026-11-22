@@ -24,14 +24,12 @@ Prerequisites:
 
 To create issues from drafts:
 
-1. Find the ID of your installation. In the top bar, select **Search or go to**
-   and find your project. In the left sidebar, select **Settings** > **General**,
-   then expand **Work items sync**. The ID is shown as "This installation's ID,
-   for sync.yml:".
-1. On the `work-items-sync` branch, open the `_incoming` folder inside the
-   folder named with that ID.
+1. On the `work-items-sync` branch, open the `_incoming` folder at the root of
+   the branch. If it does not exist, create it. You do not need the ID of your
+   installation. If more than one installation uses the branch, see
+   [Choose a drafts folder](#choose-a-drafts-folder) instead.
 1. In `_incoming`, add one file for each issue, named `<key>.yml`. To start
-   from the example in that folder, copy `example.yml.sample` to
+   from an example, copy `example.yml.sample` from `<uuid>/_incoming` to
    `<key>.yml`. For the rules for the key, see [Draft keys](#draft-keys).
 1. Write the draft. For the keys you can use, see
    [Draft format](#draft-format).
@@ -79,6 +77,96 @@ After the push, the installation creates both issues. If they become issues
 installation writes them as `<uuid>/issues/51-fix-login.yml` and
 `<uuid>/issues/52-session-cache.yml`.
 
+## Create issues for a project not yet on Unfurl Cloud
+
+Because the root `_incoming` folder needs no installation ID, you can write
+drafts before the repository is on Unfurl Cloud.
+
+To create issues for a project not yet on Unfurl Cloud:
+
+1. In your local repository, create the branch as an orphan branch, either in
+   its own worktree or in your current checkout.
+
+   - In its own worktree (recommended, because the branch holds no code). Your
+     code checkout stays on its code branch. This needs Git 2.42 or later. From
+     the top folder of your clone, run:
+
+     ```shell
+     git worktree add --orphan -b work-items-sync work-items
+     echo "/work-items/" >> "$(git rev-parse --git-path info/exclude)"
+     cd work-items
+     ```
+
+     This creates the `work-items` folder with an empty working tree on a new
+     `work-items-sync` branch that has no commits yet. The second command keeps
+     the folder out of `git status` in your clone.
+
+   - In your current checkout. Run:
+
+     ```shell
+     git switch --orphan work-items-sync
+     ```
+
+     This empties your working tree. Your code is still on its branch, and you
+     return to it with `git switch <code branch>`.
+
+   Then add the drafts and commit them:
+
+   ```shell
+   mkdir _incoming
+   # Add <key>.yml files to _incoming, then:
+   git add _incoming
+   git commit -m "Add drafts"
+   ```
+
+1. Push your code branch first. Otherwise `work-items-sync` becomes the default
+   branch of the project.
+1. Push the `work-items-sync` branch.
+
+A push that creates the branch is not checked and prints no drafts summary. A
+malformed draft is not refused then. It waits on the branch.
+
+Drafts are created only while work items sync is on. Blueprint and dashboard
+projects have it on by default. For other projects, the drafts wait until you
+turn sync on and push the branch again.
+
+## Choose a drafts folder
+
+You can add drafts to either of these folders:
+
+- `_incoming/` at the root of the branch. The installation whose folder comes
+  first, in sorted order, among the folders at the root of the branch named with
+  an installation ID creates the issues. If the branch has no installation
+  folder yet, the installation that receives the push creates them. With one
+  installation, that is that installation.
+- `<uuid>/_incoming/`. Only the installation with that ID creates the issues.
+
+Most projects have one installation, so the root folder is the simpler choice.
+Both folders use the same draft format, key rules, permissions, and push-time
+checks.
+
+The root `_incoming/` and the `_incoming/` of the installation that creates its
+drafts share one set of keys. The same key in both refuses the push. A
+`#draft:<key>` reference can name a draft in either folder.
+
+When the issue is created, the installation publishes it in its own folder as
+`<uuid>/issues/<number>-<key>.yml` and deletes the root draft in the same
+commit.
+
+The root folder has these limits:
+
+- If the folder of another installation later appears on the branch and sorts
+  first, the drafts still waiting in the root `_incoming/` become that
+  installation's to create.
+- If two installations each receive a branch that has no installation folder
+  yet, both create the issues.
+
+Use `<uuid>/_incoming/` when more than one installation shares the branch. To
+find the ID of your installation, in the top bar, select **Search or go to** and
+find your project. In the left sidebar, select **Settings** > **General**, then
+expand **Work items sync**. The ID is shown as "This installation's ID, for
+sync.yml:".
+
 ## Draft keys
 
 The key is the file name without its extension. Use it to refer to the draft
@@ -99,8 +187,10 @@ new key.
 
 The nightly job deletes a `drafts.yml` file left by earlier versions.
 
-Only the installation that owns the folder creates the issue. Other
-installations that have the branch ignore the draft.
+Only one installation creates the issue: the one that owns the folder, or for
+the root folder, the one described in
+[Choose a drafts folder](#choose-a-drafts-folder). Other installations that have
+the branch ignore the draft.
 
 ## Draft format
 
