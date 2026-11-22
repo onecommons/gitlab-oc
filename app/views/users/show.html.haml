@@ -25,6 +25,8 @@
             = s_("UserProfile|Edit profile")
         = render 'users/view_gpg_keys'
         = render 'users/view_user_in_admin_area'
+      -# OC Change
+      = render_if_exists 'users/status_level'
     .gl-flex.gl-flex-row.gl-items-center.gl-gap-x-5.gl-mt-2{ class: "@sm/panel:gl-mt-0" }
       .user-image.gl-relative.gl-md-py-3
         = link_to avatar_icon_for_user(@user, 400, current_user: current_user), target: '_blank', rel: 'noopener noreferrer', title: s_('UserProfile|View large avatar') do
@@ -36,8 +38,6 @@
           = user_display_name(@user)
         .gl-text-size-h2.gl-text-subtle.gl-font-normal.gl-my-0
           = @user.to_reference
-        -# OC Change
-        = render_if_exists 'users/status_level'
         - if !@user.blocked? && @user.confirmed? && @user.status&.customized?
           .gl-my-2.cover-status.gl-text-sm.gl-pt-2.gl-flex.gl-flex-col
             .gl-inline-flex.gl-gap-3.gl-items-baseline
