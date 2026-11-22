@@ -2,10 +2,9 @@
 
 module OC
   module Authn
-    # OC Change -- the git token a user, or the cloudmap's project bot, hands
-    # the Unfurl server (OC::Authn::UnfurlGitTokenService). Kept so the next
-    # request reuses it, encrypted so a database dump or backup holds no live
-    # write token.
+    # OC Change -- the git token a user, or a project bot, hands the Unfurl
+    # server (OC::Authn::UnfurlGitTokenService). Kept so the next request
+    # reuses it, encrypted so a database dump or backup holds no live token.
     class UnfurlGitToken < ApplicationRecord
       self.table_name = 'oc_unfurl_git_tokens'
 

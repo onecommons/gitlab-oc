@@ -5,23 +5,28 @@ module OC
     # OC Change -- the git token handed to the Unfurl server, kept encrypted in
     # OC::Authn::UnfurlGitToken and reused while it is active.
     #
-    # Two owners:
+    # Three owners:
     # - a user (.for_user), whose token lets a deployment push its results
     #   back. An inactive one is replaced and deleted, since nothing cleans up
     #   people's expired tokens.
-    # - the cloudmap's project bot (.for_project_bot), so the cloudmap
-    #   worker's commits can be pushed with a credential of their own. Rotated
-    #   a day before it expires, so a push in flight never holds a token that
-    #   runs out during its retries.
+    # - a project bot that can push (.for_project_bot), so the cloudmap
+    #   worker's commits are pushed with a credential of their own.
+    # - a project bot that can only read (.for_project_reader), so the server
+    #   can clone a private project to refresh its cache after a push.
+    # A bot's token is rotated a day before it expires, so a request in flight
+    # never holds a token that runs out during its retries.
     class UnfurlGitTokenService
       include ::Gitlab::ExclusiveLeaseHelpers
 
       TOKEN_SCOPES = %w[read_repository write_repository].freeze
       TOKEN_LIFETIME = 7.days
 
-      BOT_SCOPES = %w[write_repository].freeze
-      # The cloudmap's default branch admits pushes from Maintainers only.
-      BOT_ACCESS_LEVEL = ::Gitlab::Access::MAINTAINER
+      # name, scopes, access level. The cloudmap's default branch admits
+      # pushes from Maintainers only; a Reporter is the least that can clone.
+      BOTS = {
+        push: [::OC::CLOUDMAP_PUSH_TOKEN_NAME, %w[write_repository], ::Gitlab::Access::MAINTAINER],
+        read: [::OC::SERVER_READ_TOKEN_NAME, %w[read_repository], ::Gitlab::Access::REPORTER]
+      }.freeze
       BOT_REFRESH_WINDOW = 1.day
 
       def self.for_user(user, organization_id:)
@@ -29,13 +34,18 @@ module OC
       end
 
       def self.for_project_bot(project)
-        new(project: project, organization_id: project.organization_id)
+        new(project: project, organization_id: project.organization_id, bot: :push)
       end
 
-      def initialize(organization_id:, user: nil, project: nil)
+      def self.for_project_reader(project)
+        new(project: project, organization_id: project.organization_id, bot: :read)
+      end
+
+      def initialize(organization_id:, user: nil, project: nil, bot: nil)
         @user = user
         @project = project
         @organization_id = organization_id
+        @bot_name, @bot_scopes, @bot_access_level = BOTS.fetch(bot) if project
       end
 
       # ServiceResponse with id, token and username.
@@ -52,7 +62,7 @@ module OC
       private
 
       def lock_key
-        @project ? "oc:unfurl_git_token:project_bot:#{@project.id}" : "oc:unfurl_git_token:user:#{@user.id}"
+        @project ? "oc:unfurl_git_token:#{@bot_name}:#{@project.id}" : "oc:unfurl_git_token:user:#{@user.id}"
       end
 
       def execute_for_user
@@ -71,10 +81,11 @@ module OC
       end
 
       # Only rows this service wrote are ever bots', so another bot on the
-      # project (the frontend's UNFURL_PROJECT_TOKEN one) is never picked up.
+      # project (the frontend's UNFURL_PROJECT_TOKEN one) is never picked up;
+      # the name keeps a push bot and a read bot on one project apart.
       # rubocop:disable CodeReuse/ActiveRecord -- two indexed lookups
       def execute_for_bot
-        stored = UnfurlGitToken.find_by(user_id: @project.bots.pluck(:id))
+        stored = UnfurlGitToken.find_by(user_id: @project.bots.where(name: @bot_name).pluck(:id))
         token = stored&.personal_access_token
         return success(stored) if token&.active? && !refresh_due?(token)
 
@@ -106,7 +117,7 @@ module OC
       def create_bot_token(stored)
         response = ::ResourceAccessTokens::CreateService.new(
           @admin_bot, @project,
-          name: ::OC::CLOUDMAP_PUSH_TOKEN_NAME, scopes: BOT_SCOPES, access_level: BOT_ACCESS_LEVEL,
+          name: @bot_name, scopes: @bot_scopes, access_level: @bot_access_level,
           expires_at: TOKEN_LIFETIME.from_now.to_date
         ).execute
         return response if response.error?

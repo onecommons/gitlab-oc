@@ -41,6 +41,13 @@ module OC
           policy.connect_src(*sources, origin) unless sources.include?(origin)
         end
 
+        # The server reads a request's git credentials from these, and clones
+        # and fetches with them. Headers, not the query or body, so the token
+        # stays out of URLs and request logs.
+        def git_credential_headers(username:, token:)
+          { 'X-Git-Credentials' => ::Base64.strict_encode64("#{username}:#{token}"), 'X-Unfurl-Username' => username }
+        end
+
         private
 
         def development_default

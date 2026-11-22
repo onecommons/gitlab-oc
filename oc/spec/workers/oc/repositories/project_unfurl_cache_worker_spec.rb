@@ -47,8 +47,52 @@ RSpec.describe OC::Repositories::ProjectUnfurlCacheWorker, feature_category: :so
   end
 
   context 'with an Unfurl server configured' do
+    let(:minted) { ServiceResponse.success(payload: { id: 1, username: 'reader-bot', token: 'secret' }) }
+
     before do
       stub_config(extra: { 'unfurl_server_url' => 'http://unfurl.test' })
+      allow(OC::Authn::UnfurlGitTokenService).to receive(:for_project_reader).with(project)
+        .and_return(instance_double(OC::Authn::UnfurlGitTokenService, execute: minted))
+    end
+
+    def posted_headers
+      headers = nil
+      allow(Gitlab::HTTP).to receive(:post) { |_url, opts| headers = opts[:headers] }
+      worker.perform(project.id, 'refs/heads/master', oldrev, newrev)
+      headers
+    end
+
+    describe 'credentials, which the server needs to clone a project that is not public' do
+      it 'sends the project\'s read-only bot credential' do
+        stub_changes(changed_path('unfurl.yaml'))
+
+        expect(posted_headers).to include('X-Git-Credentials' => Base64.strict_encode64('reader-bot:secret'),
+          'X-Unfurl-Username' => 'reader-bot')
+      end
+
+      it 'sends none for a public project' do
+        stub_changes(changed_path('unfurl.yaml'))
+        allow(project).to receive(:public?).and_return(true)
+
+        expect(posted_headers).not_to include('X-Git-Credentials')
+      end
+
+      it 'sends none, and mints none, when the push only deleted files' do
+        stub_changes(changed_path('unfurl.yaml', :DELETED))
+
+        expect(posted_headers).not_to include('X-Git-Credentials')
+        expect(OC::Authn::UnfurlGitTokenService).not_to have_received(:for_project_reader)
+      end
+
+      context 'when no token can be minted' do
+        let(:minted) { ServiceResponse.error(message: 'the token is being created; try again') }
+
+        it 'still asks, without one, as it did before tokens' do
+          stub_changes(changed_path('unfurl.yaml'))
+
+          expect(posted_headers).to eq('Content-Type' => 'application/json')
+        end
+      end
     end
 
     it 'tells the server to re-read an Unfurl file the push touched' do

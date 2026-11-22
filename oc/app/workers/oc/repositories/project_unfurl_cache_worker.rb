@@ -78,13 +78,36 @@ module OC
             branch: ref,
             sethead: sethead
           },
-          headers: { 'Content-Type' => 'application/json' },
+          headers: request_headers(project, files),
           body: ::Gitlab::Json.dump(files: files),
           allow_local_requests: true
         )
       end
 
       private
+
+      # The server keeps no credentials, so it cannot clone a project that is
+      # not public without these. A batch of deletions needs no clone.
+      def request_headers(project, files)
+        headers = { 'Content-Type' => 'application/json' }
+        return headers if project.public? || files.all? { |file| file[:removed] }
+
+        credential = read_credential(project)
+        return headers unless credential
+
+        headers.merge(::OC::Repositories::UnfurlServer.git_credential_headers(
+          username: credential[:username], token: credential[:token]))
+      end
+
+      # Without one the server skips what it cannot clone, as it always has.
+      def read_credential(project)
+        response = ::OC::Authn::UnfurlGitTokenService.for_project_reader(project).execute
+        return response.payload if response.success?
+
+        ::Gitlab::AppLogger.warn(message: 'unfurl cache refresh has no read credential',
+          project_id: project.id, ::Labkit::Fields::ERROR_MESSAGE => response.message)
+        nil
+      end
 
       def unfurl_server_url
         ::OC::Repositories::UnfurlServer.internal_url

@@ -126,4 +126,51 @@ RSpec.describe OC::Authn::UnfurlGitTokenService, feature_category: :system_acces
       expect(PersonalAccessToken.find(response[:id]).user).not_to eq(other_bot)
     end
   end
+
+  describe '.for_project_reader' do
+    let_it_be(:project) { create(:project, :repository, :private) }
+
+    subject(:reader_service) { described_class.for_project_reader(project) }
+
+    # Through git's own authentication, not the token's attributes: what the
+    # server does with it is clone.
+    def git_access(response)
+      request = instance_double(ActionDispatch::Request, ip: 'ip', remote_ip: 'ip', path: '/x.git',
+        request_method: 'POST', filtered_path: '/x.git', user_agent: '')
+      result = Gitlab::Auth.find_for_git_client(response[:username], response[:token], project: project,
+        request: request)
+
+      Gitlab::GitAccessProject.new(result.actor, project, 'http',
+        authentication_abilities: result.authentication_abilities, repository_path: "#{project.full_path}.git")
+    end
+
+    it 'mints a token that can clone the project but not push to it', :aggregate_failures do
+      response = reader_service.execute
+
+      expect(response).to be_success
+      token = PersonalAccessToken.find(response[:id])
+      expect(token).to have_attributes(name: OC::SERVER_READ_TOKEN_NAME, scopes: %w[read_repository])
+      expect(project.team.max_member_access(token.user_id)).to eq(Gitlab::Access::REPORTER)
+
+      access = git_access(response)
+      expect { access.check('git-upload-pack', Gitlab::GitAccess::ANY) }.not_to raise_error
+      expect { access.check('git-receive-pack', Gitlab::GitAccess::ANY) }
+        .to raise_error(Gitlab::GitAccess::ForbiddenError)
+    end
+
+    it 'reuses its own token' do
+      first = reader_service.execute
+
+      expect(described_class.for_project_reader(project).execute[:id]).to eq(first[:id])
+    end
+
+    it 'keeps to its own bot when the project also has a push bot', :aggregate_failures do
+      pusher = described_class.for_project_bot(project).execute
+      reader = reader_service.execute
+
+      expect(reader[:username]).not_to eq(pusher[:username])
+      expect(described_class.for_project_bot(project).execute[:id]).to eq(pusher[:id])
+      expect(described_class.for_project_reader(project).execute[:id]).to eq(reader[:id])
+    end
+  end
 end

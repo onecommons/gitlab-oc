@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe Ci::TriggerDashboardPipelineService, feature_category: :pipeline_composition do
   let_it_be(:upstream_project, refind: true) { create(:project, :repository) }
   let_it_be(:dashboard) { create(:project, :repository) }
-  let_it_be(:bot) { create(:user, :project_bot) }
+  let_it_be(:bot) { create(:user, :project_bot, name: OC::PROJECT_TOKEN_NAME) }
 
   let(:current_user) { upstream_project.first_owner }
   let(:created_pipeline) { instance_double(Ci::Pipeline, created_successfully?: true) }
@@ -48,6 +48,15 @@ RSpec.describe Ci::TriggerDashboardPipelineService, feature_category: :pipeline_
 
     it 'reports success' do
       expect(service.execute(nil)[:status]).to eq(:success)
+    end
+
+    it 'runs it as the token bot when the dashboard has other bots too' do
+      reader = create(:user, :project_bot, name: OC::SERVER_READ_TOKEN_NAME)
+      dashboard.add_reporter(reader)
+
+      service.execute(nil)
+
+      expect(Ci::CreatePipelineService).to have_received(:new).with(dashboard, bot, anything)
     end
   end
 

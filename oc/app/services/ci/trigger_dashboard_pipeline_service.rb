@@ -50,8 +50,10 @@ module Ci
     end
 
     # Bots are always direct members of the project, so this looks no further.
+    # The token bot, which deploys can run as; a dashboard's other bots, such
+    # as the server's read-only one, cannot create pipelines.
     def project_bot_for(downstream)
-      downstream.members.find { |member| member.user&.bot? }&.user
+      downstream.oc_project_token_bot
     end
 
     # Copied from app/services/ci/pipeline_trigger_service.rb

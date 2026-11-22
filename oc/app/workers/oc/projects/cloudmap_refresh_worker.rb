@@ -200,16 +200,12 @@ module OC
         false
       end
 
-      # Headers, not the body or query, so the token stays out of URLs and
-      # request logs.
       def request_headers
         headers = { 'Content-Type' => 'application/json' }
         return headers unless push_credential
 
-        username = push_credential[:username]
-        headers.merge(
-          'X-Git-Credentials' => ::Base64.strict_encode64("#{username}:#{push_credential[:token]}"),
-          'X-Unfurl-Username' => username)
+        headers.merge(::OC::Repositories::UnfurlServer.git_credential_headers(
+          username: push_credential[:username], token: push_credential[:token]))
       end
 
       # Once per run. Without one the run still stages and commits; the server

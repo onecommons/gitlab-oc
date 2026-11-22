@@ -30,6 +30,9 @@ module OC
   GIT_TOKEN_NAME = 'UNFURL_GIT_ACCESS'
   # The cloudmap's project bot token (OC::Authn::UnfurlGitTokenService.for_project_bot).
   CLOUDMAP_PUSH_TOKEN_NAME = 'UNFURL_CLOUDMAP_PUSH'
+  # A private project's read-only bot token, for the Unfurl server's cache
+  # (OC::Authn::UnfurlGitTokenService.for_project_reader).
+  SERVER_READ_TOKEN_NAME = 'UNFURL_SERVER_READ'
 
   # A dashboard's deployments push their results back with this token, and
   # nothing rotates it, so it is exempt from expiry. Matched by name, which the
