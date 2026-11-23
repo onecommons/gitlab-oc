@@ -3,6 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe GpgKey, feature_category: :source_code_management do
+  using RSpec::Parameterized::TableSyntax
+
   subject { build(:gpg_key) }
 
   it_behaves_like 'cells claimable model',
@@ -22,7 +24,7 @@ RSpec.describe GpgKey, feature_category: :source_code_management do
     it { is_expected.to validate_presence_of(:key) }
     it { is_expected.to validate_uniqueness_of(:key) }
 
-    it { is_expected.to allow_value("-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey\n-----END PGP PUBLIC KEY BLOCK-----").for(:key) }
+    it { is_expected.to allow_value(GpgHelpers::User1.public_key).for(:key) }
 
     it { is_expected.not_to allow_value("-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey").for(:key) }
     it { is_expected.not_to allow_value("-----BEGIN PGP PUBLIC KEY BLOCK-----\nkey\n-----BEGIN PGP PUBLIC KEY BLOCK-----").for(:key) }
@@ -31,6 +33,145 @@ RSpec.describe GpgKey, feature_category: :source_code_management do
     it { is_expected.not_to allow_value("-----END PGP PUBLIC KEY BLOCK-----").for(:key) }
     it { is_expected.not_to allow_value("key\n-----END PGP PUBLIC KEY BLOCK-----").for(:key) }
     it { is_expected.not_to allow_value('BEGIN PGP').for(:key) }
+
+    context 'when the key armor has a UTF-8 comment header' do
+      subject(:gpg_key) do
+        build(:gpg_key, key: GpgHelpers::User1.public_key.sub("\n\n", "\nComment: Verificación\n\n"))
+      end
+
+      it 'is valid and extracts the key identifiers #security', :aggregate_failures do
+        expect(gpg_key).to be_valid
+        expect(gpg_key.fingerprint).to eq(GpgHelpers::User1.fingerprint)
+        expect(gpg_key.primary_keyid).to eq(GpgHelpers::User1.primary_keyid)
+      end
+    end
+
+    context 'when the packet guard rejects the key' do
+      subject(:gpg_key) { build(:gpg_key, key: key) }
+
+      let(:key) do
+        "#{described_class::KEY_PREFIX}\n\n#{body}\n#{described_class::KEY_SUFFIX}"
+      end
+
+      let(:invalid_packet) { Base64.strict_encode64([0xC6, 255, 0].pack('C*')) }
+      let(:disallowed_packet) { Base64.strict_encode64([0xC5, 1, 4].pack('C*')) }
+      let(:oversized_user_id) do
+        size = Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE + 1
+        binary = [0xC6, 1, 4].pack('C*') + [0xCD, 255, size].pack('CCN') + ('x' * size)
+
+        Base64.strict_encode64(binary)
+      end
+
+      let(:oversized_input) do
+        size = Gitlab::Gpg::PacketGuard::MAX_KEY_SIZE
+
+        Base64.strict_encode64([0xC6, 255, size].pack('CCN') + ('x' * size))
+      end
+
+      before do
+        stub_const('Gitlab::Gpg::PacketGuard::MAX_KEY_SIZE', 512)
+      end
+
+      where(:body, :error_message) do
+        '!'                     | 'GpgKey|The GPG key is not a valid ASCII-armored public key.'
+        ref(:invalid_packet)    | 'GpgKey|The GPG key contains malformed data.'
+        ref(:disallowed_packet) | 'GpgKey|The GPG key contains unsupported data, such as a private key or compressed packets.'
+        ref(:oversized_user_id) | 'GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} bytes.'
+        ref(:oversized_input)   | 'GpgKey|The GPG key is too large. The maximum size is %{max_size}.'
+      end
+
+      with_them do
+        it 'reports the input error without importing the key #security', :aggregate_failures do
+          expect(GPGME::Key).not_to receive(:import)
+
+          gpg_key.valid?
+
+          expect(gpg_key.errors[:base]).to match_array([
+            format(s_(error_message),
+              max_user_id_size: Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE,
+              max_size: ActiveSupport::NumberHelper.number_to_human_size(Gitlab::Gpg::PacketGuard::MAX_KEY_SIZE))
+          ])
+          expect(gpg_key.errors[:key]).to be_empty
+          expect(gpg_key.errors[:fingerprint]).to be_empty
+          expect(gpg_key.errors[:primary_keyid]).to be_empty
+        end
+      end
+    end
+
+    context 'when a key has invalid armor' do
+      subject(:gpg_key) { build(:gpg_key, key: 'invalid') }
+
+      it 'only reports the existing format error #security', :aggregate_failures do
+        expect(Gitlab::Gpg::PacketGuard).not_to receive(:key_rejection_reason)
+
+        gpg_key.valid?
+
+        expect(gpg_key.errors[:key]).to contain_exactly(
+          "is invalid. A valid public GPG key begins with '#{described_class::KEY_PREFIX}' " \
+            "and ends with '#{described_class::KEY_SUFFIX}'"
+        )
+        expect(gpg_key.errors[:base]).to be_empty
+        expect(gpg_key.errors[:fingerprint]).to be_empty
+        expect(gpg_key.errors[:primary_keyid]).to be_empty
+      end
+    end
+
+    context 'when the packet rejection reason is unknown' do
+      subject(:gpg_key) { build(:gpg_key) }
+
+      before do
+        allow(Gitlab::Gpg::PacketGuard).to receive(:key_rejection_reason).with(gpg_key.key).and_return('unknown_reason')
+      end
+
+      it 'reports a generic error when exception tracking does not raise', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception).with(
+          an_instance_of(ArgumentError).and(
+            have_attributes(message: 'Unknown GPG key packet rejection reason: unknown_reason')
+          )
+        )
+
+        gpg_key.valid?
+
+        expect(gpg_key.errors[:base]).to match_array([s_('GpgKey|The GPG key is invalid or contains unsupported data.')])
+        expect(gpg_key.errors[:key]).to be_empty
+        expect(gpg_key.errors[:fingerprint]).to be_empty
+        expect(gpg_key.errors[:primary_keyid]).to be_empty
+      end
+
+      it 'tracks and raises the unknown reason in test', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+          .with(an_instance_of(ArgumentError)).and_call_original
+
+        expect { gpg_key.valid? }.to raise_error(ArgumentError, 'Unknown GPG key packet rejection reason: unknown_reason')
+      end
+    end
+
+    context 'when a user ID exceeds the size limit' do
+      subject(:gpg_key) { build(:gpg_key) }
+
+      where(:max_user_id_size) { [1, Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE] }
+
+      with_them do
+        before do
+          stub_const('Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE', max_user_id_size)
+          allow(Gitlab::Gpg::PacketGuard).to receive(:key_rejection_reason)
+            .with(gpg_key.key).and_return('oversized_user_id')
+        end
+
+        it 'pluralizes the size limit in the error message' do
+          gpg_key.valid?
+
+          expect(gpg_key.errors[:base]).to match_array([
+            format(
+              ns_('GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} byte.',
+                'GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} bytes.',
+                Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE),
+              max_user_id_size: Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE
+            )
+          ])
+        end
+      end
+    end
   end
 
   context 'callbacks' do
@@ -56,6 +197,24 @@ RSpec.describe GpgKey, feature_category: :source_code_management do
 
         expect(gpg_key.subkeys.count).to eq(2)
       end
+    end
+  end
+
+  context 'when a persisted key is rejected by the packet guard' do
+    let_it_be_with_reload(:gpg_key) { create(:gpg_key) }
+
+    before do
+      allow(Gitlab::Gpg::PacketGuard).to receive_messages(key_rejection_reason: 'oversized_user_id', dearmor_key: nil)
+    end
+
+    it 'can update unrelated attributes and keeps the key identifiers #security', :aggregate_failures do
+      expect { gpg_key.update!(externally_verified: true, externally_verified_at: Time.current) }.not_to raise_error
+
+      gpg_key.reload
+
+      expect(gpg_key.externally_verified).to be(true)
+      expect(gpg_key.fingerprint).to eq(GpgHelpers::User1.fingerprint)
+      expect(gpg_key.primary_keyid).to eq(GpgHelpers::User1.primary_keyid)
     end
   end
 

@@ -33,21 +33,23 @@ class GpgKey < ApplicationRecord
       message: "is invalid. A valid public GPG key begins with '#{KEY_PREFIX}' and ends with '#{KEY_SUFFIX}'"
     }
 
+  validate :supported_key_packets, if: :key_changed?, unless: -> { errors.has_key?(:key) }
+
   validates :fingerprint,
     presence: true,
     uniqueness: true,
     # only validate when the `key` is valid, as we don't want the user to show
     # the error about the fingerprint
-    unless: -> { errors.has_key?(:key) }
+    unless: -> { errors.has_key?(:key) || errors.has_key?(:base) }
 
   validates :primary_keyid,
     presence: true,
     uniqueness: true,
     # only validate when the `key` is valid, as we don't want the user to show
     # the error about the fingerprint
-    unless: -> { errors.has_key?(:key) }
+    unless: -> { errors.has_key?(:key) || errors.has_key?(:base) }
 
-  before_validation :extract_fingerprint, :extract_primary_keyid
+  before_validation :extract_fingerprint, :extract_primary_keyid, if: :key_changed?
   after_create :generate_subkeys
   after_commit :update_invalid_gpg_signatures, on: :create
 
@@ -110,6 +112,41 @@ class GpgKey < ApplicationRecord
   end
 
   private
+
+  def supported_key_packets
+    reason = Gitlab::Gpg::PacketGuard.key_rejection_reason(key)
+    return unless reason
+
+    errors.add(:base, key_packet_error_message(reason))
+  end
+
+  def key_packet_error_message(reason)
+    case reason
+    when 'oversized_input'
+      format(s_('GpgKey|The GPG key is too large. The maximum size is %{max_size}.'),
+        max_size: ActiveSupport::NumberHelper.number_to_human_size(Gitlab::Gpg::PacketGuard::MAX_KEY_SIZE)
+      )
+    when 'oversized_user_id'
+      format(
+        ns_('GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} byte.',
+          'GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} bytes.',
+          Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE),
+        max_user_id_size: Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE
+      )
+    when 'invalid_armor'
+      s_('GpgKey|The GPG key is not a valid ASCII-armored public key.')
+    when 'invalid_packet'
+      s_('GpgKey|The GPG key contains malformed data.')
+    when 'disallowed_packet'
+      s_('GpgKey|The GPG key contains unsupported data, such as a private key or compressed packets.')
+    else
+      Gitlab::ErrorTracking.track_and_raise_for_dev_exception(
+        ArgumentError.new("Unknown GPG key packet rejection reason: #{reason}")
+      )
+
+      s_('GpgKey|The GPG key is invalid or contains unsupported data.')
+    end
+  end
 
   def extract_fingerprint
     # we can assume that the result only contains one item as the validation

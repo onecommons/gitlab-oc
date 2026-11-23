@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Gpg do
+RSpec.describe Gitlab::Gpg, feature_category: :source_code_management do
   describe '.fingerprints_from_key' do
     before do
       # make sure that each method is using the temporary keychain
@@ -244,7 +244,14 @@ RSpec.describe Gitlab::Gpg do
   end
 end
 
-RSpec.describe Gitlab::Gpg::CurrentKeyChain do
+RSpec.describe Gitlab::Gpg::CurrentKeyChain, feature_category: :source_code_management do
+  let(:key_with_oversized_uid) do
+    size = Gitlab::Gpg::PacketGuard::MAX_USER_ID_SIZE + 1
+    binary = [0xC6, 1, 4].pack('C*') + [0xCD, 255, size].pack('CCN') + ('x' * size)
+
+    "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n#{Base64.strict_encode64(binary)}\n-----END PGP PUBLIC KEY BLOCK-----"
+  end
+
   around do |example|
     Gitlab::Gpg.using_tmp_keychain do
       example.run
@@ -252,6 +259,12 @@ RSpec.describe Gitlab::Gpg::CurrentKeyChain do
   end
 
   describe '.add' do
+    it 'does not import a key with an oversized user ID #security', :aggregate_failures do
+      expect(GPGME::Key).not_to receive(:import)
+
+      expect(described_class.add(key_with_oversized_uid)).to be_nil
+    end
+
     it 'stores the key in the keychain' do
       expect(GPGME::Key.find(:public, GpgHelpers::User1.fingerprint)).to eq []
 
@@ -267,6 +280,12 @@ RSpec.describe Gitlab::Gpg::CurrentKeyChain do
   end
 
   describe '.fingerprints_from_key' do
+    it 'returns no fingerprints for an oversized user ID without importing #security', :aggregate_failures do
+      expect(GPGME::Key).not_to receive(:import)
+
+      expect(described_class.fingerprints_from_key(key_with_oversized_uid)).to eq([])
+    end
+
     it 'returns the fingerprint' do
       expect(
         described_class.fingerprints_from_key(GpgHelpers::User1.public_key)

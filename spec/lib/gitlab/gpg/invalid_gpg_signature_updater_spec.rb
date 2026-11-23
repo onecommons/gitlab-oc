@@ -43,7 +43,7 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
     context 'gpg signature did have an associated gpg key which was removed later' do
       let_it_be(:user) { create :user, email: GpgHelpers::User1.emails.first }
 
-      let_it_be_with_reload(:valid_gpg_signature) do
+      let_it_be_with_refind(:valid_gpg_signature) do
         create :gpg_signature,
           project: project,
           commit_sha: commit_sha,
@@ -123,6 +123,30 @@ RSpec.describe Gitlab::Gpg::InvalidGpgSignatureUpdater, :sidekiq_inline do
           gpg_key_primary_keyid: GpgHelpers::User1.fingerprint,
           verification_status: 'unknown_key'
         )
+      end
+
+      context 'when the cached signature is rejected by the packet guard', feature_category: :source_code_management do
+        let(:signature) do
+          super().merge(
+            signature: GpgHelpers::User1.signed_commit_signature.sub(
+              "\n\n", "\nComment: #{'x' * Gitlab::Gpg::PacketGuard::MAX_SIGNATURE_SIZE}\n\n"
+            )
+          )
+        end
+
+        it 'skips the rejected cached signature when its key is uploaded #security', :aggregate_failures do
+          expect(Gitlab::Gpg::PacketGuard.dearmor_signature(signature[:signature])).to be_nil
+
+          expect do
+            create(:gpg_key, key: GpgHelpers::User1.public_key, user: user)
+          end.not_to raise_error
+
+          expect(invalid_gpg_signature.reload).to have_attributes(
+            gpg_key: nil,
+            gpg_key_primary_keyid: GpgHelpers::User1.fingerprint,
+            verification_status: 'unknown_key'
+          )
+        end
       end
     end
 
