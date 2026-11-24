@@ -2,6 +2,13 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.3.10 (2026-11-24)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/7f64ba1cdeaea5340ebe85ee4b7d5fe9aad8dc8d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7333))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c66ea4d8419d53d3cac23c4085aff0099b29c9b6) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7263))
+
 ## 19.3.9 (2026-11-16)
 
 ### Security (34 changes)
