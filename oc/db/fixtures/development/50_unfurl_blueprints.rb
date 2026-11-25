@@ -15,8 +15,7 @@
 # nothing to add.
 #
 # `onecommons/cloudmap` is not one either: the sitemap links it. The cloud map
-# page itself draws from the `UNFURL_CLOUDMAP_JSON` instance CI variable, which
-# seeding the repository does not set.
+# page itself draws from the Unfurl server's cloudmap.
 #
 # `onecommons/support` is where the dashboard's "Report Issue" action opens a
 # new issue. It is created empty rather than imported: the real project serves

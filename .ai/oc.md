@@ -285,7 +285,7 @@ ApplicationSetting.current_without_cache.update!(
 )
 ```
 
-A GDK needs five instance CI variables as well. Production sets the first three
+A GDK needs four instance CI variables as well. Production sets the first two
 from its own blueprint. Mark those **protected**: every reader here goes through
 `all_cached`, which ignores the flag, so protecting them costs nothing and keeps
 them out of every tenant's pipeline. `OC_COUNT_DRY_RUN_DEPLOYMENTS` is protected
@@ -310,11 +310,6 @@ changes pushed to the GDK's `onecommons/std` never reach a deployment.
 instance_vars = {
   'UNFURL_VALID_INVITE_CODES' => 'cypress-e2e',
   'UNFURL_APPROVE_MATCHING_CODES' => '\Acypress-e2e\z',  # single-quoted: double quotes eat the backslashes
-  # Fetched by the browser as-is, so it must be absolute and must match
-  # extra.unfurl_server_url -- see below.
-  'UNFURL_CLOUDMAP_JSON' =>
-    "#{::Gitlab.config.extra['unfurl_server_url']}" \
-    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml',
   # Development and CI only -- see above.
   'OC_COUNT_DRY_RUN_DEPLOYMENTS' => 'true'
 }
@@ -348,16 +343,6 @@ over git HTTP — so anything driving that account fails later, somewhere else.
 `UNFURL_APPROVE_MATCHING_CODES` is what makes `skip_confirmation?` true. It is
 a `Regexp.new` source string, so anchor it: unanchored, any code *containing*
 the pattern is approved.
-
-`UNFURL_CLOUDMAP_JSON` is the cloud map's only data source:
-`PublicCloudController#cloudmap` and `_oc_project_overview.html.haml` read it,
-the view renders it as `#chart[data-cloudmap]`, and oc-pages fetches that value
-verbatim (`public_cloud/raw-data.js`). Unset, haml omits the attribute, oc-pages
-falls back to the relative `/services/unfurl-server/...` path that only
-production's Ingress serves, and the chart never draws. **Nothing substitutes a
-placeholder in it** — not the controller, not oc-pages — so it has to be an
-absolute URL naming the same server as `extra.unfurl_server_url`, which on a GDK
-is the locally run Unfurl server rather than a proxy path.
 
 Things the 15.11 version of this script got away with and 19.3 does not:
 

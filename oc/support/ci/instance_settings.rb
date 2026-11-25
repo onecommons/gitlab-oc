@@ -56,10 +56,12 @@ ApplicationSetting.current_without_cache.update!(
   default_branch_protection: ::Gitlab::Access::PROTECTION_FULL
 )
 
-unfurl_server_url =
-  ::OC::Repositories::UnfurlServer.browser_url ||
-  abort('Neither UNFURL_SERVER_URL nor extra.unfurl_server_url is set; ' \
-    'UNFURL_CLOUDMAP_JSON would be a relative path the browser resolves against GitLab.')
+# Unused since UNFURL_CLOUDMAP_JSON was retired; kept for the next variable
+# that needs the server's absolute URL.
+# unfurl_server_url =
+#   ::OC::Repositories::UnfurlServer.browser_url ||
+#   abort('Neither UNFURL_SERVER_URL nor extra.unfurl_server_url is set; ' \
+#     'a URL built from it would be a relative path the browser resolves against GitLab.')
 
 # rails console, continuing from above. 'cypress-e2e' is what the fork's
 # cypress suite signs up with (OC_INVITE_CODE, with OC_USERNAME/OC_PASSWORD
@@ -68,13 +70,6 @@ unfurl_server_url =
 instance_vars = {
   'UNFURL_VALID_INVITE_CODES' => 'cypress-e2e',
   'UNFURL_APPROVE_MATCHING_CODES' => '\Acypress-e2e\z', # single-quoted: double quotes eat the backslashes
-  # Fetched by the browser as-is, so it must be absolute. extra.unfurl_server_url
-  # is empty while the image builds -- GDK generates config/gitlab.yml and this
-  # runs before anything could add to it -- so UNFURL_SERVER_URL carries it in
-  # and the interpolation is no longer silently relative.
-  'UNFURL_CLOUDMAP_JSON' =>
-    "#{unfurl_server_url}" \
-    '/types?auth_project=onecommons%2Fstd&cloudmap=onecommons/cloudmap&file=dummy-ensemble.yaml',
   # The e2e suite's deploys are dry runs, which otherwise count as nothing.
   # Development and CI only: unfurl.cloud never sets it.
   'OC_COUNT_DRY_RUN_DEPLOYMENTS' => 'true'
