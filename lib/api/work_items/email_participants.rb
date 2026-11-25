@@ -114,7 +114,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           get ':work_item_iid/email_participants' do
             project = user_project
 
@@ -149,7 +150,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid/email_participants' do
             group = find_group!(params[:id])
 

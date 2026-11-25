@@ -304,7 +304,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id/notes' do
             render_discussion_notes_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -326,7 +327,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           post ':work_item_iid/discussions/:discussion_id/notes' do
             reply_to_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -348,7 +350,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             render_discussion_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -371,7 +374,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_issue_discussion_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           put ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             update_discussion_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -393,7 +397,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           delete ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             delete_discussion_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -424,7 +429,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id/notes' do
             render_discussion_notes_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -446,7 +452,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           post ':work_item_iid/discussions/:discussion_id/notes' do
             reply_to_discussion_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -468,7 +475,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             render_discussion_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -491,7 +499,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_issue_discussion_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           put ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             update_discussion_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -513,7 +522,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           delete ':work_item_iid/discussions/:discussion_id/notes/:note_id' do
             delete_discussion_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))

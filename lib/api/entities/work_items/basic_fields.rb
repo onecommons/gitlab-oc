@@ -105,13 +105,19 @@ module API
               type: 'String', example: 'issue-1@example.com',
               desc: 'Email address the current user can send email to, in order to add a comment to the work item. ' \
                 'Null if adding comments by email is not available, for example for work items in groups, ' \
-                'when the token does not have the `api` scope, or when a fine-grained personal access token ' \
-                'cannot create work items in the project.'
+                'when the token does not have the `api` scope, for CI/CD job tokens, or when a fine-grained ' \
+                'personal access token cannot add comments to work items in the project.'
             },
             expose_nil: true do |work_item, options|
             scope_validator = options[:scope_validator]
 
-            next if scope_validator && !scope_validator.valid_for?([:api])
+            # The address embeds the user's incoming email token, so render it only when the renderer passed the token
+            # context: a missing option means an unchecked render path, not a browser session.
+            next unless scope_validator && options.key?(:job_token_authentication)
+            next if options[:job_token_authentication]
+            next unless scope_validator.valid_for?([:api])
+            # Group work items have no address, and the fine-grained check below needs a project boundary.
+            next unless work_item.project
 
             if options[:granular_token] || (token = options[:access_token]).try(:granular?)
               boundary = ::Authz::Boundary.for(work_item.project)

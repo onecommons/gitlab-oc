@@ -79,7 +79,7 @@ To create a rotation:
 
    - **Name**: Your rotation's name.
    - **Participants**: The people you want in the rotation.
-   - **Rotation length**: The rotation's duration.
+   - **Rotation length**: The rotation's duration, up to one year (8760 hours, 365 days, or 52 weeks).
    - **Starts on**: The date and time the rotation begins.
    - **Enable end date**: With the toggle on, you can select the date and time your rotation
      ends.

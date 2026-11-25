@@ -87,7 +87,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           delete ':work_item_iid' do
             delete_work_item(user_project)
           end
@@ -117,7 +118,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           delete ':work_item_iid' do
             delete_work_item(find_group!(params[:id]))
           end

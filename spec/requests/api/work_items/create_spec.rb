@@ -399,6 +399,45 @@ RSpec.describe API::WorkItems::Create, feature_category: :portfolio_management d
       end
     end
 
+    context 'when create_note_email is requested' do
+      let(:create_params) { { title: 'New task', work_item_type_name: 'task', fields: 'id,create_note_email' } }
+
+      # The address only renders when incoming email is enabled with a %{key} placeholder;
+      # without this, every example would get nil and the negative ones would pass without the fix.
+      before do
+        stub_incoming_email_setting(enabled: true, address: 'incoming+%{key}@example.com')
+      end
+
+      it 'renders the address for an api-scoped token' do
+        post api(api_request_path, user), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      # The create_work_item permission group also grants create_issue_note, which the address requires.
+      it 'renders the address for a granular token that can add comments' do
+        create_and_comment_pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_work_item).first.name])
+
+        post api(api_request_path, personal_access_token: create_and_comment_pat), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to include(user.incoming_email_token)
+      end
+
+      # The address embeds the user's incoming email token, which an ai_workflows-only token must not obtain.
+      it 'does not render the address for an ai_workflows-only token', :aggregate_failures do
+        oauth_token = create(:oauth_access_token, user: user, scopes: [:ai_workflows])
+
+        post api(api_request_path, oauth_access_token: oauth_token), params: create_params
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['create_note_email']).to be_nil
+        expect(response.body).not_to include(user.incoming_email_token)
+      end
+    end
+
     context 'with created_at param' do
       let_it_be(:owner) { create(:user) }
 

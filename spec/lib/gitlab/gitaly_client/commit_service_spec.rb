@@ -1884,8 +1884,14 @@ RSpec.describe Gitlab::GitalyClient::CommitService, feature_category: :gitaly do
   end
 
   describe '#get_patch_id' do
-    it 'returns patch_id of given revisions' do
-      expect(client.get_patch_id('HEAD~', 'HEAD')).to eq('67cc1b19744f71ee68e5aa6aa0dbadf03a6ba912')
+    it 'returns the whole-diff hash of the given revisions by default' do
+      expect(client.get_patch_id('HEAD~', 'HEAD').length).to eq(64)
+    end
+
+    context 'when whole_diff_hash is false' do
+      it 'returns the git-patch-id of the given revisions' do
+        expect(client.get_patch_id('HEAD~', 'HEAD', whole_diff_hash: false)).to eq('67cc1b19744f71ee68e5aa6aa0dbadf03a6ba912')
+      end
     end
 
     context 'when one of the param is invalid' do

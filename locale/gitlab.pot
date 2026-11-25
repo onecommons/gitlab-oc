@@ -61477,7 +61477,7 @@ msgstr ""
 msgid "OnCallSchedules|Rotation length"
 msgstr ""
 
-msgid "OnCallSchedules|Rotation length must be a positive number"
+msgid "OnCallSchedules|Rotation length must be a positive number of at most one year"
 msgstr ""
 
 msgid "OnCallSchedules|Rotation name cannot be empty"
@@ -75183,6 +75183,15 @@ msgid "Rollout has no open approval gate."
 msgstr ""
 
 msgid "Root Moved Permanently redirection response"
+msgstr ""
+
+msgid "Rotation length must be at most 365 days"
+msgstr ""
+
+msgid "Rotation length must be at most 52 weeks"
+msgstr ""
+
+msgid "Rotation length must be at most 8760 hours"
 msgstr ""
 
 msgid "Rows under %{name}"
@@ -89190,7 +89199,7 @@ msgstr ""
 msgid "Suggestions accepted"
 msgstr ""
 
-msgid "Suggestions are not applicable as one or more suggestions were not found."
+msgid "Suggestions are not applicable as one or more suggestions were not found on this merge request."
 msgstr ""
 
 msgid "Suggestions are not applicable as their lines cannot overlap."

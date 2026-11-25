@@ -654,9 +654,10 @@ module Gitlab
         Hash[commit_refs]
       end
 
-      def get_patch_id(old_revision, new_revision)
+      def get_patch_id(old_revision, new_revision, whole_diff_hash: true)
         request = Gitaly::GetPatchIDRequest
-          .new(repository: @gitaly_repo, old_revision: old_revision, new_revision: new_revision)
+          .new(repository: @gitaly_repo, old_revision: old_revision, new_revision: new_revision,
+            whole_diff_hash: whole_diff_hash)
 
         response = gitaly_client_call(@repository.storage, :diff_service, :get_patch_id, request, timeout: GitalyClient.medium_timeout)
 

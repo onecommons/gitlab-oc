@@ -667,6 +667,14 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
         expect(importer.send(:get_resolved_address, url)).to eq('93.184.216.34')
       end
 
+      it 'returns the hostname of the validated URL for a git:// URL' do
+        allow(Gitlab::HTTP_V2::UrlBlocker)
+          .to receive(:validate!)
+          .and_return([Addressable::URI.parse('git://93.184.216.34/foo/group/project.wiki.git'), 'try.gitea.io'])
+
+        expect(importer.send(:get_resolved_address, url)).to eq('93.184.216.34')
+      end
+
       it 'returns an empty string when no host is resolved' do
         allow(Gitlab::HTTP_V2::UrlBlocker)
           .to receive(:validate!)

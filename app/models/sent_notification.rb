@@ -153,7 +153,7 @@ class SentNotification < ApplicationRecord
     partitioned_reply_key
   end
 
-  def create_reply(message, external_author = nil, dryrun: false)
+  def create_reply(message, external_author = nil, dryrun: false, skip_quick_actions: false)
     klass = dryrun ? Notes::BuildService : Notes::CreateService
     params = reply_params.merge(
       note: message
@@ -161,10 +161,10 @@ class SentNotification < ApplicationRecord
 
     params[:external_author] = external_author if external_author.present?
 
-    klass.new(project,
-      recipient,
-      params
-    ).execute
+    service = klass.new(project, recipient, params)
+    return service.execute if dryrun
+
+    service.execute(skip_quick_actions: skip_quick_actions)
   end
 
   def partitioned_reply_key

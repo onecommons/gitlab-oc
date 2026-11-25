@@ -107,6 +107,16 @@ module API
           work_items_relation.preload(*preloads) # rubocop:disable CodeReuse/ActiveRecord -- Preloading associations for API response
         end
 
+        # Token boundary for the list routes. With include_ancestors the finder searches from the root
+        # ancestor, so the token must cover the root. Any truthy value checks against the root, which is
+        # stricter: a token that covers the root also covers the group, but not the other way round.
+        def work_items_list_boundary(container)
+          include_ancestors = params[:include_ancestors]
+          return container unless container.is_a?(::Group) && include_ancestors
+
+          container.root_ancestor
+        end
+
         # Resolves a `namespaces/:id` route param: user namespaces are rejected, project namespaces
         # resolve to their project, group namespaces are used directly.
         def resolve_namespace_resource_parent!(resource_parent_id)
@@ -343,12 +353,15 @@ module API
         end
 
         def work_items_finder_params(resource_parent)
-          transformer = ::API::Helpers::WorkItemsFilterParams.new(params, resource_parent: resource_parent)
-          filter_params = transformer.transform
+          declared_list_params = declared_params(include_missing: false)
+          transformer = ::API::Helpers::WorkItemsFilterParams.new(
+            declared_list_params,
+            resource_parent: resource_parent
+          )
 
-          work_items_parent_params(resource_parent)
-            .merge(filter_params)
-            .merge(sort: "#{params[:order_by]}_#{params[:sort]}")
+          transformer.transform
+            .merge(sort: "#{declared_list_params[:order_by]}_#{declared_list_params[:sort]}")
+            .merge(work_items_parent_params(resource_parent))
         end
 
         def preload_policies_for(records)

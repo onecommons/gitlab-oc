@@ -125,6 +125,18 @@ RSpec.describe Notes::CreateService, feature_category: :team_planning do
         end
       end
 
+      context 'when skip_quick_actions is true' do
+        let(:opts) { base_opts.merge(note: "Awesome comment\n/close") }
+
+        subject(:note) { described_class.new(project, user, opts).execute(skip_quick_actions: true) }
+
+        it 'creates the note with the command text and does not execute it', :aggregate_failures do
+          expect(note).to be_persisted
+          expect(note.note).to eq("Awesome comment\n/close")
+          expect(issue.reload).to be_opened
+        end
+      end
+
       context 'with /internal_note quick action' do
         let(:opts) { base_opts.merge(note: "Awesome comment\n/internal_note") }
 

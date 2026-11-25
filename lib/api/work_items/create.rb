@@ -75,7 +75,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           post do
             project = user_project
 
@@ -106,7 +107,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           post do
             group = find_group!(params[:id])
 

@@ -237,6 +237,34 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
       SentNotification.for(mail_key).update!(recipient: support_bot)
     end
 
+    context 'when the email body hides a quick action in a code span' do
+      let_it_be(:noteable) { create(:issue, project: project) }
+      let_it_be(:note) { create(:note, noteable: noteable, project: project) }
+
+      let(:email_raw) do
+        <<~EMAIL
+          From: jake@adventuretime.ooo
+          To: reply+#{mail_key}@appmail.adventuretime.ooo
+          Subject: Re: Ticket
+
+          /close ``
+          `
+          /close
+          `
+        EMAIL
+      end
+
+      before do
+        allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+      end
+
+      it 'does not execute the quick action' do
+        expect { receiver.execute }.to change { noteable.notes.count }.by(1)
+
+        expect(noteable.reload).to be_opened
+      end
+    end
+
     context 'when email contains text, quoted text and quick commands' do
       let(:email_raw) { fixture_file('emails/commands_in_reply.eml') }
 

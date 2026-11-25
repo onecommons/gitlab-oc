@@ -210,7 +210,7 @@ module Projects
           deny_all_requests_except_allowed: Gitlab::CurrentSettings.deny_all_requests_except_allowed?,
           outbound_local_requests_allowlist: Gitlab::CurrentSettings.outbound_local_requests_whitelist) # rubocop:disable Naming/InclusiveLanguage -- existing setting
         .then do |(import_url, resolved_host)|
-          next '' if resolved_host.nil? || !import_url.scheme.in?(%w[http https])
+          next '' if resolved_host.nil? || !import_url.scheme.in?(%w[http https git])
 
           import_url.hostname.to_s
         end

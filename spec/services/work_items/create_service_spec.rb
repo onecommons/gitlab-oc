@@ -306,5 +306,31 @@ RSpec.describe WorkItems::CreateService, feature_category: :team_planning do
         expect(service_result[:work_item].description).to eq('please fix')
       end
     end
+
+    context 'when the user is the support bot' do
+      let_it_be(:project) { create(:project, :private, service_desk_enabled: true) }
+      let_it_be(:user) { Users::Internal.in_organization(project.organization_id).support_bot }
+
+      let(:ticket_type) { ::WorkItems::TypesFramework::Provider.new(project).find_by_base_type(:ticket) }
+      let(:params) do
+        { title: 'Awesome work_item', description: "please fix\n/close", work_item_type_id: ticket_type.id }
+      end
+
+      let(:widget_params) { {} }
+
+      before do
+        allow(::ServiceDesk).to receive(:supported?).and_return(true)
+      end
+
+      it 'does not execute quick actions in the description', :aggregate_failures do
+        result = service.execute
+        work_item = result[:work_item]
+
+        expect(result[:status]).to be(:success), result[:message].to_s
+        expect(work_item).to be_persisted
+        expect(work_item).to be_opened
+        expect(work_item.description).to eq("please fix\n/close")
+      end
+    end
   end
 end

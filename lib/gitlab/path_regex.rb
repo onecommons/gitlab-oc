@@ -332,7 +332,7 @@ module Gitlab
     end
 
     def container_image_blob_sha_regex
-      @container_image_blob_sha_regex ||= %r{[\w+.-]+:?\w+}
+      @container_image_blob_sha_regex ||= %r{(?:[\w+.-]+:\w+|[\w+.-]+\w)}
     end
 
     def dependency_proxy_route_regex

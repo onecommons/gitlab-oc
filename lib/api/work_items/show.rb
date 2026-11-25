@@ -73,6 +73,7 @@ module API
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project,
+            boundary_param: :id,
             job_token_policies: :read_work_items,
             allow_public_access_for_enabled_project_features: :issues
           get ':work_item_iid' do
@@ -104,7 +105,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid' do
             group = find_group!(params[:id])
 

@@ -129,65 +129,85 @@ RSpec.describe API::Entities::WorkItemBasic, feature_category: :team_planning do
 
     context 'when exposing the create note email' do
       let(:fields) { [:create_note_email] }
+      let(:api_scope_validator) { instance_double(::Gitlab::Auth::ScopeValidator, valid_for?: true) }
 
-      it 'uses the current user for the address' do
+      before do
         allow(work_item).to receive(:creatable_note_email_address).with(user).and_return('issue-1@example.com')
-
-        expect(representation[:create_note_email]).to eq('issue-1@example.com')
-        expect(work_item).to have_received(:creatable_note_email_address).with(user)
       end
 
-      context 'when scope_validator permits api scope' do
-        let(:scope_validator) { instance_double(::Gitlab::Auth::ScopeValidator, valid_for?: true) }
-        let(:represent_options) { { scope_validator: scope_validator } }
+      context 'when the request is a session or an api-scoped token' do
+        let(:represent_options) { { scope_validator: api_scope_validator, job_token_authentication: false } }
 
-        it 'exposes create_note_email' do
-          allow(work_item).to receive(:creatable_note_email_address).with(user).and_return('issue-1@example.com')
+        it 'exposes the address for the current user' do
           expect(representation[:create_note_email]).to eq('issue-1@example.com')
+          expect(work_item).to have_received(:creatable_note_email_address).with(user)
         end
       end
 
       context 'when scope_validator rejects api scope (read_api token)' do
         let(:scope_validator) { instance_double(::Gitlab::Auth::ScopeValidator, valid_for?: false) }
-        let(:represent_options) { { scope_validator: scope_validator } }
+        let(:represent_options) { { scope_validator: scope_validator, job_token_authentication: false } }
 
         it 'does not expose create_note_email' do
           expect(representation[:create_note_email]).to be_nil
         end
       end
 
-      context 'when no scope_validator is passed (session-based request)' do
+      # A job token has no access token, so its scope validator passes like a session's would.
+      context 'when the request authenticated with a CI job token' do
+        let(:represent_options) { { scope_validator: api_scope_validator, job_token_authentication: true } }
+
+        it 'does not expose create_note_email', :aggregate_failures do
+          expect(representation[:create_note_email]).to be_nil
+          expect(work_item).not_to have_received(:creatable_note_email_address)
+        end
+      end
+
+      # Fails closed so a render path that forgets the token options can't leak the address.
+      context 'when the renderer passes no token options' do
         let(:represent_options) { {} }
 
-        it 'exposes create_note_email' do
-          allow(work_item).to receive(:creatable_note_email_address).with(user).and_return('issue-1@example.com')
-          expect(representation[:create_note_email]).to eq('issue-1@example.com')
+        it 'does not expose create_note_email', :aggregate_failures do
+          expect(representation[:create_note_email]).to be_nil
+          expect(work_item).not_to have_received(:creatable_note_email_address)
+        end
+      end
+
+      context 'when the renderer passes a scope_validator but not job_token_authentication' do
+        let(:represent_options) { { scope_validator: api_scope_validator } }
+
+        it 'does not expose create_note_email', :aggregate_failures do
+          expect(representation[:create_note_email]).to be_nil
+          expect(work_item).not_to have_received(:creatable_note_email_address)
         end
       end
 
       context 'when access_token is a granular PAT with write access (create_issue_note)' do
-        let(:scope_validator) { instance_double(::Gitlab::Auth::ScopeValidator, valid_for?: true) }
-        let(:granular_tkn) { instance_double(PersonalAccessToken, granular?: true) }
+        let(:granular_pat) { instance_double(PersonalAccessToken, granular?: true) }
         let(:boundary) { instance_double(::Authz::Boundary::ProjectBoundary) }
-        let(:represent_options) { { scope_validator: scope_validator, access_token: granular_tkn } }
+        let(:represent_options) do
+          { scope_validator: api_scope_validator, access_token: granular_pat, job_token_authentication: false }
+        end
 
         it 'exposes create_note_email' do
           allow(::Authz::Boundary).to receive(:for).with(work_item.project).and_return(boundary)
-          allow(granular_tkn).to receive(:permitted_for_boundary?).with(boundary, :create_issue_note).and_return(true)
-          allow(work_item).to receive(:creatable_note_email_address).with(user).and_return('issue-1@example.com')
+          allow(granular_pat).to receive(:permitted_for_boundary?).with(boundary, :create_issue_note).and_return(true)
+
           expect(representation[:create_note_email]).to eq('issue-1@example.com')
         end
       end
 
       context 'when access_token is a granular PAT without write access (read-only)' do
-        let(:scope_validator) { instance_double(::Gitlab::Auth::ScopeValidator, valid_for?: true) }
-        let(:granular_tkn) { instance_double(PersonalAccessToken, granular?: true) }
+        let(:granular_pat) { instance_double(PersonalAccessToken, granular?: true) }
         let(:boundary) { instance_double(::Authz::Boundary::ProjectBoundary) }
-        let(:represent_options) { { scope_validator: scope_validator, access_token: granular_tkn } }
+        let(:represent_options) do
+          { scope_validator: api_scope_validator, access_token: granular_pat, job_token_authentication: false }
+        end
 
         it 'does not expose create_note_email' do
           allow(::Authz::Boundary).to receive(:for).with(work_item.project).and_return(boundary)
-          allow(granular_tkn).to receive(:permitted_for_boundary?).with(boundary, :create_issue_note).and_return(false)
+          allow(granular_pat).to receive(:permitted_for_boundary?).with(boundary, :create_issue_note).and_return(false)
+
           expect(representation[:create_note_email]).to be_nil
         end
       end

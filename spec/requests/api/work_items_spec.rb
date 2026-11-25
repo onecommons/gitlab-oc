@@ -37,6 +37,10 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
   end
 
   describe 'GET /namespaces/:id/-/work_items' do
+    let(:read_work_item_permission_names) do
+      [::Authz::PermissionGroups::Assignable.for_permission(:read_work_item).first.name]
+    end
+
     context 'when a project path is given' do
       it 'logs the project in the application context' do
         expect(::API::API::LOG_FORMATTER).to receive(:call) do |_severity, _datetime, _, data|
@@ -454,12 +458,9 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
         create(:group, :private, reporters: user).tap { |group| group.update_attribute(:path, project.id.to_s) }
       end
 
-      let(:permissions) do
-        [::Authz::PermissionGroups::Assignable.for_permission(:read_work_item).first.name]
-      end
-
       it 'denies listing the group work items with the project-scoped token', :aggregate_failures do
-        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: permissions)
+        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: read_work_item_permission_names)
 
         get api("/namespaces/#{numeric_group.path}/-/work_items", personal_access_token: pat)
 
@@ -469,11 +470,34 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
 
       it 'allows listing the group work items with the group-scoped token' do
         pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(numeric_group),
-          permissions: permissions)
+          permissions: read_work_item_permission_names)
 
         get api("/namespaces/#{numeric_group.path}/-/work_items", personal_access_token: pat)
 
         expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    context 'when a granular token sends a project_id for a project outside its boundary' do
+      # The token's owner can read this project, so only the token boundary should keep it out.
+      let_it_be(:readable_project_outside_token_boundary, freeze: false) do
+        create(:project, :private, reporters: user)
+      end
+
+      let_it_be(:work_item_outside_token_boundary, freeze: false) do
+        create(:work_item, project: readable_project_outside_token_boundary)
+      end
+
+      it 'lists only the work items of the project in the path', :aggregate_failures do
+        pat = create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project),
+          permissions: read_work_item_permission_names)
+
+        get api("/namespaces/#{CGI.escape(project.full_path)}/-/work_items", personal_access_token: pat),
+          params: { project_id: readable_project_outside_token_boundary.id }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to match_array([project_work_item.id, project_work_item2.id])
+        expect(json_response.pluck('id')).not_to include(work_item_outside_token_boundary.id)
       end
     end
 
@@ -609,6 +633,21 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
       end
     end
 
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path, freeze: false) { create(:project, :private, reporters: user) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :read_work_item do
+        let(:token_owner) { user }
+        let(:container_outside_path) { project_outside_path }
+        let(:work_item_in_path) { project_work_item }
+        let(:request_with_container_param) do
+          ->(pat) do
+            get api(api_request_path, personal_access_token: pat), params: { project_id: project_outside_path.id }
+          end
+        end
+      end
+    end
+
     context 'with N+1 query prevention' do
       let(:api_request_path) { "/projects/#{project.id}/-/work_items" }
 
@@ -630,6 +669,30 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
         get api("/projects/#{project.id}/-/work_items")
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      # Answering differently for an existing private project id would tell it apart from a missing one.
+      it 'ignores a project_id for a private project', :aggregate_failures do
+        get api("/projects/#{public_project.id}/-/work_items"), params: { project_id: project.id }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(public_work_item.id)
+        expect(json_response.pluck('id')).not_to include(project_work_item.id, project_work_item2.id)
+      end
+
+      it 'answers the same for a missing project_id', :aggregate_failures do
+        get api("/projects/#{public_project.id}/-/work_items"), params: { project_id: non_existing_record_id }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(public_work_item.id)
+      end
+
+      it 'ignores a group_id for a private group', :aggregate_failures do
+        get api("/projects/#{public_project.id}/-/work_items"), params: { group_id: group.id }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(public_work_item.id)
+        expect(json_response.pluck('id')).not_to include(project_work_item.id, project_work_item2.id)
       end
     end
   end
@@ -671,6 +734,22 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
       let(:boundary_object) { project }
       let(:request) do
         get api("#{api_request_path}/#{primary_work_item.iid}", personal_access_token: pat)
+      end
+    end
+
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path, freeze: false) { create(:project, :private, reporters: user) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :read_work_item do
+        let(:token_owner) { user }
+        let(:container_outside_path) { project_outside_path }
+        let(:work_item_in_path) { primary_work_item }
+        let(:request_with_container_param) do
+          ->(pat) do
+            get api("#{api_request_path}/#{primary_work_item.iid}", personal_access_token: pat),
+              params: { project_id: project_outside_path.id }
+          end
+        end
       end
     end
 
@@ -851,6 +930,23 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
       expect(response).to have_gitlab_http_status(:ok)
       expect(json_response).to eq([])
     end
+
+    context 'when a granular token sends a group_id for the group in its boundary' do
+      let_it_be(:group_outside_path, freeze: false) { create(:group, :private, reporters: user) }
+      let_it_be(:group_work_item_in_path, freeze: false) { create(:work_item, :group_level, namespace: group) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :read_work_item do
+        let(:token_owner) { user }
+        let(:container_outside_path) { group_outside_path }
+        let(:work_item_in_path) { group_work_item_in_path }
+        let(:request_with_container_param) do
+          ->(pat) do
+            get api("/groups/#{group.id}/-/work_items", personal_access_token: pat),
+              params: { group_id: group_outside_path.id }
+          end
+        end
+      end
+    end
   end
 
   describe 'GET /groups/:id/-/work_items/:work_item_iid' do
@@ -858,6 +954,23 @@ RSpec.describe API::WorkItems, feature_category: :portfolio_management do
       get api("/groups/#{group.id}/-/work_items/1", user)
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'when a granular token sends a group_id for the group in its boundary' do
+      let_it_be(:group_outside_path, freeze: false) { create(:group, :private, reporters: user) }
+      let_it_be(:group_work_item_in_path, freeze: false) { create(:work_item, :group_level, namespace: group) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :read_work_item do
+        let(:token_owner) { user }
+        let(:container_outside_path) { group_outside_path }
+        let(:work_item_in_path) { group_work_item_in_path }
+        let(:request_with_container_param) do
+          ->(pat) do
+            get api("/groups/#{group.id}/-/work_items/#{group_work_item_in_path.iid}", personal_access_token: pat),
+              params: { group_id: group_outside_path.id }
+          end
+        end
+      end
     end
   end
 end

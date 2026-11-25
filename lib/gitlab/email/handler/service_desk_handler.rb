@@ -153,19 +153,22 @@ module Gitlab
         end
 
         def create_work_item!
+          template, template_params, template_widget_params, template_type = interpret_template
+
           result = ::WorkItems::CreateService.new(
             container: project,
             current_user: support_bot,
             params: {
-              work_item_type_id: work_item_type_id,
+              work_item_type_id: template_type&.id || work_item_type_id,
               title: mail.subject.presence || _("(no subject)"),
-              description: message_including_template,
+              description: message_including_template(template),
               confidential: ticket_confidential?,
               external_author: from_address,
               extra_params: {
                 cc: mail.cc
               }
-            },
+            }.merge(template_params),
+            widget_params: template_widget_params,
             perform_spam_check: false
           ).execute
 
@@ -217,12 +220,33 @@ module Gitlab
           Gitlab::Metrics::BackgroundTransaction.current&.add_event(:service_desk_thank_you_email)
         end
 
-        def message_including_template
+        def message_including_template(template)
           description = message_including_reply_or_only_quotes
-          template_content = service_desk_setting&.issue_template_content
 
-          description += "  \n" + template_content if template_content.present?
+          description += "  \n#{template}" if template.present?
           description
+        end
+
+        # Only the project's template is interpreted. The email content is user
+        # generated and must never run quick actions.
+        def interpret_template
+          template_content = service_desk_setting&.issue_template_content
+          return [nil, {}, {}] if template_content.blank?
+
+          target = ::WorkItem.new(
+            project: project, namespace: project.project_namespace, work_item_type_id: work_item_type_id
+          )
+          template, updates, = ::QuickActions::InterpretService
+            .new(container: project, current_user: support_bot)
+            .execute(template_content, target)
+
+          updates.delete(:internal_note)
+          # A disabled or archived type would reject the whole email, so keep the ticket type instead.
+          template_type = updates.delete(:work_item_type)
+          template_type = nil unless template_type&.enabled?
+          transformed = target.transform_quick_action_params(updates)
+
+          [template, transformed[:common], transformed[:widgets], template_type]
         end
 
         def service_desk_setting
@@ -248,7 +272,7 @@ module Gitlab
             noteable: @work_item,
             note: note,
             external_author: from_address
-          ).execute
+          ).execute(skip_quick_actions: true)
         end
 
         def to_address

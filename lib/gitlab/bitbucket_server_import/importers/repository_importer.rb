@@ -59,7 +59,7 @@ module Gitlab
             outbound_local_requests_allowlist: Gitlab::CurrentSettings.outbound_local_requests_whitelist # rubocop:disable Naming/InclusiveLanguage -- existing setting
           )
 
-          return '' if resolved_host.blank? || !validated_url.scheme.in?(%w[http https])
+          return '' if resolved_host.blank? || !validated_url.scheme.in?(%w[http https git])
 
           validated_url.hostname.to_s
         end

@@ -2917,6 +2917,14 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     it_behaves_like 'wrapping gRPC errors', Gitlab::GitalyClient::CommitService, :get_patch_id do
       subject { repository.get_patch_id('HEAD~', 'HEAD') }
     end
+
+    it 'defaults to the whole-diff hash' do
+      expect(repository.get_patch_id('HEAD~', 'HEAD').length).to eq(64)
+    end
+
+    it 'forwards whole_diff_hash: false to the commit service' do
+      expect(repository.get_patch_id('HEAD~', 'HEAD', whole_diff_hash: false).length).to eq(40)
+    end
   end
 
   def create_remote_branch(remote_name, branch_name, source_branch_name)

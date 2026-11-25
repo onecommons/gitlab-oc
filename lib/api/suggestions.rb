@@ -46,10 +46,15 @@ module API
 
         suggestions = find_suggestions
 
-        if suggestions.size == ids.length
+        # The granular token boundary covers only the first suggestion's project. Checked before
+        # authorize!, with one error for missing suggestions too, so callers cannot probe IDs.
+        if suggestions.size == ids.length && on_same_merge_request?(suggestions)
           apply_suggestions(suggestions, current_user, params[:commit_message])
         else
-          render_api_error!(_('Suggestions are not applicable as one or more suggestions were not found.'), :not_found)
+          render_api_error!(
+            _('Suggestions are not applicable as one or more suggestions were not found on this merge request.'),
+            :not_found
+          )
         end
       end
     end
@@ -61,6 +66,10 @@ module API
 
       def find_suggestions
         @suggestions ||= Suggestion.id_in(params[:ids]).to_a
+      end
+
+      def on_same_merge_request?(suggestions)
+        suggestions.map(&:noteable).uniq.one?
       end
 
       def apply_suggestions(suggestions, current_user, message)

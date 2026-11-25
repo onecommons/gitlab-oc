@@ -92,7 +92,16 @@ RSpec.describe Gitlab::BitbucketImport::Importers::RepositoryImporter, feature_c
       end
     end
 
-    context 'when the scheme is not http(s)' do
+    context 'when the scheme is git' do
+      it 'returns the validated hostname' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('git://bitbucket.org/vim/vim.git'), '8.8.8.9'])
+
+        expect(resolved_address).to eq('bitbucket.org')
+      end
+    end
+
+    context 'when the scheme is not http(s) or git' do
       it 'returns an empty string' do
         allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
           .and_return([URI('ssh://bitbucket.org/vim/vim.git'), '8.8.8.9'])

@@ -388,7 +388,8 @@ class MergeRequestDiff < ApplicationRecord
 
     patch_id_sha = project.repository&.get_patch_id(
       base_commit_sha,
-      head_commit_sha
+      head_commit_sha,
+      whole_diff_hash: true
     )
 
     update_column(:patch_id_sha, patch_id_sha)

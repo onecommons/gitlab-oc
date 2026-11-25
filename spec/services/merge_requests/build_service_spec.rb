@@ -116,6 +116,15 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
   end
 
   describe '#execute' do
+    context 'when current_user is nil' do
+      let(:user) { nil }
+      let(:description) { '/target_branch other' }
+
+      it 'does not raise' do
+        expect { merge_request }.not_to raise_error
+      end
+    end
+
     it 'calls the compare service with the correct arguments' do
       allow_any_instance_of(described_class).to receive(:projects_and_branches_valid?).and_return(true)
       expect(CompareService).to receive(:new)

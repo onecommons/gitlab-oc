@@ -231,7 +231,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           get ':work_item_iid/children' do
             parent_work_item = work_item_for!(user_project, params[:work_item_iid])
             render_children_for(parent_work_item)
@@ -252,7 +253,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           post ':work_item_iid/children/:child_id' do
             project = user_project
 
@@ -274,7 +276,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           delete ':work_item_iid/children/:child_id' do
             project = user_project
 
@@ -296,7 +299,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           put ':work_item_iid/children/:child_id' do
             project = user_project
 
@@ -333,7 +337,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid/children' do
             parent_work_item = work_item_for!(find_group!(params[:id]), params[:work_item_iid])
             render_children_for(parent_work_item)
@@ -354,7 +359,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           post ':work_item_iid/children/:child_id' do
             group = find_group!(params[:id])
 
@@ -376,7 +382,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           delete ':work_item_iid/children/:child_id' do
             group = find_group!(params[:id])
 
@@ -398,7 +405,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           put ':work_item_iid/children/:child_id' do
             group = find_group!(params[:id])
 

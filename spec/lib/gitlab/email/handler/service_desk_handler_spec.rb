@@ -491,6 +491,24 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               expect(work_item.milestone).to eq(milestone)
             end
 
+            it 'applies the work item type from the template' do
+              set_template_file('with_type', %(Text from template \n/type Issue \n/label ~#{label.title}))
+
+              receiver.execute
+
+              work_item = WorkItem.last
+              expect(work_item.work_item_type.base_type).to eq('issue')
+              expect(work_item.label_ids).to include(label.id)
+            end
+
+            it 'keeps the ticket type when the template type is unknown' do
+              set_template_file('with_unknown_type', %(Text from template \n/type Unknown))
+
+              receiver.execute
+
+              expect(WorkItem.last.work_item_type.base_type).to eq('ticket')
+            end
+
             it 'applies group labels using quick actions' do
               group_label = create(:group_label, group: project.group, title: 'label2')
               file_content = %(Text from template \n/label ~#{group_label.title}"")
@@ -570,6 +588,112 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
             end.to enqueue_mail_with(Notify, :service_desk_thank_you_email)
               .and(not_enqueue_mail_with(Notify, :service_desk_new_note_email))
           end
+        end
+      end
+
+      context 'when the email body contains quick actions' do
+        let_it_be(:other_project) do
+          create(:project, :private, group: group, path: 'other', service_desk_enabled: true)
+        end
+
+        let_it_be(:user) { create(:user, username: 'assignee', developer_of: project) }
+        let_it_be(:label) { create(:label, project: project, title: 'injected') }
+
+        let(:work_item) { WorkItem.last }
+        let(:body) do
+          <<~BODY
+            /close
+
+            /label ~injected
+
+            /close ``
+            `
+            /label ~injected
+            `
+
+            /close ``
+            `
+            /title INJECTED
+            `
+
+            /close ``
+            `
+            /assign @assignee
+            `
+
+            /close ``
+            `
+            /move email/other
+            `
+
+            /close ``
+            `
+            /clone email/other --with_notes
+            `
+          BODY
+        end
+
+        shared_examples 'does not execute quick actions from the email body' do
+          it 'leaves the ticket untouched' do
+            expect { receiver.execute }.not_to change { other_project.issues.count }
+
+            expect(work_item.reload).to have_attributes(
+              title: 'Ticket subject', state: 'opened', label_ids: [], assignee_ids: [], moved_to_id: nil
+            )
+          end
+        end
+
+        context 'when creating a ticket' do
+          let(:email_raw) do
+            <<~EMAIL
+              From: jake@adventuretime.ooo
+              To: #{::ServiceDesk::Emails.new(project).incoming_address}
+              Message-ID: <ticket@example.com>
+              Subject: Ticket subject
+
+              #{body}
+            EMAIL
+          end
+
+          it_behaves_like 'does not execute quick actions from the email body'
+
+          context 'when the template has quick actions' do
+            let(:template_label) { create(:label, project: project, title: 'from-template') }
+
+            before do
+              set_template_file('with_commands', "Template text\n/label ~#{template_label.title}")
+            end
+
+            it 'applies only the quick actions of the template' do
+              receiver.execute
+
+              expect(work_item.label_ids).to contain_exactly(template_label.id)
+              expect(work_item).to be_opened
+            end
+          end
+        end
+
+        context 'when replying to a ticket' do
+          let(:email_raw) do
+            <<~EMAIL
+              From: jake@adventuretime.ooo
+              To: #{::ServiceDesk::Emails.new(project).incoming_address}
+              Message-ID: <reply@example.com>
+              In-Reply-To: <ticket@example.com>
+              Subject: Re: Ticket subject
+
+              #{body}
+            EMAIL
+          end
+
+          let!(:ticket) { create(:work_item, :ticket, project: project, author: support_bot, title: 'Ticket subject') }
+          let(:work_item) { ticket }
+
+          before do
+            Issue::Email.create!(issue: ticket, email_message_id: 'ticket@example.com')
+          end
+
+          it_behaves_like 'does not execute quick actions from the email body'
         end
       end
 

@@ -262,7 +262,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/notes' do
             render_notes_endpoint_for(user_project)
@@ -284,7 +285,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/notes/:note_id' do
             render_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -306,7 +308,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           put ':work_item_iid/notes/:note_id' do
             update_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -328,7 +331,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           delete ':work_item_iid/notes/:note_id' do
             delete_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -350,7 +354,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           post ':work_item_iid/notes' do
             create_note_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -381,7 +386,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/notes' do
             render_notes_endpoint_for(find_group!(params[:id]))
@@ -403,7 +409,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/notes/:note_id' do
             render_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -425,7 +432,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           put ':work_item_iid/notes/:note_id' do
             update_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -447,7 +455,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :delete_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           delete ':work_item_iid/notes/:note_id' do
             delete_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -469,7 +478,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           post ':work_item_iid/notes' do
             create_note_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))

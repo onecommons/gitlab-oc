@@ -47,6 +47,7 @@ module API
               # Single-item render path: opt into the participant? fallback so the entity matches GraphQL's `subscribed`
               notifications_allow_participant_fallback: true,
               status: status,
+              **caller_token_options,
               **count_preloads_for([work_item], field_keys, feature_keys)
           else
             render_api_error_from_response(result)
@@ -143,15 +144,23 @@ module API
         def work_item_entity_options(work_items, field_keys, feature_keys, **extra)
           {
             current_user: current_user,
-            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
-              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
-            ),
-            access_token: access_token,
+            **caller_token_options,
             requested_features: feature_keys,
             fields: field_keys,
             notifications_subscriptions: preload_notifications_subscriptions(work_items, feature_keys),
             **count_preloads_for(work_items, field_keys, feature_keys),
             **extra
+          }
+        end
+
+        # create_note_email renders only when these options are present.
+        def caller_token_options
+          {
+            scope_validator: ::Gitlab::Auth::ScopeValidator.new(
+              access_token.present?, Gitlab::Auth::RequestAuthenticator.new(request)
+            ),
+            access_token: access_token,
+            job_token_authentication: !!job_token_authentication?
           }
         end
 

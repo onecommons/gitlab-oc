@@ -77,7 +77,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           patch ':work_item_iid' do
             work_item = work_item_for!(user_project, params[:work_item_iid])
 
@@ -109,7 +110,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           patch ':work_item_iid' do
             work_item = work_item_for!(find_group!(params[:id]), params[:work_item_iid])
 

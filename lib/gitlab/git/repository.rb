@@ -1267,9 +1267,9 @@ module Gitlab
         end
       end
 
-      def get_patch_id(old_revision, new_revision)
+      def get_patch_id(old_revision, new_revision, whole_diff_hash: true)
         wrapped_gitaly_errors do
-          gitaly_commit_client.get_patch_id(old_revision, new_revision)
+          gitaly_commit_client.get_patch_id(old_revision, new_revision, whole_diff_hash: whole_diff_hash)
         end
       end
 

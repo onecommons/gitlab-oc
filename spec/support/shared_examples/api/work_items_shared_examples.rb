@@ -358,6 +358,63 @@ RSpec.shared_examples 'work item listing endpoint' do
   it_behaves_like 'work item field and feature selection'
   it_behaves_like 'avoids N+1 queries'
   it_behaves_like 'work item listing payload'
+  it_behaves_like 'work item listing scoped to the route container'
+end
+
+RSpec.shared_examples 'work item listing scoped to the route container' do
+  # The user can read this container, so only the route scoping keeps its work items out of the response.
+  let_it_be(:readable_group_outside_route, freeze: false) { create(:group, :private, reporters: user) }
+
+  let_it_be(:readable_project_outside_route, freeze: false) do
+    create(:project, :private, group: readable_group_outside_route, reporters: user)
+  end
+
+  let_it_be(:project_work_item_outside_route, freeze: false) do
+    create(:work_item, project: readable_project_outside_route)
+  end
+
+  let_it_be(:group_work_item_outside_route, freeze: false) do
+    create(:work_item, :group_level, namespace: readable_group_outside_route)
+  end
+
+  let(:work_item_ids_outside_route) { [project_work_item_outside_route.id, group_work_item_outside_route.id] }
+
+  it 'ignores a project_id in the query string', :aggregate_failures do
+    get api(api_request_path, user), params: { project_id: readable_project_outside_route.id }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+    expect(json_response.pluck('id')).not_to include(*work_item_ids_outside_route)
+  end
+
+  it 'ignores a group_id in the query string', :aggregate_failures do
+    get api(api_request_path, user), params: { group_id: readable_group_outside_route.id }
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.pluck('id')).to match_array(expected_work_item_ids)
+    expect(json_response.pluck('id')).not_to include(*work_item_ids_outside_route)
+  end
+end
+
+# Needs `token_owner`, `container_outside_path` (which the owner can also access), `work_item_in_path`, and
+# `request_with_container_param`: a lambda taking a token and sending `container_outside_path`'s id as
+# project_id or group_id.
+RSpec.shared_examples 'work item route checking the token boundary against the path' do |permission|
+  let(:pat_bound_outside_path) do
+    create(:granular_pat, user: token_owner, boundary: ::Authz::Boundary.for(container_outside_path),
+      permissions: [::Authz::PermissionGroups::Assignable.for_permission(permission).first.name])
+  end
+
+  it 'rejects a token bound to the container in the query string', :aggregate_failures do
+    original_title = work_item_in_path.title
+
+    request_with_container_param.call(pat_bound_outside_path)
+
+    expect(response).to have_gitlab_http_status(:forbidden)
+    expect(json_response['error']).to eq('insufficient_granular_scope')
+    expect(response.body).not_to include(original_title)
+    expect(WorkItem.find_by_id(work_item_in_path.id)&.title).to eq(original_title)
+  end
 end
 
 RSpec.shared_examples 'work item show endpoint' do

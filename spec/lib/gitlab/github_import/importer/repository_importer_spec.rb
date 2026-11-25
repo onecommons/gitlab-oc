@@ -406,7 +406,16 @@ RSpec.describe Gitlab::GithubImport::Importer::RepositoryImporter, feature_categ
       end
     end
 
-    context 'when the scheme is not http(s)' do
+    context 'when the scheme is git' do
+      it 'returns the validated hostname' do
+        allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
+          .and_return([URI('git://example.com/foo.git'), '93.184.216.34'])
+
+        expect(resolved_address).to eq('example.com')
+      end
+    end
+
+    context 'when the scheme is not http(s) or git' do
       it 'returns an empty string' do
         allow(Gitlab::HTTP_V2::UrlBlocker).to receive(:validate!)
           .and_return([URI('ssh://example.com/foo.git'), '93.184.216.34'])

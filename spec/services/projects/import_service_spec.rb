@@ -587,8 +587,8 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
             .and_return([Addressable::URI.parse("git://172.16.123.1/group/project"), 'example.com'])
         end
 
-        it 'imports repository with url and without resolved address' do
-          expect(project.repository).to receive(:import_repository).with('git://example.com/group/project.git', resolved_address: '').and_return(true)
+        it 'imports repository with url and additional resolved address' do
+          expect(project.repository).to receive(:import_repository).with('git://example.com/group/project.git', resolved_address: '172.16.123.1').and_return(true)
 
           expect_next_instance_of(Projects::LfsPointers::LfsImportService) do |service|
             expect(service).to receive(:execute).and_return(status: :success)

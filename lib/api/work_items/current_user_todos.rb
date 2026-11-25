@@ -103,7 +103,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
           get ':work_item_iid/current_user_todos' do
             parent_work_item = work_item_for!(user_project, params[:work_item_iid])
 
@@ -136,7 +137,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid/current_user_todos' do
             parent_work_item = work_item_for!(find_group!(params[:id]), params[:work_item_iid])
 

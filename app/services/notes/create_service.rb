@@ -7,7 +7,7 @@ module Notes
 
     def execute(
       skip_capture_diff_note_position: false, skip_merge_status_trigger: false, executing_user: nil,
-      importing: false)
+      importing: false, skip_quick_actions: false)
       note = build_note(executing_user)
 
       # n+1: https://gitlab.com/gitlab-org/gitlab-foss/issues/37440
@@ -23,7 +23,7 @@ module Notes
       # **before** we save the note because if the note consists of commands
       # only, there is no need be create a note!
 
-      execute_quick_actions(note) do |only_commands|
+      execute_quick_actions(note, skip: skip_quick_actions) do |only_commands|
         next if note.errors.present?
 
         note.check_for_spam(action: :create, user: current_user) if check_for_spam?(only_commands)
@@ -70,8 +70,8 @@ module Notes
       end
     end
 
-    def execute_quick_actions(note)
-      return yield(false) unless quick_actions_supported?(note)
+    def execute_quick_actions(note, skip: false)
+      return yield(false) if skip || !quick_actions_supported?(note)
 
       content, update_params, message, command_names = quick_actions_service.execute(note, quick_action_options)
       only_commands = content.empty?

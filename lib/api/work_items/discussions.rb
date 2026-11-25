@@ -248,7 +248,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/discussions' do
             render_discussions_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -270,7 +271,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id' do
             render_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -292,7 +294,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           post ':work_item_iid/discussions' do
             create_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -314,7 +317,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_issue_discussion,
-            boundary_type: :project
+            boundary_type: :project,
+            boundary_param: :id
 
           put ':work_item_iid/discussions/:discussion_id' do
             resolve_discussion_for(work_item_for!(user_project, params[:work_item_iid]))
@@ -345,7 +349,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/discussions' do
             render_discussions_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -367,7 +372,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           get ':work_item_iid/discussions/:discussion_id' do
             render_discussion_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -389,7 +395,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :create_note,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           post ':work_item_iid/discussions' do
             create_discussion_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
@@ -411,7 +418,8 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :update_issue_discussion,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
 
           put ':work_item_iid/discussions/:discussion_id' do
             resolve_discussion_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))

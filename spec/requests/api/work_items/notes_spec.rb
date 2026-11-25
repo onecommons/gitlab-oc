@@ -458,6 +458,26 @@ RSpec.describe API::WorkItems::Notes, feature_category: :portfolio_management do
       end
     end
 
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path) { create(:project, :private, reporters: user) }
+
+      let(:pat_bound_outside_path) do
+        create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project_outside_path),
+          permissions: [::Authz::PermissionGroups::Assignable.for_permission(:create_note).first.name])
+      end
+
+      it 'rejects the token and adds no note to the work item in the path', :aggregate_failures do
+        expect do
+          post api(api_request_path, personal_access_token: pat_bound_outside_path),
+            params: { project_id: project_outside_path.id, body: 'Posted through another boundary' }
+        end.not_to change { work_item.notes.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_granular_scope')
+        expect(work_item.notes.pluck(:note)).not_to include('Posted through another boundary')
+      end
+    end
+
     context 'when authenticated with a token that has the ai_workflows scope' do
       let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
 

@@ -159,6 +159,10 @@ RSpec.describe API::Suggestions, feature_category: :code_review_workflow do
 
     let(:url) { "/suggestions/batch_apply" }
 
+    let(:not_found_message) do
+      'Suggestions are not applicable as one or more suggestions were not found on this merge request.'
+    end
+
     it_behaves_like 'authorizing granular token permissions', :apply_suggestion do
       let(:boundary_object) { project }
 
@@ -225,7 +229,7 @@ RSpec.describe API::Suggestions, feature_category: :code_review_workflow do
 
         expect(response).to have_gitlab_http_status(:not_found)
         expect(json_response)
-          .to eq({ 'message' => 'Suggestions are not applicable as one or more suggestions were not found.' })
+          .to eq({ 'message' => not_found_message })
       end
 
       it 'renders a bad request error and returns json content when no suggestions are provided' do
@@ -236,6 +240,85 @@ RSpec.describe API::Suggestions, feature_category: :code_review_workflow do
         expect(response).to have_gitlab_http_status(:bad_request)
         expect(json_response)
           .to eq({ 'error' => "ids is missing" })
+      end
+    end
+
+    context 'when the suggestions are not all on the same merge request' do
+      let(:other_project) { create(:project, :repository) }
+
+      let(:other_merge_request) do
+        create(:merge_request, source_project: other_project, target_project: other_project)
+      end
+
+      let(:other_position) do
+        Gitlab::Diff::Position.new(
+          old_path: "files/ruby/popen.rb",
+          new_path: "files/ruby/popen.rb",
+          old_line: nil,
+          new_line: 15,
+          diff_refs: other_merge_request.diff_refs
+        )
+      end
+
+      let(:other_diff_note) do
+        create(:diff_note_on_merge_request,
+          noteable: other_merge_request, position: other_position, project: other_project)
+      end
+
+      let(:other_suggestion) do
+        create(:suggestion,
+          note: other_diff_note,
+          from_content: "      \"PWD\" => path\n",
+          to_content: "      *** OTHER PROJECT ***\n")
+      end
+
+      let(:ids) { [suggestion.id, other_suggestion.id] }
+
+      before do
+        project.add_maintainer(user)
+      end
+
+      shared_examples 'rejecting the batch' do
+        it 'renders a not found error without applying any suggestion', :aggregate_failures do
+          expect { request }.not_to change { project.commit(merge_request.source_branch).id }
+
+          expect(response).to have_gitlab_http_status(:not_found)
+          expect(json_response)
+            .to eq({ 'message' => not_found_message })
+          expect([suggestion.reload, other_suggestion.reload].map(&:applied)).to all(be(false))
+        end
+      end
+
+      context 'with a fine-grained token scoped only to the first suggestion project' do
+        let(:pat) do
+          create(:granular_pat, user: user, boundary: ::Authz::Boundary.for(project), permissions: [:apply_suggestion])
+        end
+
+        let(:request) { put api(url, personal_access_token: pat), params: { ids: ids } }
+
+        before do
+          other_project.add_maintainer(user)
+        end
+
+        it_behaves_like 'rejecting the batch'
+      end
+
+      context 'when the user cannot apply the suggestion in the other project' do
+        let(:request) { put api(url, user), params: { ids: ids } }
+
+        it_behaves_like 'rejecting the batch'
+      end
+
+      context 'when the other merge request is in the same project' do
+        let(:other_project) { project }
+
+        let(:other_merge_request) do
+          create(:merge_request, :conflict, source_project: project, target_project: project)
+        end
+
+        let(:request) { put api(url, user), params: { ids: ids } }
+
+        it_behaves_like 'rejecting the batch'
       end
     end
 

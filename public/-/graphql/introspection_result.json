@@ -311288,7 +311288,7 @@
           "inputFields": [
             {
               "name": "length",
-              "description": "Rotation length of the on-call rotation.",
+              "description": "Rotation length of the on-call rotation. Must be at most one year: 8760 hours, 365 days, or 52 weeks.",
               "type": {
                 "kind": "NON_NULL",
                 "name": null,

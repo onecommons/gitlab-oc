@@ -59,7 +59,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
     it { expect(subject.head_commit_sha).to eq('b83d6e391c22777fca1ed3012fce84f633d7fed0') }
     it { expect(subject.base_commit_sha).to eq('ae73cb07c9eeaf35924a10f713b364d32b2dd34f') }
     it { expect(subject.start_commit_sha).to eq('0b4bc9a49b562e85de7cc9e834518ea6828729b9') }
-    it { expect(subject.reload.patch_id_sha).to eq('f14ae956369247901117b8b7d237c9dc605898c5') }
+    it { expect(subject.reload.patch_id_sha).to eq('90ad066a78b4025afd58423bbc255fa720523f26e88e549cbd930f39c080a240') }
 
     it 'creates commits with empty messages' do
       allow(MergeRequestDiffCommit).to receive(:create_bulk).and_call_original
@@ -154,7 +154,7 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
       it { expect(subject.head_commit_sha).to eq('b83d6e391c22777fca1ed3012fce84f633d7fed0') }
       it { expect(subject.base_commit_sha).to eq('ae73cb07c9eeaf35924a10f713b364d32b2dd34f') }
       it { expect(subject.start_commit_sha).to eq('0b4bc9a49b562e85de7cc9e834518ea6828729b9') }
-      it { expect(subject.reload.patch_id_sha).to eq('f14ae956369247901117b8b7d237c9dc605898c5') }
+      it { expect(subject.reload.patch_id_sha).to eq('90ad066a78b4025afd58423bbc255fa720523f26e88e549cbd930f39c080a240') }
 
       it 'does not make additional Gitaly calls when accessing diffs after preload', :request_store do
         mr_diff = merge_request.merge_request_diffs.build
@@ -1376,6 +1376,21 @@ RSpec.describe MergeRequestDiff, feature_category: :code_review_workflow do
 
       it "sets the patch_id_sha attribute" do
         expect(mr_diff.set_patch_id_sha).not_to be_nil
+      end
+
+      it "requests the collision-resistant whole-diff hash from Gitaly" do
+        expect(mr_diff.project.repository)
+          .to receive(:get_patch_id)
+          .with(mr_diff.base_commit_sha, mr_diff.head_commit_sha, whole_diff_hash: true)
+          .and_call_original
+
+        mr_diff.set_patch_id_sha
+      end
+
+      it "stores a 64-character SHA-256 patch id" do
+        mr_diff.set_patch_id_sha
+
+        expect(mr_diff.reload.patch_id_sha.length).to eq(64)
       end
 
       context "when base_commit_sha is nil" do

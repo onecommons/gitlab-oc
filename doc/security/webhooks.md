@@ -51,7 +51,7 @@ To prevent exploitation of insecure internal web services, all webhook and integ
 
 - The current GitLab instance server address.
 - Private network addresses, including `127.0.0.1`, `::1`, `0.0.0.0`, `10.0.0.0/8`, `172.16.0.0/12`,
-  `192.168.0.0/16`, and IPv6 site-local (`ffc0::/10`) addresses.
+  `192.168.0.0/16`, and IPv6 site-local (`fec0::/10`) addresses.
 
 To allow access to these addresses:
 
@@ -140,7 +140,9 @@ To resolve this issue, add the hostname to the
 [allowlist](#allow-outbound-requests-to-certain-ip-addresses-and-domains),
 even if GitLab never needs to make an outbound connection to that host.
 
-This setting is respected by the main GitLab application only, so other services like Gitaly can still make requests that break the rule.
+This setting is respected by the main GitLab application and by GitLab Relay (KAS) when it connects to
+[receptive agents](../user/clusters/agent/_index.md#receptive-agents).
+Other services like Gitaly can still make requests that break the rule.
 Additionally, [some areas of GitLab](https://gitlab.com/groups/gitlab-org/-/work_items/8029) do not respect outbound filtering
 rules.
 

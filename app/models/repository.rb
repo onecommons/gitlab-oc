@@ -1444,8 +1444,8 @@ class Repository
     raw_repository.delete_refs(*prohibited_refs.map(&:name))
   end
 
-  def get_patch_id(old_revision, new_revision)
-    raw_repository.get_patch_id(old_revision, new_revision)
+  def get_patch_id(old_revision, new_revision, whole_diff_hash: true)
+    raw_repository.get_patch_id(old_revision, new_revision, whole_diff_hash: whole_diff_hash)
   rescue Gitlab::Git::CommandError, Gitlab::Git::Repository::NoRepository, Gitlab::Git::CommandTimedOut => e
     # This is expected when there are no differences between the old_revision and the new_revision.
     # It's not ideal, but is simpler to handle this here than making breaking changes to gitaly.

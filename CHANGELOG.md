@@ -2,6 +2,33 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.6.2 (2026-11-24)
+
+### Fixed (2 changes)
+
+- [Drop detached ai_events_counts partitions before the table](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5e58d29f99d9ceb1bea49dd10d0b7d41e38778db)
+- [Log nested counted_by values as the strings labkit keys by](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c244502c8349b2427c9f97d544e319a57222b4fe)
+
+### Changed (1 change)
+
+- [Default `discussions_resolve_limit` to 0](https://gitlab.com/gitlab-org/security/gitlab/-/commit/938713ec024a546fa590be3a8691d3029ec61e5e)
+
+### Security (13 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ab93e8faa331120c6884edaaf4e750ef00ce00cd) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7336))
+- [Validate MCP server OAuth token requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/01f044308043b539d4f8784c1c4d80eb252009b7) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7321))
+- [Block local network URLs for receptive cluster agents [19.6]](https://gitlab.com/gitlab-org/security/gitlab/-/commit/0fe4f0c4f2917516a971fd36bd700c2f94b2c85c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7259))
+- [Stop interpreting quick actions in Service Desk email content](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1719dd2d6cc5f78bbf978c221ec27b2bc02615c7) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7236))
+- [Scope work items list filters to declared params](https://gitlab.com/gitlab-org/security/gitlab/-/commit/a582cfcce9e9b8718c227edf1481bac09e0516cb) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7239))
+- [Reject batch suggestions spanning merge requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/87455aa27c89b97e2636cae36c1ab6ebf63e4eca) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7286))
+- [Limit Sentry client response and Link header size](https://gitlab.com/gitlab-org/security/gitlab/-/commit/fc5bfd6d79582ffa6f21890fdbde6de3fb93094e) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7277))
+- [Use Gitaly whole diff hash for MR patch IDs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/39f3ae401cd241da9dc09ed14db5dba7cc74452e) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7271))
+- [Stop JWT sign-in from committing a session cookie](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d94f0e24b2cd7c162b3cf667fc8636c1937ae01e) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7253))
+- [Prevent DNS rebinding SSRF on git endpoit validation during import](https://gitlab.com/gitlab-org/security/gitlab/-/commit/bdea45f2122d81fbf061b0d83bb4fda8d60b0c5c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7254))
+- [Bound on-call rotation length to one year per unit](https://gitlab.com/gitlab-org/security/gitlab/-/commit/649f648dcb581dceeb5834b80dea56c2808a37b5) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7270))
+- [Fix quadratic backtracking in dependency proxy route regex](https://gitlab.com/gitlab-org/security/gitlab/-/commit/da33780cfc62492022a9305e8c8bcdd3c7203a61) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7193))
+- [Render create_note_email only for checked tokens](https://gitlab.com/gitlab-org/security/gitlab/-/commit/3e2939d730d8832056a8da6889810213c122a666) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7250))
+
 ## 19.6.1 (2026-11-19)
 
 ### Security (1 change)

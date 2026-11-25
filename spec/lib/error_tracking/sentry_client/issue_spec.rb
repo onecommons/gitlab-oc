@@ -30,6 +30,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
     let(:default_httparty_options) do
       {
         follow_redirects: false,
+        max_bytes: 1.megabyte,
         headers: { 'Content-Type' => 'application/json', 'Authorization' => "Bearer test-token" }
       }
     end

@@ -40,7 +40,7 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary: -> { namespace_path_boundary },
+            boundary: -> { work_items_list_boundary(namespace_path_boundary) },
             boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
           get do
             resource_parent = resolve_namespace_resource_parent!(params[:id])
@@ -73,6 +73,7 @@ module API
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project,
+            boundary_param: :id,
             job_token_policies: :read_work_items,
             allow_public_access_for_enabled_project_features: :issues
           get do
@@ -104,7 +105,9 @@ module API
           route_setting :lifecycle, :experiment
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id,
+            boundary: -> { work_items_list_boundary(find_group(params[:id])) }
           get do
             group = find_group!(params[:id])
 

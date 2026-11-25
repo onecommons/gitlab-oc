@@ -1837,7 +1837,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       url = 'http://example.com'
       stub_application_setting(import_sources: nil)
 
-      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url).and_return(true)
+      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url, resolved_address: '').and_return(true)
 
       project_params = { import_url: url, path: 'path-project-Foo', name: 'Foo Project' }
       expect { post api(path, user), params: project_params }
@@ -1858,7 +1858,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
     it 'creates a project with an import_url that is valid' do
       url = 'http://example.com'
 
-      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url).and_return(true)
+      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url, resolved_address: '').and_return(true)
       stub_application_setting(import_sources: ['git'])
 
       project_params = { import_url: url, path: 'path-project-Foo', name: 'Foo Project' }
@@ -1873,7 +1873,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
       let(:project_params) { { import_url: url, path: 'path-project-Foo', name: 'Foo Project' } }
 
       before do
-        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url).and_return(true)
+        allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url, resolved_address: '').and_return(true)
         stub_application_setting(import_sources: ['git'])
       end
 
@@ -2592,7 +2592,7 @@ RSpec.describe API::Projects, :aggregate_failures, feature_category: :groups_and
 
     it 'captures request_channel for an import_url', :clean_gitlab_redis_shared_state do
       url = 'http://example.com'
-      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url).and_return(true)
+      allow(Gitlab::GitalyClient::RemoteService).to receive(:exists?).with(url, resolved_address: '').and_return(true)
       stub_application_setting(import_sources: ['git'])
 
       post api(path, admin, admin_mode: true),

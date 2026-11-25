@@ -194,6 +194,8 @@ class IssuableBaseService < ::BaseContainerService
   # If the description has not been edited, then just remove any quick actions
   # in the current description.
   def merge_quick_actions_into_params!(issuable, params:, only: nil)
+    return if current_user&.support_bot?
+
     target_description = params.fetch(:description, issuable.description)
 
     description, command_params = QuickActions::InterpretService.new(

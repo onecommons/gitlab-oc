@@ -159,6 +159,21 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
         expect(WorkItem.find_by_id(work_item.id)).to be_present
       end
     end
+
+    context 'when a granular token sends a project_id for the project in its boundary' do
+      let_it_be(:project_outside_path) { create(:project, :private, owners: owner) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :delete_work_item do
+        let(:token_owner) { owner }
+        let(:container_outside_path) { project_outside_path }
+        let(:work_item_in_path) { work_item }
+        let(:request_with_container_param) do
+          ->(pat) do
+            delete api(api_request_path, personal_access_token: pat), params: { project_id: project_outside_path.id }
+          end
+        end
+      end
+    end
   end
 
   describe 'DELETE /groups/:id/-/work_items/:work_item_iid' do
@@ -166,6 +181,23 @@ RSpec.describe API::WorkItems::Delete, feature_category: :portfolio_management d
       delete api("/groups/#{group.id}/-/work_items/1", owner)
 
       expect(response).to have_gitlab_http_status(:not_found)
+    end
+
+    context 'when a granular token sends a group_id for the group in its boundary' do
+      let_it_be(:group_outside_path) { create(:group, :private, owners: owner) }
+      let_it_be(:group_work_item_in_path) { create(:work_item, :group_level, namespace: group) }
+
+      it_behaves_like 'work item route checking the token boundary against the path', :delete_work_item do
+        let(:token_owner) { owner }
+        let(:container_outside_path) { group_outside_path }
+        let(:work_item_in_path) { group_work_item_in_path }
+        let(:request_with_container_param) do
+          ->(pat) do
+            delete api("/groups/#{group.id}/-/work_items/#{group_work_item_in_path.iid}", personal_access_token: pat),
+              params: { group_id: group_outside_path.id }
+          end
+        end
+      end
     end
   end
 end
