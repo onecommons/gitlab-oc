@@ -18,7 +18,8 @@ title: Code Review Flow
 - LLM for GitLab 19.0 or earlier: [Default LLM](../../../../gitlab_duo/model_selection.md#default-models) for GitLab Duo Code Review, the non-agentic version.
 - On GitLab.com, [select a different model](../../../model_selection.md#select-a-model-for-a-feature) using the **Agentic Code Review** setting.
 - On GitLab Self-Managed and GitLab Dedicated, [select a different model](../../../../../administration/gitlab_duo/model_selection.md#select-a-model-for-code-review-flow) using the setting appropriate for your GitLab version.
-- Available on [GitLab Duo with self-hosted models](../../../../../administration/gitlab_duo_self_hosted/_index.md)
+- Available on [GitLab Duo with self-hosted models](../../../../../administration/gitlab_duo_self_hosted/_index.md).
+  You can select [model families that GitLab does not test with Code Review Flow](../../../../../administration/gitlab_duo_self_hosted/supported_models_and_hardware_requirements.md#code-review-flow).
 
 {{< /collapsible >}}
 
@@ -30,6 +31,7 @@ title: Code Review Flow
 - LLM [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/5555) to Claude Sonnet 4.6 Vertex on May 20, 2026.
 - LLM [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/6422) to Claude Sonnet 5 Vertex on August 6, 2026.
 - LLM [updated](https://gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/-/merge_requests/7238) to Claude Sonnet 5.5 Gemini Enterprise Agent Platform on October 5, 2026.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273964) in GitLab 19.5.9, 19.6.2, and 19.7 to check the **Agentic Code Review** setting for self-hosted models instead of **Agents & flows**. Code Review Flow now runs with every model family that setting accepts, not just General, GPT, Claude, or Qwen.
 
 {{< /history >}}
 
