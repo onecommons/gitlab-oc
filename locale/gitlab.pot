@@ -34515,6 +34515,12 @@ msgstr ""
 msgid "DuoAgentPlatform|Takes a few seconds..."
 msgstr ""
 
+msgid "DuoAgentPlatform|The \"%{title}\" feature is not set up for the instance. To set up this feature, contact your GitLab administrator."
+msgstr ""
+
+msgid "DuoAgentPlatform|The \"%{title}\" feature is not turned on for the instance. To turn on this feature, contact your GitLab administrator."
+msgstr ""
+
 msgid "DuoAgentPlatform|The repository is empty. Push a first commit, then return here to generate a config file."
 msgstr ""
 
