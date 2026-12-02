@@ -39,7 +39,7 @@ version (mise's `postgres` install has one).
 
 Most of the fork's Vue code is the `oc-pages` package in the
 [unfurl-gui](https://github.com/onecommons/unfurl-gui) monorepo, pulled in as
-a Git dependency: `"oc-pages": "https://github.com/onecommons/unfurl-gui#head=vue3&workspace=oc-pages"`
+a Git dependency: `"oc-pages": "https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages"`
 in `package.json`, with `yarn.lock` pinning the commit. The `workspace=`
 selector is a Yarn Berry feature, so the fork pins **Yarn 3.8.7** — the same
 release unfurl-gui uses — through `yarnPath` in `.yarnrc.yml` and the vendored
