@@ -4,6 +4,9 @@ This is a fork of GitLab 19.3 running as the **`oc` (OneCommons) edition**:
 `Gitlab.oc?` is true and EE code never loads. Fork-local code lives under
 `oc/` — read [Where code goes](#where-code-goes) before adding any.
 
+Branches, upstream upgrades and release tags are covered in
+[`oc/doc/development/upgrading_gitlab.md`](../oc/doc/development/upgrading_gitlab.md).
+
 `GitlabEdition.oc?` is true when `oc/` exists and `GITLAB_ONLY` is unset, and
 `ee?` is then always false. `config/helpers/is_oc_env.js` mirrors it for the
 build tools, which expose it as `IS_OC`. Set `GITLAB_ONLY=1` to boot stock
@@ -497,7 +500,7 @@ blueprint project to look at (`oc/db/fixtures/development/`).
 - When an in-place upstream edit is unavoidable, mark it with an `# OC Change`
   comment (in HAML, `-# OC Change`). Keep it to as few lines as possible —
   ideally a single `render` or `prepend_mod` call. These markers are how the
-  fork is rebased onto new GitLab releases — grep for them to find every
+  fork is upgraded to new GitLab releases — grep for them to find every
   divergence from upstream.
 - **AVOID VERBOSE COMMENTS THAT EXPLAIN THE OBVIOUS.** The code says what it
   does; comment only what it cannot — a non-obvious constraint, a reason a
@@ -518,7 +521,7 @@ blueprint project to look at (`oc/db/fixtures/development/`).
 
 Promotions are removed **in place**, in the upstream file, with an `OC Change`
 marker — not by an `oc/` override and not by CSS. The difference is how each
-fails when upstream moves: an in-place edit conflicts at rebase and says so, an
+fails when upstream moves: an in-place edit conflicts at the upstream merge and says so, an
 `oc/` copy keeps rendering a stale duplicate after upstream changes the
 original, and a CSS rule silently stops matching when a class is renamed, which
 GitLab does every release.
@@ -536,13 +539,13 @@ because it was also the only explanation for a disabled control.
 An upstream jest spec that asserts a removed promotion renders is edited in
 place with a `// OC Change` comment, like any other upstream spec the fork
 invalidates. Invert it to assert the promotion is *absent* rather than deleting
-the examples: that way a rebase which reinstates the promotion fails in CI.
+the examples: that way an upstream merge which reinstates the promotion fails in CI.
 
 That is also the limit of what is mechanical. The markers catch upstream
 *changing or removing* something already dealt with; nothing catches upstream
 *adding* a new promotion, and no test can, since there is no predicate for "is
 this marketing" — a text match on a vendor name hits that vendor's real
-integration UI. Finding new ones is a rebase-time audit step.
+integration UI. Finding new ones is an audit step at each upstream merge.
 
 ### Help pages
 
@@ -636,7 +639,7 @@ belong at `oc/doc/img/...` and need no code to be served.
   new code under an existing context where one fits (`Gitlab` is the
   platform context, so a pre-receive check goes under `OC::Gitlab::Checks`
   like upstream's); a fork-only namespace needs an entry there, and that
-  entry is a rebase conflict every release. Extension modules named after an
+  entry is a merge conflict every release. Extension modules named after an
   upstream class (`OC::Project`, `OC::Notes::UpdateService`) cannot comply;
   every new one needs a line in `oc/rubocop/extension_modules.yml`.
 - **New or renamed Sidekiq workers** require regenerating
@@ -768,7 +771,7 @@ upstream adds later. What is not obvious about them:
   db/structure.sql`, apply those lines by hand, and confirm with
   `diff <(sort dump-copy.sql) <(sort db/structure.sql)` that both files hold
   the same lines. That keeps the reordering out of a file which conflicts on
-  every rebase, and the sorted comparison is what makes the hand edit safe.
+  every upstream merge, and the sorted comparison is what makes the hand edit safe.
 
 - **Two upstream guard specs cannot pass in this edition, and neither is
   about your table.** `spec/db/schema_spec.rb`'s jsonb-validator example fails
@@ -935,7 +938,7 @@ CI is GitHub Actions on [`onecommons/gitlab-oc`](https://github.com/onecommons/g
 - **`spec.yml`** runs one job per stage, in parallel, each in its own GDK
   container from the image:
   - `static`: `rake lint:static_verification`, which catches an `override`
-    whose upstream method has gone — the first thing a rebase breaks.
+    whose upstream method has gone — the first thing an upgrade breaks.
   - `fast`: the fast_spec_helper specs.
   - `oc`: `oc/spec`.
   - `upstream`: upstream specs covering files the fork edits.
