@@ -175,7 +175,8 @@ GitLab Duo can approve or request changes on a merge request based on its review
 
 Provide feedback on this feature in [issue 634068](https://gitlab.com/gitlab-org/gitlab/-/work_items/634068).
 
-You can turn on this setting for a project, a group, or an instance.
+When experiment and beta features are turned on, GitLab Duo approvals and requests for changes are on by default.
+You can turn them off for a project or a group.
 
 {{< tabs >}}
 
@@ -186,11 +187,11 @@ Prerequisites:
 - The Maintainer or Owner role for the project.
 - [Experiment and beta features](../../../turn_on_off.md#turn-on-beta-and-experimental-features) turned on.
 
-To turn on GitLab Duo approvals and requests for changes for a project:
+To change this setting for a project:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Merge requests**.
-1. In the **GitLab Duo Code Review** section, select **GitLab Duo can approve and request changes**.
+1. In the **GitLab Duo Code Review** section, select or clear **GitLab Duo can approve and request changes**.
 1. Select **Save changes**.
 
 {{< /tab >}}
@@ -202,33 +203,15 @@ Prerequisites:
 - The Owner role for the group.
 - [Experiment and beta features](../../../turn_on_off.md#turn-on-beta-and-experimental-features) turned on.
 
-To turn on GitLab Duo approvals and requests for changes for a group:
+To change this setting for a group:
 
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand the **Merge requests** section.
-1. In the **GitLab Duo Code Review** section, select **GitLab Duo can approve and request changes**.
+1. In the **GitLab Duo Code Review** section, select or clear **GitLab Duo can approve and request changes**.
 1. Select **Save changes**.
 
 Settings cascade from group to project. More specific settings override broader ones.
-
-{{< /tab >}}
-
-{{< tab title="Instance" >}}
-
-Prerequisites:
-
-- Administrator access
-- [Experiment and beta features](../../../turn_on_off.md#turn-on-beta-and-experimental-features) turned on.
-
-To turn on GitLab Duo approvals and requests for changes for an instance:
-
-1. In the upper-right corner, select **Admin**.
-1. In the left sidebar, select **Settings** > **General**.
-1. In the **GitLab Duo Code Review** section, select **GitLab Duo can approve and request changes**.
-1. Select **Save changes**.
-
-Settings cascade from instance to group to project. More specific settings override broader ones.
 
 {{< /tab >}}
 
