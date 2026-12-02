@@ -14,6 +14,7 @@ module OC
     #     relations -- the per-file patch text and the per-commit rows are the
     #     code, which lives in this same repository, and they outweigh
     #     everything else in the document by an order of magnitude
+    #   * an issue's relative_position is dropped
     #   * a top-level `_schema` header and `web_url` key are added
     #   * the database ids a document carries are resolved to stable
     #     identifiers in ids.yml, built as a side effect of serializing
@@ -94,6 +95,11 @@ module OC
       # reader of an archive anything: `state` describes whether this instance
       # still holds the diff rows we are not exporting anyway.
       DIFF_HOUSEKEEPING_ATTRIBUTES = %i[state updated_at].freeze
+
+      # Board order, dropped from issues. GitLab assigns it after creation
+      # (Issues::PlacementWorker) and renumbers whole projects when it
+      # rebalances, which would rewrite files nobody touched.
+      ISSUE_POSITION_ATTRIBUTES = %i[relative_position].freeze
 
       # Bumped whenever the shape of a file changes in a way a consumer would
       # have to know about: adding or removing our own keys, regrouping
@@ -500,6 +506,7 @@ module OC
           options = tree[:include].find { |entry| entry.key?(key) }.fetch(key).deep_dup
 
           trim_merge_request_diff!(options) if key == :merge_requests
+          options[:only] -= ISSUE_POSITION_ATTRIBUTES if key == :issues && options[:only]
 
           options
         end

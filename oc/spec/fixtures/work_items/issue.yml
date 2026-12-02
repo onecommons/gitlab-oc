@@ -45,7 +45,6 @@ updated_by_id: %{author_id}  # e.g. 12
 confidential: false
 lock_version: 0
 time_estimate: 0
-relative_position: 0
 state: opened
 events:
 - project_id: %{project_id}  # e.g. 42

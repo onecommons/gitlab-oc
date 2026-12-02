@@ -200,8 +200,10 @@ A file has everything needed to reconstruct the item:
 - Award emoji.
 - The label, milestone, and state change history.
 
-The one exception is files attached to a comment, which are
-[linked rather than copied](#attached-files).
+The exceptions are files attached to a comment, which are
+[linked rather than copied](#attached-files), and an issue's board position
+(`relative_position`). GitLab changes the position on its own when it reorders
+issues, which would rewrite files nobody edited.
 
 Merge request files also include reviewers, approvals, and the source and target
 branches. They do not include the code changes, because the code already lives
