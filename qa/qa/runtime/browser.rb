@@ -4,6 +4,7 @@ require 'rspec/core'
 require 'rspec/expectations'
 require 'capybara/rspec'
 require 'capybara-screenshot/rspec'
+require_relative '../../../oc/spec/support/capybara_chrome_reset' # OC Change
 
 module QA
   module Runtime
