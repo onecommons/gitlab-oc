@@ -28,12 +28,12 @@ RSpec.describe 'A profile page interface indicator', feature_category: :user_pro
     expect(visit_profile(viewer)).to include('Develop applications')
   end
 
-  it 'does not offer to change someone else\'s' do
+  it 'is not shown on someone else\'s' do
     other = create(:user, :with_namespace)
 
     body = visit_profile(other)
 
-    expect(body).to include('Develop applications')
-    expect(body).not_to include(">Change<")
+    expect(body).not_to include('data-testid="oc-interface"')
+    expect(body).not_to include('Develop applications')
   end
 end
