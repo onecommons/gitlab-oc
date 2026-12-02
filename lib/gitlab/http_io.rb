@@ -15,13 +15,43 @@ module Gitlab
     KEEP_ALIVE_TIMEOUT = 30
 
     # Net::HTTP's current default, set explicitly because the reconnect
-    # behavior documented in #persistent_chunk_response depends on it. Not
-    # raised: Net::HTTP retries read timeouts, so each extra retry adds another
-    # read timeout to the worst case for a single chunk.
+    # behavior documented in #chunk_attempt depends on it. Not raised:
+    # Net::HTTP retries read timeouts, so each extra retry adds another read
+    # timeout to the worst case for a single chunk.
     MAX_RETRIES = 1
+
+    # Shared by every chunk an instance fetches, rather than allowed per chunk:
+    # a read walks the object BUFFER_SIZE bytes at a time, so a per-chunk
+    # allowance would let one unhealthy endpoint stretch a large read by the
+    # retry cost multiplied by the chunk count.
+    RETRY_BUDGET = 3
+
+    # Doubled per retry and jittered, so concurrent readers of the same
+    # unhealthy endpoint do not retry in lockstep. Deliberately short: retries
+    # happen inside a user-facing request.
+    RETRY_BASE_DELAY = 0.1
+
+    RETRIABLE_RESPONSE_CODES = %w[429 500 502 503 504].freeze
 
     InvalidURLError = Class.new(StandardError)
     FailedToGetChunkError = Class.new(StandardError)
+
+    # Every error here fails within milliseconds, so a 100ms backoff is worth
+    # paying. Timeouts are deliberately excluded: retrying one repeats the full
+    # open/read/write wait (10-30s), and no backoff helps an endpoint that
+    # already took that long to answer.
+    RETRIABLE_ERRORS = [
+      EOFError,
+      Errno::ECONNABORTED,
+      Errno::ECONNREFUSED,
+      Errno::ECONNRESET,
+      Errno::EHOSTUNREACH,
+      Errno::ENETUNREACH,
+      Errno::EPIPE,
+      Net::HTTPBadResponse,
+      OpenSSL::SSL::SSLError,
+      SocketError
+    ].freeze
 
     attr_reader :uri, :size
     attr_reader :tell
@@ -35,8 +65,7 @@ module Gitlab
       @uri = URI(url)
       @size = size
       @tell = 0
-      @use_persistent_connection = Feature.enabled?(:http_io_persistent_connections, Feature.current_request)
-      @cache_previous_chunk = Feature.enabled?(:http_io_previous_chunk_cache, Feature.current_request)
+      @retries_used = 0
     end
 
     def close
@@ -180,7 +209,7 @@ module Gitlab
         raise FailedToGetChunkError, "Unexpected response code: #{response.code}" unless response.code == '200' || response.code == '206'
 
         @chunk = response.body.force_encoding(Encoding::BINARY)
-        @chunk_range = response.content_range
+        @chunk_range = chunk_range_from(response)
 
         ##
         # Note: If provider does not return content_range, then we set it as we requested
@@ -199,29 +228,88 @@ module Gitlab
       @chunk[chunk_offset..BUFFER_SIZE]
     end
 
+    # Some S3-compatible providers (for example, Hammerspace) omit the `bytes` unit in Content-Range,
+    # which makes Net::HTTP raise. We treat the header as missing so the caller uses the requested
+    # range. RFC 9110 section 2.3 allows recipients to recover a usable value from an invalid header.
+    def chunk_range_from(response)
+      response.content_range
+    rescue Net::HTTPHeaderSyntaxError
+      nil
+    end
+
+    # Net::HTTP's own retry happens inside #transport_request, after the TLS
+    # handshake in Net::HTTP.start, and never treats a response status as an
+    # error - this loop covers both gaps. Repeating a range request is safe:
+    # it asks for the same bytes, and no chunk state is assigned until the
+    # caller checks the status.
+    #
+    # Returns the first response not worth another attempt, including a
+    # failure response once the retry budget is spent (the caller decides what
+    # an unusable response means). Errors are raised from the loop itself.
     def fetch_chunk_response
-      if @use_persistent_connection
-        persistent_chunk_response
-      else
-        Net::HTTP.start(uri.hostname, uri.port, proxy_from_env: true, use_ssl: use_ssl?) do |http|
-          http.request(request)
+      loop do
+        outcome = chunk_attempt
+        reason = retry_reason(outcome)
+
+        return outcome if reason.nil?
+
+        if @retries_used >= RETRY_BUDGET
+          raise_chunk_error(outcome) if outcome.is_a?(StandardError)
+
+          return outcome
         end
+
+        @retries_used += 1
+        retry_counter.increment(reason: reason)
+        sleep(retry_delay)
       end
     end
 
+    # Returns the response, or the error the request failed with when that
+    # error is worth another attempt. Carrying the failure as a value lets
+    # response codes and transport errors reach the same decision.
+    #
     # Net::HTTP transparently reconnects and retries the (idempotent) GET once
     # if the server dropped the keep-alive connection between chunks. It also
     # closes the socket before re-raising a transport error, and reconnects on
     # finding a closed socket, so the memoized session self-heals rather than
     # staying wedged after a failed read.
-    def persistent_chunk_response
+    def chunk_attempt
       http_session.request(request)
-    rescue EOFError => e
-      # ignore_eof: false (see #http_session) turns a connection that dies
-      # mid-body into an error rather than a silently truncated chunk. Surface
-      # it as the same class as any other failed chunk fetch; the original
-      # EOFError remains available as the exception's cause.
-      raise FailedToGetChunkError, "Connection closed before the chunk was fully received: #{e.message}"
+    rescue *RETRIABLE_ERRORS => error
+      error
+    end
+
+    # nil when the outcome is not worth another attempt.
+    def retry_reason(outcome)
+      return outcome.class.name if outcome.is_a?(StandardError)
+
+      "http_#{outcome.code}" if RETRIABLE_RESPONSE_CODES.include?(outcome.code)
+    end
+
+    # @retries_used spans every chunk this instance fetches (see RETRY_BUDGET),
+    # so backoff keeps escalating across chunks instead of restarting per chunk.
+    def retry_delay
+      RETRY_BASE_DELAY * (2**(@retries_used - 1)) * (0.5 + rand)
+    end
+
+    def retry_counter
+      Gitlab::Metrics.counter(
+        :gitlab_http_io_chunk_retries_total,
+        'Chunk requests retried by Gitlab::HttpIO, by failure reason'
+      )
+    end
+
+    def raise_chunk_error(error)
+      raise error unless error.is_a?(EOFError)
+
+      # EOFError means the connection died mid-body (see #http_session's
+      # ignore_eof comment). Wrap it so callers get a FailedToGetChunkError;
+      # cause: is explicit because the retry loop raises here after the rescue
+      # that caught the error has already exited.
+      raise FailedToGetChunkError,
+        "Connection closed before the chunk was fully received: #{error.message}",
+        cause: error
     end
 
     def http_session
@@ -262,7 +350,6 @@ module Gitlab
     # crossing back to a single request. Forward reads never revisit a chunk,
     # so they are unaffected either way.
     def restore_previous_chunk
-      return false unless @cache_previous_chunk
       return false unless @previous_chunk_range&.include?(tell)
 
       @chunk, @previous_chunk = @previous_chunk, @chunk
@@ -272,8 +359,6 @@ module Gitlab
     end
 
     def retain_current_chunk
-      return unless @cache_previous_chunk
-
       @previous_chunk = @chunk
       @previous_chunk_range = @chunk_range
     end
