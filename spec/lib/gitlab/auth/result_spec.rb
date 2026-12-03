@@ -83,6 +83,41 @@ RSpec.describe Gitlab::Auth::Result do
     end
   end
 
+  describe '#lfs_deploy_token?' do
+    let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:deploy_key) { create(:deploy_key) }
+
+    subject(:result) { described_class.new(deploy_key, nil, :lfs_deploy_token, []) }
+
+    context 'when the deploy key has access to the project' do
+      before do
+        project.deploy_keys << deploy_key
+      end
+
+      it { expect(result.lfs_deploy_token?(project)).to be_truthy }
+
+      context 'when the repository feature is disabled' do
+        let_it_be_with_reload(:project) { create(:project, :repository_disabled) }
+
+        it { expect(result.lfs_deploy_token?(project)).to be_falsey }
+      end
+    end
+
+    context 'when the deploy key does not have access to the project' do
+      it { expect(result.lfs_deploy_token?(project)).to be_falsey }
+    end
+
+    context 'when the type is not :lfs_deploy_token' do
+      subject(:result) { described_class.new(deploy_key, nil, :lfs_token, []) }
+
+      before do
+        project.deploy_keys << deploy_key
+      end
+
+      it { expect(result.lfs_deploy_token?(project)).to be_falsey }
+    end
+  end
+
   describe '#gitlab_shell?' do
     it 'returns true when type is :gitlab_shell' do
       result = described_class.new(actor, nil, :gitlab_shell, nil)

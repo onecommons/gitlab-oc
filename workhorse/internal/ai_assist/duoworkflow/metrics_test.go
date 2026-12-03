@@ -111,11 +111,8 @@ func setupHandlerWithGRPC(t *testing.T, grpcServer *testServer) http.Handler {
 		}
 	}`, grpcServer.Addr)
 
-	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", api.ResponseContentType)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write([]byte(responseBody))
-		assert.NoError(t, err)
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeRailsAnswer(t, w, r, responseBody)
 	}))
 	t.Cleanup(apiServer.Close)
 

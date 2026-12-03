@@ -689,6 +689,42 @@ RSpec.describe API::ProjectPackages, feature_category: :package_registry do
 
           it_behaves_like params[:shared_examples_name], params[:expected_status]
         end
+
+        context 'when a pipeline belongs to another private project' do
+          let_it_be(:private_project) { create(:project, :private) }
+          let!(:private_pipeline) do
+            create(:ci_pipeline, project: private_project).tap do |pipeline|
+              create(:package_build_info, package: package1, pipeline: pipeline)
+            end
+          end
+
+          shared_examples 'hiding the private project pipeline' do
+            it 'does not return the pipeline from the private project' do
+              subject
+
+              expect(response).to have_gitlab_http_status(:success)
+              expect(json_response.pluck('id')).to match_array(pipelines.map(&:id))
+            end
+          end
+
+          context 'with an anonymous user on a public project' do
+            it_behaves_like 'hiding the private project pipeline'
+          end
+
+          context 'with a job token' do
+            subject do
+              get api(package_pipelines_url), headers: { Gitlab::Auth::AuthFinders::JOB_TOKEN_HEADER => job.token }
+            end
+
+            # The user can read the private project, so only the job token scope hides its pipeline.
+            before_all do
+              project.add_developer(user)
+              private_project.add_developer(user)
+            end
+
+            it_behaves_like 'hiding the private project pipeline'
+          end
+        end
       end
 
       context 'pagination' do

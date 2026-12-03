@@ -5,6 +5,9 @@ module Resolvers
     class TemplateResolver < BaseResolver
       type Types::Ci::TemplateType, null: true
 
+      authorize :download_code
+      authorizes_object!
+
       argument :name,
         GraphQL::Types::String,
         required: true,

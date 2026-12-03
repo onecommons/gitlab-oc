@@ -18,6 +18,7 @@ import {
 import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
+import { createAlert } from '~/alert';
 
 const defaultState = {
   updateUserEndpoint: '/update',
@@ -26,6 +27,7 @@ const defaultState = {
 
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/diffs/utils/queue_events');
+jest.mock('~/alert');
 
 describe('Diffs view store', () => {
   let store;
@@ -96,6 +98,27 @@ describe('Diffs view store', () => {
       });
       await store.loadDiffsStats();
       expect(store.overflow).toEqual({ visibleCount, emailPath, diffPath });
+    });
+
+    it('does not show encoded file paths alert by default', async () => {
+      mockAxios.onGet(endpoint).reply(HTTP_STATUS_OK, { diffs_stats: {} });
+      await store.loadDiffsStats();
+      expect(createAlert).not.toHaveBeenCalled();
+    });
+
+    it('shows encoded file paths alert', async () => {
+      mockAxios
+        .onGet(endpoint)
+        .reply(HTTP_STATUS_OK, { diffs_stats: {}, has_encoded_file_paths: true });
+      await store.loadDiffsStats();
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: 'Some changes are not shown.',
+          message: 'Some files cannot be displayed due to their file path encoding.',
+          dismissible: false,
+          containerSelector: '[data-diffs-list-alert]',
+        }),
+      );
     });
   });
 

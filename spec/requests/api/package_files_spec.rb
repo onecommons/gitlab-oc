@@ -91,6 +91,23 @@ RSpec.describe API::PackageFiles, feature_category: :package_registry do
             )
           end
         end
+
+        context 'when a pipeline belongs to another private project' do
+          let_it_be(:private_pipeline) { create(:ci_pipeline, project: create(:project, :private)) }
+
+          before_all do
+            create(:package_file_build_info, package_file: package_file, pipeline: private_pipeline)
+          end
+
+          it 'does not include the pipeline from the private project' do
+            get api(url, user)
+
+            expect(response).to have_gitlab_http_status(:ok)
+
+            pipeline_ids = json_response.flat_map { |file| Array(file['pipelines']).pluck('id') }
+            expect(pipeline_ids).to contain_exactly(package_file_build_info.pipeline_id)
+          end
+        end
       end
     end
 

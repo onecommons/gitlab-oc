@@ -104,7 +104,45 @@ RSpec.describe API::Entities::Package, feature_category: :package_registry do
     context 'without a user' do
       let(:user) { nil }
 
+      before do
+        project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
+      end
+
       it { is_expected.not_to include(:pipeline, :pipelines) }
+    end
+
+    context 'when the pipeline belongs to a private project the user cannot read' do
+      let_it_be(:cross_project_package) { create(:npm_package, project: project) }
+
+      before_all do
+        create(:package_build_info, package: cross_project_package,
+          pipeline: create(:ci_pipeline, project: create(:project, :private)))
+      end
+
+      subject(:entity) do
+        described_class.new(cross_project_package).as_json(namespace: project.namespace, user: user)
+      end
+
+      it { is_expected.not_to include(:pipeline, :pipelines) }
+    end
+
+    context 'when the pipeline belongs to another project the user can read' do
+      let_it_be(:other_project) { create(:project, :private) }
+      let_it_be(:other_pipeline) { create(:ci_pipeline, project: other_project) }
+      let_it_be(:cross_project_package) { create(:npm_package, project: project) }
+
+      before_all do
+        other_project.add_reporter(user)
+        create(:package_build_info, package: cross_project_package, pipeline: other_pipeline)
+      end
+
+      subject(:entity) do
+        described_class.new(cross_project_package).as_json(namespace: project.namespace, user: user)
+      end
+
+      it 'returns the pipeline' do
+        expect(entity[:pipeline]).to match(a_hash_including(id: other_pipeline.id))
+      end
     end
   end
 end

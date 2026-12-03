@@ -182,6 +182,81 @@ RSpec.describe Projects::MergeRequestsController, feature_category: :source_code
         expect(notes).to match([a_hash_including('id' => discussion_2.id.to_s)])
       end
     end
+
+    context 'when the merge request comes from a private fork' do
+      include ProjectForksHelper
+
+      let_it_be(:target_project) { create(:project, :repository, :public) }
+      let_it_be(:fork_owner) { create(:user) }
+      let_it_be(:forked_project) do
+        fork_project(target_project, fork_owner, repository: true).tap do |fork|
+          fork.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+        end
+      end
+
+      let_it_be(:fork_merge_request, freeze: false) do
+        create(:merge_request, source_project: forked_project, target_project: target_project,
+          source_branch: 'feature', target_branch: 'master')
+      end
+
+      let_it_be(:merge_request_note) do
+        create(:note, noteable: fork_merge_request, project: target_project, note: 'merge request comment')
+      end
+
+      let_it_be(:fork_commit_note) do
+        create(:note_on_commit, project: forked_project, commit_id: fork_merge_request.commit_shas.first,
+          note: 'private fork commit comment')
+      end
+
+      def note_bodies
+        get discussions_project_merge_request_path(target_project, fork_merge_request, format: :json)
+
+        Gitlab::Json.parse(response.body).flat_map { |discussion| discussion['notes'] }.pluck('note')
+      end
+
+      it 'hides the fork commit notes from users who cannot read the fork', :aggregate_failures do
+        logout
+
+        bodies = note_bodies
+
+        expect(bodies).to include('merge request comment')
+        expect(bodies).not_to include('private fork commit comment')
+      end
+
+      it 'shows the fork commit notes to users who can read the fork' do
+        login_as(fork_owner)
+
+        expect(note_bodies).to include('private fork commit comment')
+      end
+
+      context 'when the target project has a commit note on the same commit' do
+        let(:target_commit_note_created_at) { fork_commit_note.created_at - 1.minute }
+
+        before do
+          create(:note_on_commit, project: target_project, commit_id: fork_merge_request.commit_shas.first,
+            note: 'target commit comment', created_at: target_commit_note_created_at)
+        end
+
+        it 'hides the fork commit notes from users who cannot read the fork', :aggregate_failures do
+          login_as(create(:user))
+
+          bodies = note_bodies
+
+          expect(bodies).to include('target commit comment')
+          expect(bodies).not_to include('private fork commit comment')
+        end
+
+        context 'when the fork commit note is older' do
+          let(:target_commit_note_created_at) { fork_commit_note.created_at + 1.minute }
+
+          it 'shows the target commit notes to users who cannot read the fork' do
+            logout
+
+            expect(note_bodies).to include('target commit comment')
+          end
+        end
+      end
+    end
   end
 
   context 'token authentication' do

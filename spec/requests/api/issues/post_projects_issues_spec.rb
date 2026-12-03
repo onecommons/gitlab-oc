@@ -278,6 +278,24 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
       expect(json_response['error']).to eq('confidential is invalid')
     end
 
+    context 'when discussion_locked is provided' do
+      it 'creates a locked issue when user is a reporter' do
+        post api("/projects/#{project.id}/issues", user),
+          params: { title: 'new issue', discussion_locked: true }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['discussion_locked']).to be(true)
+      end
+
+      it 'creates an unlocked issue when user is a guest' do
+        post api("/projects/#{project.id}/issues", guest),
+          params: { title: 'new issue', discussion_locked: true }
+
+        expect(response).to have_gitlab_http_status(:created)
+        expect(json_response['discussion_locked']).to be_falsey
+      end
+    end
+
     it 'returns a 400 bad request if title not given' do
       post api("/projects/#{project.id}/issues", user), params: { labels: 'label, label2' }
       expect(response).to have_gitlab_http_status(:bad_request)

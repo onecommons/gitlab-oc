@@ -15,6 +15,8 @@ import { mergeUrlParams } from '~/lib/utils/url_utility';
 import axios from '~/lib/utils/axios_utils';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { useFileBrowser } from '~/diffs/stores/file_browser';
+import { createAlert } from '~/alert';
+import { ENCODED_FILE_PATHS_TITLE, ENCODED_FILE_PATHS_MESSAGE } from '~/diffs/i18n';
 
 export const useDiffsView = defineStore('diffsView', {
   state() {
@@ -60,6 +62,15 @@ export const useDiffsView = defineStore('diffsView', {
         };
       } else {
         this.overflow = null;
+      }
+      if (data.has_encoded_file_paths) {
+        createAlert({
+          title: ENCODED_FILE_PATHS_TITLE,
+          message: ENCODED_FILE_PATHS_MESSAGE,
+          dismissible: false,
+          parent: document.querySelector('[data-rapid-diffs]'),
+          containerSelector: '[data-diffs-list-alert]',
+        });
       }
     },
     updateDiffView() {

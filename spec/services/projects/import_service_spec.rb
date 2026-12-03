@@ -56,6 +56,101 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
   end
 
   describe '#execute' do
+    before do
+      stub_application_setting(import_sources: Gitlab::ImportSources.importable_project_types)
+    end
+
+    context 'when the import source is disabled #security' do
+      before do
+        stub_application_setting(import_sources: ['gitlab_project'])
+
+        project.import_url = 'https://github.com/vim/vim.git'
+        project.import_type = 'git'
+      end
+
+      it 'fails before touching the repository and tracks the failure' do
+        expect(project.repository).not_to receive(:import_repository)
+        expect(Gitlab::Import::ImportFailureService).to receive(:track).with(
+          hash_including(project_id: project.id, error_source: described_class.name, exception: described_class::ImportSourceDisabledError)
+        )
+
+        result = subject.execute
+
+        expect(result).to include(status: :error, import_source_disabled: true)
+        expect(result[:message]).to eq(
+          "Error importing repository #{project.safe_import_url} into #{project.full_path} - " \
+            'git import source is disabled'
+        )
+      end
+
+      context 'when the source is a third-party importer' do
+        before do
+          project.import_type = 'github'
+        end
+
+        it 'fails before the importer starts' do
+          expect(Gitlab::GithubImport::ParallelImporter).not_to receive(:track_start_import)
+
+          result = subject.execute
+
+          expect(result).to include(status: :error, import_source_disabled: true)
+          expect(result[:message]).to include('github import source is disabled')
+        end
+      end
+
+      context 'when the stored import_url has an import type the setting does not govern' do
+        before do
+          project.import_type = 'jira'
+        end
+
+        it 'fails as a git import before touching the repository' do
+          expect(project.repository).not_to receive(:import_repository)
+
+          result = subject.execute
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to include('git import source is disabled')
+        end
+      end
+
+      context 'when the import type is not set' do
+        before do
+          project.import_type = nil
+          allow(project.repository).to receive(:import_repository).and_return(true)
+          allow_next_instance_of(Projects::LfsPointers::LfsImportService) do |service|
+            allow(service).to receive(:execute).and_return(status: :success)
+          end
+        end
+
+        it 'imports the repository' do
+          expect(project.repository).to receive(:import_repository)
+
+          expect(subject.execute[:status]).to eq(:success)
+        end
+      end
+
+      context 'when the mirror column is set but pull mirroring is unavailable' do
+        where(import_type: ['git', nil])
+
+        with_them do
+          before do
+            stub_licensed_features(repository_mirrors: false)
+            project.update_column(:mirror, true)
+            project.import_type = import_type
+          end
+
+          it 'fails as a disabled git import' do
+            expect(project.repository).not_to receive(:import_repository)
+
+            result = subject.execute
+
+            expect(result[:status]).to eq(:error)
+            expect(result[:message]).to include('git import source is disabled')
+          end
+        end
+      end
+    end
+
     context 'with unknown url' do
       before do
         project.import_url = Project::UNKNOWN_IMPORT_URL
@@ -270,7 +365,7 @@ RSpec.describe Projects::ImportService, feature_category: :importers do
 
         result = described_class.new(project, user).execute
 
-        expect(result[:status]).to eq :error
+        expect(result).to include(status: :error, import_source_disabled: false)
         expect(result[:message]).to include('Requests to localhost are not allowed')
       end
 

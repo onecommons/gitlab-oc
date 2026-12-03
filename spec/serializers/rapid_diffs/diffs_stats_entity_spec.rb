@@ -29,6 +29,34 @@ RSpec.describe RapidDiffs::DiffsStatsEntity, feature_category: :code_review_work
         })
     end
 
+    it 'reports no encoded file paths' do
+      expect(diffs_stats).to include(has_encoded_file_paths: false)
+    end
+
+    context 'when a file path has an invalid encoding' do
+      before do
+        merge_request.merge_request_diff.merge_request_diff_files.first.update!(encoded_file_path: true)
+      end
+
+      it 'reports encoded file paths #security' do
+        expect(diffs_stats).to include(has_encoded_file_paths: true)
+      end
+    end
+
+    context 'with context commits that have encoded file paths' do
+      let(:context_commits_diff) { ContextCommitsDiff.new(merge_request) }
+      let(:diffs_resource) { context_commits_diff.diffs }
+
+      before do
+        allow(context_commits_diff).to receive_messages(raw_diffs: Gitlab::Git::DiffCollection.new([]),
+          has_encoded_file_paths?: true)
+      end
+
+      it 'reports encoded file paths #security' do
+        expect(diffs_stats).to include(has_encoded_file_paths: true)
+      end
+    end
+
     context 'with collapsed files when stats are disabled' do
       let_it_be(:project) { create(:project, :repository) } # rubocop:disable RSpec/FactoryBot/AvoidCreate -- real diffs needed
       let(:diffs_resource) { project.commit('913c66a37b4a45b9769037c55c2d238bd0942d2e').diffs(include_stats: false) }

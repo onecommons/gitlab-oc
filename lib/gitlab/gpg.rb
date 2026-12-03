@@ -14,11 +14,17 @@ module Gitlab
       extend self
 
       def add(key)
-        GPGME::Key.import(key)
+        binary = PacketGuard.dearmor_key(key)
+        return unless binary
+
+        GPGME::Key.import(binary)
       end
 
       def fingerprints_from_key(key)
-        import = GPGME::Key.import(key)
+        binary = PacketGuard.dearmor_key(key)
+        return [] unless binary
+
+        import = GPGME::Key.import(binary)
 
         return [] if import.imported == 0
 

@@ -77,7 +77,7 @@ RSpec.describe Gitlab::Orchestrator::Deployment::Services::Valkey do
         namespace: "gitlab",
         timeout: "5m",
         values: expected_values,
-        args: ["--wait"]
+        args: ["--wait", "--version", "0.12.1"]
       )
     end
   end

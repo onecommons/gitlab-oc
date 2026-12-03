@@ -34,7 +34,7 @@ class RepositoryImportWorker # rubocop:disable Scalability/IdempotentWorker
 
     # Some importers may perform their work asynchronously. In this case it's up
     # to those importers to mark the import process as complete.
-    return if service.async?
+    return if service.async? && !result[:import_source_disabled]
 
     if result[:status] == :error
       project.reset_counters_and_iids

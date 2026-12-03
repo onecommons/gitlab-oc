@@ -22,7 +22,7 @@ FactoryBot.define do
       # rubocop:disable RSpec/FactoryBot/StrategyInCallback -- https://gitlab.com/gitlab-org/gitlab/-/issues/493949
       after :create do |package|
         user = package.project.creator
-        pipeline = create(:ci_pipeline, user: user)
+        pipeline = create(:ci_pipeline, project: package.project, user: user)
         create(:ci_build, user: user, pipeline: pipeline)
         create :package_build_info, package: package, pipeline: pipeline
       end

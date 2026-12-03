@@ -293,4 +293,21 @@ RSpec.describe Ci::ListConfigVariablesService,
       expect(result).to eq({ 'KEY1' => { value: 'val 1', description: 'description 1' } })
     end
   end
+
+  context 'when the config is not valid' do
+    let(:ci_config) do
+      {
+        variables: { KEY1: { value: 'val 1', description: 'description 1' } },
+        test: { stage: 'test' }
+      }
+    end
+
+    before do
+      synchronous_reactive_cache(service)
+    end
+
+    it 'returns no variables' do
+      expect(result).to eq({})
+    end
+  end
 end

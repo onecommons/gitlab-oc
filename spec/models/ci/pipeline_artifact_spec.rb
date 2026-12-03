@@ -370,6 +370,36 @@ RSpec.describe Ci::PipelineArtifact, type: :model, feature_category: :job_artifa
     end
   end
 
+  describe '#source_access_readable_by?' do
+    let_it_be(:project) { create(:project, :private) }
+    let_it_be(:reporter) { create(:user, reporter_of: project) }
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+    let_it_be(:pipeline_artifact) do
+      create(:ci_pipeline_artifact, :with_coverage_report, pipeline: create(:ci_pipeline, project: project))
+    end
+
+    using RSpec::Parameterized::TableSyntax
+
+    where(:source_access, :reporter_allowed, :maintainer_allowed) do
+      nil                                                   | false | false
+      []                                                    | false | false
+      'public'                                              | false | false
+      [%w[unknown cobertura]]                               | false | false
+      [%w[public unknown]]                                  | false | false
+      [%w[public cobertura]]                                | true  | true
+      [%w[public cobertura], %w[maintainer cobertura]]      | false | true
+      [%w[public cobertura], %w[none cobertura]]            | false | false
+    end
+
+    with_them do
+      it 'allows only a user who may read every recorded source', :aggregate_failures do
+        expect(pipeline_artifact.source_access_readable_by?(reporter, source_access)).to be(reporter_allowed)
+        expect(pipeline_artifact.source_access_readable_by?(maintainer, source_access)).to be(maintainer_allowed)
+        expect(pipeline_artifact.source_access_readable_by?(nil, source_access)).to be(false)
+      end
+    end
+  end
+
   context 'loose foreign key on ci_pipeline_artifacts.project_id' do
     it_behaves_like 'cleanup by a loose foreign key' do
       let!(:parent) { create(:project) }

@@ -1182,13 +1182,40 @@ RSpec.shared_examples 'wiki_page' do |container_type|
   end
 
   describe "#human_title" do
-    context "with front matter title" do
-      let(:front_matter_title) { "abc" }
-      let(:content_with_front_matter_title) { "---\ntitle: #{front_matter_title}\n---\nHome Page" }
-      let(:wiki_page) { create(:wiki_page, container: container, content: content_with_front_matter_title) }
+    using RSpec::Parameterized::TableSyntax
 
-      it 'returns the front matter title' do
-        expect(wiki_page.human_title).to eq front_matter_title
+    context 'with a scalar or collection front matter title' do
+      let(:wiki_page) do
+        build(:wiki_page, container: container, title: 'Sample page',
+          content: "---\ntitle: #{front_matter_title}\n---\nHome Page")
+      end
+
+      where(:front_matter_title, :expected_title) do
+        'Custom title' | 'Custom title'
+        '42'           | '42'
+        '3.5'          | '3.5'
+        'true'         | 'Sample page'
+        '[one, two]'   | 'Sample page'
+        "''"           | 'Sample page'
+      end
+
+      with_them do
+        it 'uses only nonempty string and numeric titles' do
+          expect(wiki_page.human_title).to eq(expected_title)
+        end
+      end
+    end
+
+    context 'with a mapping front matter title' do
+      let(:malicious_key) { 'p></div><img src=x onerror=alert(1)> x' }
+      let(:wiki_page) do
+        build(:wiki_page, container: container, title: 'Sample page',
+          content: "---\ntitle:\n  '#{malicious_key}': 1\n---\nHome Page")
+      end
+
+      it 'falls back to the page title without changing the raw front matter', :aggregate_failures do
+        expect(wiki_page.human_title).to eq('Sample page')
+        expect(wiki_page.front_matter[:title].stringify_keys).to eq(malicious_key => 1)
       end
     end
   end

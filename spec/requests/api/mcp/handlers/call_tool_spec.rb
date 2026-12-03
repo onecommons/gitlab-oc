@@ -304,6 +304,37 @@ RSpec.describe API::Mcp, 'Call tool request', feature_category: :mcp_server do
         expect(issue.labels).to contain_exactly(label, label2)
         expect(issue.milestone).to eq(milestone)
       end
+
+      context 'when the description has quick actions' do
+        let(:tool_params) do
+          {
+            name: 'create_issue',
+            arguments: { id: project.full_path, title: 'title', description: "text\n/confidential\n/close" }
+          }
+        end
+
+        it 'refuses the quick actions and creates no issue', :aggregate_failures do
+          expect do
+            post api('/mcp', user, oauth_access_token: access_token), params: params
+          end.not_to change { project.issues.count }
+
+          expect(json_response.dig('result', 'isError')).to be(true)
+          expect(json_response.dig('result', 'content', 0, 'text')).to include('cannot be used with AI workflows')
+        end
+
+        context 'when the token also has the api scope' do
+          let_it_be(:access_token) { create(:oauth_access_token, user: user, scopes: [:api, :mcp]) }
+
+          it 'refuses the quick actions and creates no issue', :aggregate_failures do
+            expect do
+              post api('/mcp', user, oauth_access_token: access_token), params: params
+            end.not_to change { project.issues.count }
+
+            expect(json_response.dig('result', 'isError')).to be(true)
+            expect(json_response.dig('result', 'content', 0, 'text')).to include('cannot be used with AI workflows')
+          end
+        end
+      end
     end
   end
 

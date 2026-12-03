@@ -715,6 +715,44 @@ RSpec.describe MergeRequests::CreateService, :clean_gitlab_redis_shared_state, f
 
     it_behaves_like 'when source and target projects are different'
 
+    context 'when merge_after is provided' do
+      let(:merge_after) { Time.utc(2025, 1, 9, 19, 47) }
+      let(:opts) do
+        {
+          title: 'Awesome merge_request',
+          source_branch: 'feature',
+          target_branch: 'master',
+          merge_after: merge_after
+        }
+      end
+
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'sets the merge schedule' do
+        merge_request = described_class.new(project: project, current_user: user, params: opts).execute
+
+        expect(merge_request.merge_schedule.merge_after).to eq(merge_after)
+      end
+
+      context 'when the user cannot set merge request metadata on the target project' do
+        let_it_be(:target_project) { create(:project, :public, :repository) }
+        let(:source_project) { fork_project(target_project, user2, repository: true) }
+
+        it 'creates the merge request without a merge schedule', :aggregate_failures do
+          merge_request = described_class.new(
+            project: source_project,
+            current_user: user2,
+            params: opts.merge(target_project_id: target_project.id)
+          ).execute
+
+          expect(merge_request).to be_persisted
+          expect(merge_request.merge_schedule).to be_nil
+        end
+      end
+    end
+
     context 'when user sets source project id' do
       let(:another_project) { create(:project) }
 

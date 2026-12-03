@@ -44,6 +44,7 @@ compile-production-assets:
     - .frontend:rules:compile-production-assets
   tags:
     - $GLCI_PRODUCTION_ASSETS_RUNNER_OPTIONAL
+    - $GLCI_BUILDX_RUNNER_OPTIONAL
   variables:
     GLCI_BUILD_ASSETS_IMAGE: "true"
     GLCI_ASSETS_TAG_ENV_FILE_PATH: "assets-tag-env.env"

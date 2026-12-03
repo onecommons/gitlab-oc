@@ -44,5 +44,21 @@ RSpec.describe 'shared/wikis/show.html.haml', feature_category: :wiki do
         expect(rendered).to have_selector('[data-is-container-archived="true"]')
       end
     end
+
+    context 'when the front matter title is a mapping' do
+      let(:wiki_page) do
+        build(:wiki_page, container: project,
+          content: "---\ntitle:\n  'p></div><img src=x onerror=alert(1)> x': 1\n---\nContent")
+      end
+
+      it 'does not render attributes from the mapping', :aggregate_failures do
+        render
+
+        wiki_app = Nokogiri::HTML.fragment(rendered).at_css('#js-vue-wiki-app')
+
+        expect(wiki_app.attribute_nodes.map(&:name)).not_to include(a_string_starting_with('data-page-heading-'))
+        expect(rendered).not_to have_css('img')
+      end
+    end
   end
 end

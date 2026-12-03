@@ -38783,6 +38783,26 @@ msgstr ""
 msgid "GpgKeys|There is no valid GPG key issued by Beyond Identity associated with your profile. Please add a valid key to your profile."
 msgstr ""
 
+msgid "GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} byte."
+msgid_plural "GpgKey|The GPG key contains a user ID longer than %{max_user_id_size} bytes."
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "GpgKey|The GPG key contains malformed data."
+msgstr ""
+
+msgid "GpgKey|The GPG key contains unsupported data, such as a private key or compressed packets."
+msgstr ""
+
+msgid "GpgKey|The GPG key is invalid or contains unsupported data."
+msgstr ""
+
+msgid "GpgKey|The GPG key is not a valid ASCII-armored public key."
+msgstr ""
+
+msgid "GpgKey|The GPG key is too large. The maximum size is %{max_size}."
+msgstr ""
+
 msgid "Grafana URL"
 msgstr ""
 
@@ -41707,6 +41727,9 @@ msgid "ImportButtons|Connect repositories from"
 msgstr ""
 
 msgid "ImportHistory|%{groupName} import history"
+msgstr ""
+
+msgid "ImportProjects|%{import_type} import source is disabled"
 msgstr ""
 
 msgid "ImportProjects|%{provider} rate limit exceeded. Try again later"
@@ -84562,6 +84585,9 @@ msgstr ""
 msgid "Update your project name, description, avatar, and topics. %{link_start}Learn more about projects%{link_end}."
 msgstr ""
 
+msgid "UpdateProject|%{import_type} import source is disabled"
+msgstr ""
+
 msgid "UpdateProject|Are you sure you want to prune unreachable objects?"
 msgstr ""
 
@@ -95850,6 +95876,9 @@ msgid "mrWidget|Your password"
 msgstr ""
 
 msgid "multi-project"
+msgstr ""
+
+msgid "must be 1 day in the future at the most"
 msgstr ""
 
 msgid "must be 254 characters or less."

@@ -172,6 +172,86 @@ RSpec.describe SnippetBlobPresenter do
     end
   end
 
+  describe '#rich_data include directives' do
+    let_it_be(:project_file) { 'secret/canary.txt' }
+    let_it_be(:project_file_content) { 'project repository canary' }
+    let_it_be(:project) do
+      create(:project, :public, :repository).tap do |p|
+        p.repository.create_file(
+          p.first_owner, project_file, project_file_content, message: 'Add canary', branch_name: p.default_branch
+        )
+      end
+    end
+
+    subject(:rich_data) { described_class.new(blob, current_user: nil).rich_data }
+
+    shared_examples 'does not include files from the project repository' do
+      it 'does not render the project file content' do
+        expect(rich_data).not_to include(project_file_content)
+      end
+    end
+
+    context 'with a SnippetBlob (no repository)' do
+      let(:snippet) do
+        create(:project_snippet, :public, project: project, file_name: file_name, content: content)
+      end
+
+      let(:blob) { snippet.blob }
+
+      context 'with a Markdown include' do
+        let(:file_name) { 'test.md' }
+        let(:content) { "::include{file=#{project_file}}" }
+
+        it_behaves_like 'does not include files from the project repository'
+      end
+
+      context 'with an AsciiDoc include' do
+        let(:file_name) { 'test.adoc' }
+        let(:content) { "include::#{project_file}[]" }
+
+        it_behaves_like 'does not include files from the project repository'
+      end
+    end
+
+    context 'with a repo-backed blob' do
+      let_it_be(:snippet) do
+        create(:project_snippet, :public, :repository, project: project).tap do |repo_snippet|
+          {
+            'test.md' => "::include{file=#{project_file}}\n\n::include{file=included.md}",
+            'test.adoc' => "include::#{project_file}[]\n\ninclude::included.md[]",
+            'included.md' => 'snippet included content'
+          }.each do |path, content|
+            repo_snippet.repository.create_file(
+              project.first_owner, path, content, message: "Add #{path}", branch_name: repo_snippet.default_branch
+            )
+          end
+        end
+      end
+
+      let(:blob) { snippet.blobs([file_name]).first }
+
+      context 'with a Markdown include' do
+        let(:file_name) { 'test.md' }
+
+        it_behaves_like 'does not include files from the project repository'
+
+        it 'includes files from the snippet repository' do
+          expect(rich_data).to include('snippet included content')
+        end
+      end
+
+      context 'with an AsciiDoc include' do
+        let(:file_name) { 'test.adoc' }
+
+        it_behaves_like 'does not include files from the project repository'
+
+        it 'includes files from the snippet repository' do
+          expect(rich_data).to include('snippet included content')
+        end
+      end
+    end
+  end
+
   describe 'route helpers' do
     let_it_be(:project)          { create(:project) }
     let_it_be(:user)             { create(:user) }

@@ -2,6 +2,7 @@ package duoworkflow
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -24,11 +25,8 @@ import (
 func setupAPIServer(t *testing.T, responseBody string) (*httptest.Server, *api.API) {
 	t.Helper()
 
-	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", api.ResponseContentType)
-		w.WriteHeader(http.StatusOK)
-		_, err := w.Write([]byte(responseBody))
-		assert.NoError(t, err)
+	apiServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeRailsAnswer(t, w, r, responseBody)
 	}))
 
 	apiURL, err := url.Parse(apiServer.URL)
@@ -36,6 +34,32 @@ func setupAPIServer(t *testing.T, responseBody string) (*httptest.Server, *api.A
 
 	apiClient := api.NewAPI(apiURL, "test-version", http.DefaultTransport)
 	return apiServer, apiClient
+}
+
+// writeRailsAnswer answers a pre-authorization with responseBody and, like
+// Rails, names the workflow a workflow_id parameter was authorized for.
+func writeRailsAnswer(t *testing.T, w http.ResponseWriter, r *http.Request, responseBody string) {
+	body := []byte(responseBody)
+	if workflowID := r.URL.Query().Get(workflowIDParam); workflowID != "" {
+		var response map[string]map[string]any
+		err := json.Unmarshal(body, &response)
+		if err == nil {
+			if _, ok := response["DuoWorkflow"]["WorkflowID"]; !ok {
+				response["DuoWorkflow"]["WorkflowID"] = workflowID
+			}
+			body, err = json.Marshal(response)
+		}
+		if err != nil {
+			t.Errorf("rewriting the Rails answer: %v", err)
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+	}
+
+	w.Header().Set("Content-Type", api.ResponseContentType)
+	w.WriteHeader(http.StatusOK)
+	_, err := w.Write(body)
+	assert.NoError(t, err)
 }
 
 func TestHandler_SuccessfulWorkflowExecution(t *testing.T) {
@@ -67,7 +91,7 @@ func TestHandler_SuccessfulWorkflowExecution(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -136,7 +160,7 @@ func TestHandler_GrpcServerError(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -161,7 +185,7 @@ func TestHandler_InvalidServiceURL(t *testing.T) {
 	httpServer := httptest.NewServer(NewHandler(apiClient, initRdb(t), http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
 
-	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo"
+	wsURL := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/duo?workflow_id=1"
 
 	dialer := websocket.Dialer{}
 	wsConn, resp, err := dialer.Dial(wsURL, nil)
@@ -170,6 +194,8 @@ func TestHandler_InvalidServiceURL(t *testing.T) {
 	}
 	if err == nil {
 		defer wsConn.Close()
+		// The stream opens once the StartRequest arrives.
+		require.NoError(t, wsConn.WriteMessage(websocket.BinaryMessage, []byte(`{"startRequest": {"workflowID": "1"}}`)))
 		_, _, err = wsConn.ReadMessage()
 		require.Error(t, err)
 	} else {
@@ -238,7 +264,7 @@ func TestHandler_ShutdownWithActiveRunners(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "test"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "test"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -271,7 +297,7 @@ func TestHandler_FailedToAcquireLock(t *testing.T) {
 	rdb := initRdb(t)
 
 	// Simulate the lock already being acquired
-	rdb.Set(context.Background(), workflowLockPrefix+"id-123", "1", time.Minute)
+	rdb.Set(context.Background(), workflowLockPrefix+"123", "1", time.Minute)
 
 	httpServer := httptest.NewServer(NewHandler(apiClient, rdb, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
@@ -286,7 +312,7 @@ func TestHandler_FailedToAcquireLock(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -315,7 +341,7 @@ func TestHandler_IgnoresLockWhenLockConcurrentFlowDisabled(t *testing.T) {
 	rdb := initRdb(t)
 
 	// Simulate the lock already being acquired
-	rdb.Set(context.Background(), workflowLockPrefix+"id-123", "1", time.Minute)
+	rdb.Set(context.Background(), workflowLockPrefix+"123", "1", time.Minute)
 
 	httpServer := httptest.NewServer(NewHandler(apiClient, rdb, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), "").Build())
 	defer httpServer.Close()
@@ -330,7 +356,7 @@ func TestHandler_IgnoresLockWhenLockConcurrentFlowDisabled(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 
@@ -370,7 +396,7 @@ func TestHandler_UsageQuotaExceeded(t *testing.T) {
 	require.NoError(t, err)
 	defer wsConn.Close()
 
-	testMessage := []byte(`{"startRequest": {"workflowID": "id-123", "goal": "create workflow"}}`)
+	testMessage := []byte(`{"startRequest": {"workflowID": "123", "goal": "create workflow"}}`)
 	err = wsConn.WriteMessage(websocket.BinaryMessage, testMessage)
 	require.NoError(t, err)
 

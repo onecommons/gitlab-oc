@@ -74,6 +74,18 @@ permissions:
 | --------------------------------------------- | ---------------- | ---------- | ------ |
 | Pull container images through the dependency proxy | Dependency Proxy | Read  | Group  |
 
+## Kubernetes API proxy
+
+A fine-grained personal access token used to
+[access a cluster with the Kubernetes API](../../user/clusters/agent/user_access.md#access-a-cluster-with-the-kubernetes-api)
+must have the following permissions:
+
+| Operation                                     | Resource             | Permission | Access  |
+| --------------------------------------------- | -------------------- | ---------- | ------- |
+| Make Kubernetes API calls through an agent    | Kubernetes API Proxy | Use        | Project |
+
+The project is the one where the agent is registered.
+
 ## Archive and release asset downloads
 
 | Operation                                     | Resource | Permission | Access  |

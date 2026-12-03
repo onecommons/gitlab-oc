@@ -347,6 +347,41 @@ RSpec.describe API::Ci::Jobs, feature_category: :continuous_integration do
 
       it_behaves_like 'valid allowed_agents request'
 
+      context 'when an agent only allows protected branches #security', :skip_before_request do
+        let_it_be(:protected_branches_only_authorization) do
+          create(
+            :agent_ci_access_project_authorization,
+            agent: create(:cluster_agent, project: project),
+            project: project,
+            protected_branches_only: true
+          )
+        end
+
+        let(:allowed_agent_ids) { json_response['allowed_agents'].pluck('id') }
+
+        before do
+          create(:protected_branch, project: project, name: pipeline.ref)
+        end
+
+        context 'when the job is protected' do
+          let(:job) { create(:ci_build, :artifacts, :protected, pipeline: pipeline, user: api_user, status: job_status) }
+
+          it 'includes the agent' do
+            subject
+
+            expect(allowed_agent_ids).to include(protected_branches_only_authorization.agent_id)
+          end
+        end
+
+        context 'when the job was created before the branch was protected' do
+          it 'does not include the agent' do
+            subject
+
+            expect(allowed_agent_ids).not_to include(protected_branches_only_authorization.agent_id)
+          end
+        end
+      end
+
       context 'authentication via primary', :skip_before_request do
         it 'targets the primary' do
           expect(Gitlab::Database::LoadBalancing::SessionMap)

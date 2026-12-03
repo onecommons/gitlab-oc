@@ -1540,6 +1540,39 @@ RSpec.describe MergeRequests::UpdateService, :mailer, :request_store, feature_ca
       end
     end
 
+    context 'updating `merge_after`' do
+      let(:merge_after) { Time.utc(2025, 1, 9, 19, 47) }
+
+      it 'sets the merge schedule' do
+        update_merge_request(merge_after: merge_after)
+
+        expect(merge_request.merge_schedule.merge_after).to eq(merge_after)
+      end
+
+      context 'when the user cannot set merge request metadata' do
+        let_it_be(:planner) { create(:user, planner_of: project) }
+        let(:current_user) { planner }
+
+        before do
+          merge_request.update!(author: planner)
+        end
+
+        it 'does not set the merge schedule', :aggregate_failures do
+          update_merge_request(merge_after: merge_after, title: 'Updated title')
+
+          expect(merge_request.title).to eq('Updated title')
+          expect(merge_request.merge_schedule).to be_nil
+        end
+
+        it 'does not remove an existing merge schedule' do
+          merge_request.create_merge_schedule!(merge_after: merge_after)
+
+          expect { update_merge_request(merge_after: nil) }
+            .not_to change { merge_request.reload.merge_schedule&.merge_after }
+        end
+      end
+    end
+
     context 'updating `force_remove_source_branch`' do
       let(:target_project) { create(:project, :repository, :public) }
       let(:source_project) { fork_project(target_project, nil, repository: true) }

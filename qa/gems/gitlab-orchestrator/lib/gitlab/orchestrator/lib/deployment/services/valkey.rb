@@ -14,6 +14,10 @@ module Gitlab
           CHART_REPO_NAME = "valkey"
           CHART_REPO_URL = "https://valkey-io.github.io/valkey-helm"
           CHART_NAME = "valkey/valkey"
+          # Pinned: chart 1.0.0 renamed the `dataStorage` values key to
+          # `persistence` and refuses to render while `dataStorage` is set.
+          # 0.12.1 is the last 0.x release that still uses `dataStorage`.
+          CHART_VERSION = "0.12.1"
 
           attr_reader :host, :auth_secret_name, :auth_secret_key
 
@@ -71,7 +75,7 @@ module Gitlab
 
             log("Installing Valkey Helm chart", :info)
             @helm.upgrade(@release_name, CHART_NAME,
-              namespace: @namespace, timeout: "5m", values: values, args: ["--wait"])
+              namespace: @namespace, timeout: "5m", values: values, args: ["--wait", "--version", CHART_VERSION])
           end
         end
       end

@@ -200,6 +200,36 @@ RSpec.describe API::NugetGroupPackages, feature_category: :package_registry do
 
         it_behaves_like 'returning response status', :success
       end
+
+      context 'when the project package registry is disabled' do
+        before do
+          project.project_feature.update!(package_registry_access_level: ::ProjectFeature::DISABLED)
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/metadata/*package_name/index' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/metadata/#{package_name}/index.json" }
+
+          it_behaves_like 'returning response status', :not_found
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/metadata/*package_name/*package_version' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/metadata/#{package_name}/#{package.version}.json" }
+
+          it_behaves_like 'returning response status', :not_found
+        end
+
+        describe 'GET /api/v4/groups/:id/-/packages/nuget/query' do
+          let(:url) { "/groups/#{group.id}/-/packages/nuget/query?#{{ q: 'uMmy' }.to_query}" }
+
+          it 'returns no packages' do
+            get api(url), headers: headers
+
+            expect(response).to have_gitlab_http_status(:ok)
+            expect(json_response['totalHits']).to eq(0)
+            expect(json_response['data']).to be_empty
+          end
+        end
+      end
     end
 
     describe 'GET /api/v4/groups/:id/-/packages/nuget/token/*token/symbolfiles/*file_name/*signature/*file_name' do

@@ -755,6 +755,8 @@ module API
         when :api_error
           render_api_error!(result[:message], 400)
         when :error
+          forbidden! if user_project.errors.of_kind?(:base, :import_source_disabled)
+
           if user_project.errors.empty?
             render_api_error!(result[:message], :unprocessable_entity)
           else

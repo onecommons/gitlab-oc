@@ -331,6 +331,27 @@ RSpec.describe ::Packages::FinderHelper, feature_category: :package_registry do
       with_them do
         it_behaves_like params[:shared_example_name]
       end
+
+      context 'when a reporter can see a project with the package registry disabled' do
+        let(:project1_package_registry_access_level) { ::ProjectFeature::PUBLIC }
+        let(:project2_package_registry_access_level) { ::ProjectFeature::DISABLED }
+
+        before_all do
+          subgroup.add_reporter(user)
+        end
+
+        it_behaves_like 'returning both projects'
+
+        context 'with with_package_registry_enabled set to true' do
+          subject do
+            finder.projects_visible_to_user_including_public_registries(
+              user, within_group: group, with_package_registry_enabled: true
+            )
+          end
+
+          it_behaves_like 'returning project1'
+        end
+      end
     end
 
     describe '#projects_visible_to_reporters' do

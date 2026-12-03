@@ -37,6 +37,16 @@ RSpec.describe Gitlab::Gpg::Signature, feature_category: :source_code_management
       it { is_expected.to eq(:verified) }
     end
 
+    context 'when the armor has a UTF-8 comment header' do
+      let(:comment) { "\nComment: Verificación\n\n" }
+      let(:public_key) { GpgHelpers::User1.public_key.sub("\n\n", comment) }
+      let(:signature) { GpgHelpers::User1.signed_commit_signature.sub("\n\n", comment).b }
+
+      it 'is verified #security' do
+        is_expected.to eq(:verified)
+      end
+    end
+
     context 'when the signature is invalid' do
       let(:signature) { GpgHelpers::User1.signed_commit_signature.tr('=', 'a') }
 
@@ -276,14 +286,31 @@ RSpec.describe Gitlab::Gpg::Signature, feature_category: :source_code_management
 
     let(:signature_double) { instance_double(GPGME::Signature, fingerprint: 'stubbed_fingerprint') }
 
-    it 'delegates to signature' do
+    it 'delegates with the validated binary signature', :aggregate_failures do
       expect_next_instance_of(GPGME::Crypto) do |instance|
         expect(instance).to receive(:verify)
-          .with(signature, signed_text: signed_text)
+          .with(Gitlab::Gpg::PacketGuard.dearmor_signature(signature), signed_text: signed_text)
           .and_yield(signature_double)
       end
 
       expect(fingerprint).to eq('stubbed_fingerprint')
+    end
+
+    context 'when the signer user ID exceeds the supported limit' do
+      let(:signature) do
+        body = [4, 0, 1, 8, 131, 130, 28].pack('CCCCnCC') + ('x' * 129) + [0, 0].pack('nn')
+        binary = [0xC2, 255, body.bytesize].pack('CCN') + body
+
+        "-----BEGIN PGP SIGNATURE-----\n\n#{Base64.strict_encode64(binary)}\n-----END PGP SIGNATURE-----"
+      end
+
+      it 'returns no verification attributes without invoking GPGME #security', :aggregate_failures do
+        expect(GPGME::Crypto).not_to receive(:new)
+
+        expect(fingerprint).to be_nil
+        expect(gpg_signature.gpg_key).to be_nil
+        expect(gpg_signature.verification_status).to be_nil
+      end
     end
 
     context 'when the signature is invalid' do

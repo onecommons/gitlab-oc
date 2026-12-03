@@ -38,18 +38,19 @@ module Issuable
         ).execute(notes)
       end
 
-      # Here we assume all notes belong to the same project as the work item
+      # Preloading uses the first note's project, though merge request commit notes can belong to another project
       project = notes.first&.project
       notes = ::Preloaders::Projects::NotesPreloader.new(project, current_user).call(notes)
 
-      # Permission check required for system notes only:
-      # - System notes may reference resources the user cannot access
-      # - see Note#all_referenced_mentionables_allowed?
+      # Permission check required for:
+      # - System notes, which may reference resources the user cannot access
+      #   (see Note#all_referenced_mentionables_allowed?)
+      # - Notes not attached to the issuable, such as merge request commit notes
       #
-      # Regular user notes don't need this check because:
-      # - If user can access the work item, they have `read_note` ability
+      # Other user notes don't need this check because:
+      # - If user can access the issuable, they have `read_note` ability on its notes
       # - Internal notes are separately filtered in NotesFinder.redact_internal
-      notes = notes.select { |n| !n.system? || n.system_note_visible_for?(current_user) }
+      notes = notes.select { |n| readable_note?(n) }
 
       discussions = Discussion.build_collection(notes, issuable)
       discussions.reverse! if params[:sort] && params[:sort] == :created_desc
@@ -73,6 +74,22 @@ module Issuable
 
       Ability.allowed?(current_user, :"read_#{issuable.to_ability_name}", issuable) &&
         Ability.allowed?(current_user, :read_note, issuable)
+    end
+
+    private
+
+    def readable_note?(note)
+      return note.system_note_visible_for?(current_user) if note.system?
+      return true if note_on_issuable?(note)
+
+      note.readable_by?(current_user)
+    end
+
+    # Epics and their work items also list each other's notes (see WorkItems::UnifiedAssociations::NotesExtension).
+    def note_on_issuable?(note)
+      [issuable, issuable.try(:sync_object)].compact.any? do |noteable|
+        note.noteable_id == noteable.id && note.noteable_type == noteable.class.polymorphic_name
+      end
     end
   end
 end

@@ -11,6 +11,7 @@ class Projects::ImportsController < Projects::ApplicationController
   before_action :require_no_repo, except: :show
   before_action :redirect_if_progress, except: :show
   before_action :redirect_if_no_import, only: :show
+  before_action :verify_import_source_enabled, only: :create
 
   feature_category :importers
   urgency :low
@@ -73,6 +74,19 @@ class Projects::ImportsController < Projects::ApplicationController
 
   def redirect_if_no_import
     redirect_to project_path(@project) if @project.repository_exists? && @project.no_import?
+  end
+
+  def verify_import_source_enabled
+    return if mirror_after_import?
+
+    import_type = import_url_params[:import_type] || Gitlab::ImportSources.effective_import_type(@project) || 'git'
+    render_404 unless Gitlab::ImportSources.enabled?(import_type)
+  end
+
+  def mirror_after_import?
+    return Gitlab::ImportSources.pull_mirror?(@project) unless import_params.key?(:mirror)
+
+    Gitlab::Utils.to_boolean(import_params[:mirror]) && can?(current_user, :admin_mirror, @project)
   end
 
   def import_params_attributes

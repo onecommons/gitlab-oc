@@ -16,10 +16,7 @@ module MergeRequests
         merge_request.title = merge_request.draft_title
       end
 
-      if params.key?(:merge_after)
-        merge_after = params.delete(:merge_after)
-        UpdateMergeScheduleService.new(merge_request, merge_after: merge_after).execute
-      end
+      update_merge_schedule(merge_request)
 
       update_merge_request_with_specialized_service(merge_request) || general_fallback(merge_request)
     end
@@ -83,6 +80,19 @@ module MergeRequests
     private
 
     attr_reader :target_branch_was_deleted
+
+    # Updates the merge schedule when the user is allowed to set merge request metadata.
+    #
+    # @param merge_request [MergeRequest]
+    # @see UpdateMergeScheduleService
+    def update_merge_schedule(merge_request)
+      return unless params.key?(:merge_after)
+
+      merge_after = params.delete(:merge_after)
+      return unless can_set_issuable_metadata?(merge_request)
+
+      UpdateMergeScheduleService.new(merge_request, merge_after: merge_after).execute
+    end
 
     def trigger_updated_work_item_on_closing_issues(merge_request, old_closing_issues_ids)
       new_issue_ids = merge_request.merge_request_closing_issues.limit(1000).pluck(:issue_id) # rubocop:disable CodeReuse/ActiveRecord -- Implementation would be the same in the model
