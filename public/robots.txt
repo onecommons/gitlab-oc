@@ -119,3 +119,11 @@ Disallow: /*/-/usage_quotas
 # OC Change
 # Don't crawl anything created by test users
 Disallow: /user-*Z
+# Don't crawl files and folders: there's a page for each one in every branch, tag and commit
+Disallow: /*/-/blob/
+Disallow: /*/-/tree/
+Disallow: /*/-/tags
+Disallow: /*/-/find_file/
+Disallow: /*/-/refs/
+# Project pages load their README from /-/blob/
+Allow: /*/-/blob/*/README
