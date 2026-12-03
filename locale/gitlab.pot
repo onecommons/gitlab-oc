@@ -8949,10 +8949,22 @@ msgstr ""
 msgid "AiCommitMessage|An unexpected error has occurred. Please try again."
 msgstr ""
 
+msgid "AiFlowSchedules|Credits are shared across %{namespace}, so other projects in it might be affected too."
+msgstr ""
+
+msgid "AiFlowSchedules|Credits are shared across this GitLab instance, so other projects might be affected too."
+msgstr ""
+
 msgid "AiFlowSchedules|Error: %{error}"
 msgstr ""
 
+msgid "AiFlowSchedules|Experiment and beta features are turned off for the instance or group."
+msgstr ""
+
 msgid "AiFlowSchedules|Failure count: %{count} of %{max}. The schedule will be deactivated after %{max} consecutive failures."
+msgstr ""
+
+msgid "AiFlowSchedules|Flow execution is turned off for this project."
 msgstr ""
 
 msgid "AiFlowSchedules|Flow schedule deactivated: %{description}"
@@ -8961,7 +8973,28 @@ msgstr ""
 msgid "AiFlowSchedules|Flow schedule failed: %{description}"
 msgstr ""
 
+msgid "AiFlowSchedules|GitLab is skipping scheduled runs in project %{project} because no GitLab Credits remain for this billing period."
+msgstr ""
+
 msgid "AiFlowSchedules|Last error: %{error}"
+msgstr ""
+
+msgid "AiFlowSchedules|No GitLab Credits remain for this billing period."
+msgstr ""
+
+msgid "AiFlowSchedules|Review the affected automations in %{link_start}%{menu_path}%{link_end}."
+msgstr ""
+
+msgid "AiFlowSchedules|Review the affected automations in %{menu_path}: %{url}"
+msgstr ""
+
+msgid "AiFlowSchedules|Scheduled automations are not running in %{project}"
+msgstr ""
+
+msgid "AiFlowSchedules|Scheduled automations are turned off for this project."
+msgstr ""
+
+msgid "AiFlowSchedules|Scheduled runs start again when credits are available. GitLab doesn't email you for each skipped run."
 msgstr ""
 
 msgid "AiFlowSchedules|The flow schedule \"%{description}\" in project %{project} failed to execute."
