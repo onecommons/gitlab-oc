@@ -36030,6 +36030,9 @@ msgstr ""
 msgid "DuoAgentsPlatform|Set work item status"
 msgstr ""
 
+msgid "DuoAgentsPlatform|Skipped %{timeAgo}"
+msgstr ""
+
 msgid "DuoAgentsPlatform|Software Factory"
 msgstr ""
 
