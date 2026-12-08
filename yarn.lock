@@ -17704,7 +17704,7 @@ __metadata:
 
 "oc-pages@https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages":
   version: 0.1.0
-  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=bf96a24187e3b1a06d9a15a5ed0d254cd112ded6"
+  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=c999f9ac544e6f61d802f53c5563e548ae8de5ca"
   dependencies:
     "@formily/core": ~2.2.0
     "@formily/reactive-vue": ~2.3.0
@@ -17732,7 +17732,7 @@ __metadata:
   peerDependenciesMeta:
     vue:
       optional: false
-  checksum: 05ba5a0415973d076aad5143521d5b654d0366a2c5c830ca4afc8936d250c01a5ee6a9d8aca50fbae3ce3cb028548888ae30758f30cb433645c688ea8cc6c74c
+  checksum: 9413d439cff5fc34cea801cb92c0c2f8ae87da50aa2f85c699694470c064966fa5480f5eccedf609ee0c82cadba59ee8aa54252c9900698d9f811b17bdda5679
   languageName: node
   linkType: hard
 
