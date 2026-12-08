@@ -5133,6 +5133,9 @@ msgstr ""
 msgid "AccessTokens|Not eligible to rotate tokens with permissions not held by the user"
 msgstr ""
 
+msgid "AccessTokens|Not permitted to rotate"
+msgstr ""
+
 msgid "AccessTokens|Only my personal projects"
 msgstr ""
 
@@ -46494,6 +46497,9 @@ msgid "GroupSettings|When selected, built-in templates appear in the template se
 msgstr ""
 
 msgid "GroupSettings|When you turn on this setting, the GitLab Duo Agent Platform and external applications can access your data through MCP clients."
+msgstr ""
+
+msgid "GroupSettings|You don't have permission to use this group as the contact source, or customer relations is turned off in that group."
 msgstr ""
 
 msgid "GroupSettings|You must have the Owner role in the target group"
