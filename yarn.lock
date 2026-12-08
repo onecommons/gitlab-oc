@@ -11572,27 +11572,15 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dompurify@npm:3.4.0":
-  version: 3.4.0
-  resolution: "dompurify@npm:3.4.0"
+"dompurify@npm:3.5.0, dompurify@npm:^3.3.1, dompurify@npm:^3.4.12":
+  version: 3.5.0
+  resolution: "dompurify@npm:3.5.0"
   dependencies:
     "@types/trusted-types": ^2.0.7
   dependenciesMeta:
     "@types/trusted-types":
       optional: true
-  checksum: 8c4286d3d379c6133ff2951d73d946974ef079f5d651d66cf90c1a6e57d8d2d304e7bc18280d27c38835200bbe03877fd93fb22f9f1fb9e086d68ffcd2d5dd16
-  languageName: node
-  linkType: hard
-
-"dompurify@npm:^3.3.1, dompurify@npm:^3.4.12":
-  version: 3.4.12
-  resolution: "dompurify@npm:3.4.12"
-  dependencies:
-    "@types/trusted-types": ^2.0.7
-  dependenciesMeta:
-    "@types/trusted-types":
-      optional: true
-  checksum: 477e944e669bac9247c9ebfa55c7ea5c73f3cc6cd6b21ee72e306000e3e53d308e7bdaac89e655a0e2661de2ffbdd877e6a92537d07ba1d70c6c441fcef8c65c
+  checksum: 9478584bd7b9bfb8cb3784d290043cc5212d7726683cd105d128626140685d365020c4f6dce0756771bc1b763f66cc410f34a0259191780c9d471eaa0127f919
   languageName: node
   linkType: hard
 
@@ -17716,14 +17704,14 @@ __metadata:
 
 "oc-pages@https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages":
   version: 0.1.0
-  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=86809fce5f733736fafe965cee9feb9906cb006c"
+  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=bf96a24187e3b1a06d9a15a5ed0d254cd112ded6"
   dependencies:
     "@formily/core": ~2.2.0
     "@formily/reactive-vue": ~2.3.0
     "@formily/shared": ~2.3.0
     "@formily/vue": ~2.2.0
     d3: ^7.6.1
-    dompurify: 3.4.0
+    dompurify: 3.5.0
     graphql-tag: ^2.11.0
     marked: ^4.0.18
     mime-types: ^2.1.12
@@ -17744,7 +17732,7 @@ __metadata:
   peerDependenciesMeta:
     vue:
       optional: false
-  checksum: 8b0ce53d4d59f7b0a7b7c4c1a62081c78beb027c79fb6ab4ece8faf74667b503ee2019ff86b745b8381af5b5b760c247801bafb48712b37bad30f7103d257ac4
+  checksum: 05ba5a0415973d076aad5143521d5b654d0366a2c5c830ca4afc8936d250c01a5ee6a9d8aca50fbae3ce3cb028548888ae30758f30cb433645c688ea8cc6c74c
   languageName: node
   linkType: hard
 
