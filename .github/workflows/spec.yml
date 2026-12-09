@@ -19,6 +19,12 @@ name: spec
           Empty runs them all. Each runs as its own job, in parallel.
         required: false
         default: ''
+      specs:
+        description: >-
+          Spec files or file:line locations, space-separated, to run as one job instead of the
+          stages, e.g. to retry a single failure in CI's environment.
+        required: false
+        default: ''
 
 env:
   GDK_IMAGE: ${{ inputs.gdk_image || 'ghcr.io/onecommons/gitlab-oc/gdk:latest' }}
@@ -66,12 +72,15 @@ jobs:
       - id: plan
         env:
           ONLY: ${{ inputs.only }}
+          SPECS: ${{ inputs.specs }}
           EVENT: ${{ github.event_name }}
           UNCHANGED: ${{ steps.nightly.outputs.unchanged }}
         run: |
           stages="static fast oc upstream qa"
           case "$EVENT" in schedule|workflow_dispatch) stages="$stages heavy" ;; esac
-          if [ -n "$ONLY" ]; then
+          if [ -n "$SPECS" ]; then
+            stages=specs
+          elif [ -n "$ONLY" ]; then
             stages=$(for s in $stages; do case ",$ONLY," in *",$s,"*) echo "$s" ;; esac; done)
           fi
           if [ "$UNCHANGED" = true ]; then
@@ -163,8 +172,10 @@ jobs:
       - name: Run ${{ matrix.stage }}
         env:
           STAGE: ${{ matrix.stage }}
+          SPECS: ${{ inputs.specs }}
         run: |
           case "$STAGE" in
+            specs)    cmd='bundle exec rspec $SPECS' ;;
             static)   cmd='bundle exec rake lint:static_verification' ;;
             fast)     cmd='bundle exec rspec oc/spec/lib/gitlab_edition_spec.rb $(ruby oc/scripts/upstream_specs.rb --fast)' ;;
             oc)       cmd='bundle exec rspec oc/spec --exclude-pattern "**/gitlab_edition_spec.rb"' ;;
@@ -172,7 +183,7 @@ jobs:
             heavy)    cmd='bundle exec rspec --tag ~quarantine $(ruby oc/scripts/upstream_specs.rb --heavy)' ;;
           esac
           # $cmd's own $(...) expands in the container, not here.
-          docker exec -u gdk -e ENABLE_RSPACK=true gdk bash -c \
+          docker exec -u gdk -e ENABLE_RSPACK=true -e SPECS gdk bash -c \
             "eval \"\$(~/.local/bin/mise activate bash)\" && cd $GITLAB && mise x -- bash -c '$cmd'"
 
       # A killed run leaves a transaction open on `shards` that poisons every
