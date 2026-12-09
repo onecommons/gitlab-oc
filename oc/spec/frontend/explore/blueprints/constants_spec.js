@@ -3,6 +3,7 @@ import {
   EXPLORE_BLUEPRINTS_TABS,
   FIRST_TAB_ROUTE_NAMES,
   STARRED_TAB,
+  formatBlueprints,
   VERIFIED_TAB,
   VERIFIED_NAMESPACE_PATH,
 } from 'oc/explore/blueprints/constants';
@@ -24,6 +25,20 @@ describe('Explore blueprints tabs', () => {
 
   it('treats the bare path as the first tab rather than redirecting to it', () => {
     expect(FIRST_TAB_ROUTE_NAMES).toEqual(['root']);
+  });
+
+  // The query asks only for what the tile shows, so GitLab's project formatter,
+  // which reads userPermissions, would throw.
+  it('formats nodes from the slim query', () => {
+    const node = {
+      id: 'gid://gitlab/Project/7',
+      fullPath: 'onecommons/blueprints/minecraft',
+      name: 'minecraft',
+    };
+
+    expect(formatBlueprints([node])).toEqual([
+      { ...node, id: 7, relativeWebUrl: '/onecommons/blueprints/minecraft' },
+    ]);
   });
 
   describe('Verified', () => {

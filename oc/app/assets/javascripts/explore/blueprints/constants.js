@@ -3,7 +3,8 @@ import { __, s__ } from '~/locale';
 import ResourceListsEmptyState, {
   TYPES,
 } from '~/vue_shared/components/resource_lists/empty_state.vue';
-import { formatGraphQLProjects } from '~/vue_shared/components/projects_list/formatter';
+import { getIdFromGraphQLId } from '~/graphql_shared/utils';
+import { projectPath } from '~/lib/utils/path_helpers/project';
 import {
   PAGINATION_TYPE_KEYSET,
   SORT_OPTIONS,
@@ -27,6 +28,15 @@ const PLACEHOLDERS = [4, 1, 2, 3, 4, 5, 6, 1, 2, 3];
 export const placeholderAvatarUrl = (id) =>
   `/-/oc/assets/images/uf-avatar-placeholder-${PLACEHOLDERS[id % PLACEHOLDERS.length]}.svg`;
 
+// GitLab's formatGraphQLProjects reads fields the slim query leaves out, such
+// as userPermissions.
+export const formatBlueprints = (projects) =>
+  projects.map((project) => ({
+    ...project,
+    id: getIdFromGraphQLId(project.id),
+    relativeWebUrl: projectPath(project.fullPath),
+  }));
+
 const baseTab = {
   paginationType: PAGINATION_TYPE_KEYSET,
   listComponent: BlueprintsList,
@@ -36,7 +46,7 @@ const baseTab = {
     searchMinimumLength: 3,
     type: TYPES.filter,
   },
-  formatter: formatGraphQLProjects,
+  formatter: formatBlueprints,
   queryErrorMessage: s__(
     'Blueprints|Blueprints could not be loaded. Refresh the page to try again.',
   ),

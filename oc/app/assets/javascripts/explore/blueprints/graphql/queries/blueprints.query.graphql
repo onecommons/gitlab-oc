@@ -1,5 +1,4 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
-#import "~/graphql_shared/fragments/project.fragment.graphql"
 
 # @feature_category: groups_and_projects
 query ocExploreBlueprints(
@@ -24,9 +23,17 @@ query ocExploreBlueprints(
     namespacePath: $namespacePath
     visibilityLevel: $visibilityLevel
   ) {
+    # Only what the tile shows. The shared Project fragment costs a Gitaly call
+    # and a Markdown render per project, which tripled the page's load time.
     nodes {
-      ...Project
+      id
+      name
+      nameWithNamespace
+      fullPath
+      avatarUrl
       description
+      topics
+      starCount
       blueprintDeploymentCount
       namespace {
         id
