@@ -4,8 +4,9 @@ import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import ExploreBlueprintsApp from './components/app.vue';
-import { EXPLORE_BLUEPRINTS_TABS } from './constants';
+import { EXPLORE_BLUEPRINTS_TABS, VERIFIED_TAB } from './constants';
 
 Vue.use(VueRouter);
 
@@ -23,17 +24,34 @@ export const createRouter = (basePath) =>
     base: basePath,
   });
 
+// The server embeds the Verified tab's first page for anonymous visitors.
+// Written under the variables it was fetched with, it's only used when they
+// match TabView's request, so a mismatch means a request, not wrong tiles.
+export const seedInitialBlueprints = (client, initialData) => {
+  if (!initialData) return;
+
+  try {
+    const { variables, data } = JSON.parse(initialData);
+    client.writeQuery({ query: VERIFIED_TAB.query, variables, data });
+  } catch (error) {
+    Sentry.captureException(error);
+  }
+};
+
 export const initExploreBlueprints = () => {
   const el = document.getElementById('js-oc-explore-blueprints');
 
   if (!el) return null;
 
-  const { basePath, initialSort } = convertObjectPropsToCamelCase(el.dataset);
+  const { basePath, initialSort, initialData } = convertObjectPropsToCamelCase(el.dataset);
+  const apolloProvider = new VueApollo({ defaultClient: createDefaultClient() });
+
+  seedInitialBlueprints(apolloProvider.defaultClient, initialData);
 
   return initVueApp({
     el,
     router: createRouter(basePath),
-    apolloProvider: new VueApollo({ defaultClient: createDefaultClient() }),
+    apolloProvider,
     name: 'ExploreBlueprintsRoot',
     component: ExploreBlueprintsApp,
     props: { initialSort },

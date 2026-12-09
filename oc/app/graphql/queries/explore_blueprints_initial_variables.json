@@ -1,0 +1,10 @@
+{
+  "first": 20,
+  "after": null,
+  "last": null,
+  "before": null,
+  "sort": "created_desc",
+  "search": "",
+  "unfurlType": "BLUEPRINT",
+  "namespacePath": "onecommons/blueprints"
+}

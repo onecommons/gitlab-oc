@@ -9,6 +9,9 @@ module Explore
 
     def index
       response.headers['Link'] = %(<#{canonical_url}>; rel="canonical")
+      # Anything in the query string changes TabView's first request, so the
+      # cached page wouldn't match it.
+      @initial_data = ::OC::Projects::ExploreBlueprintsCache.read if current_user.nil? && request.query_string.blank?
     end
 
     private

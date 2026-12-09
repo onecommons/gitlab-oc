@@ -20,6 +20,43 @@ RSpec.describe 'Blueprint discovery', feature_category: :groups_and_projects do
     end
   end
 
+  describe 'the cached first page', :use_clean_rails_memory_store_caching do
+    def embedded?
+      response.body.include?('data-initial-data="{&quot;cached&quot;:true}"')
+    end
+
+    before do
+      Rails.cache.write(OC::Projects::ExploreBlueprintsCache::CACHE_KEY, '{"cached":true}')
+    end
+
+    it 'is embedded for anonymous visitors' do
+      get '/explore/blueprints'
+
+      expect(embedded?).to be(true)
+    end
+
+    it 'is left out when the URL asks for another page or order' do
+      get '/explore/blueprints?sort=stars_desc'
+
+      expect(embedded?).to be(false)
+    end
+
+    # They may see blueprints the cached page leaves out.
+    it 'is left out for signed-in users' do
+      sign_in(create(:user))
+      get '/explore/blueprints'
+
+      expect(embedded?).to be(false)
+    end
+
+    it 'is left out until the cache is filled' do
+      Rails.cache.clear
+      get '/explore/blueprints'
+
+      expect(response.body).not_to include('data-initial-data')
+    end
+  end
+
   it 'heads the page with the fork name, not GitLab Explore' do
     get '/explore/blueprints'
 

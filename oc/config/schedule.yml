@@ -23,3 +23,8 @@ oc_projects_prune_cloudmap_events_worker:
 oc_projects_cloudmap_refresh_worker:
   class: OC::Projects::CloudmapRefreshWorker
   cron: "* * * * *"
+
+# Every five minutes; the cache entry lasts ten, so one missed run is harmless.
+oc_projects_refresh_explore_blueprints_cache_worker:
+  class: OC::Projects::RefreshExploreBlueprintsCacheWorker
+  cron: "*/5 * * * *"

@@ -23,6 +23,16 @@
   :idempotent: false
   :tags: []
   :queue_namespace: :cronjob
+- :name: cronjob:oc_projects_refresh_explore_blueprints_cache
+  :worker_name: OC::Projects::RefreshExploreBlueprintsCacheWorker
+  :feature_category: :groups_and_projects
+  :has_external_dependencies: false
+  :urgency: :low
+  :resource_boundary: :unknown
+  :weight: 1
+  :idempotent: true
+  :tags: []
+  :queue_namespace: :cronjob
 - :name: cronjob:oc_work_items_reconcile
   :worker_name: OC::WorkItems::ReconcileWorker
   :feature_category: :source_code_management

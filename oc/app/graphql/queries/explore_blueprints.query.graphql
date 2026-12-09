@@ -1,6 +1,9 @@
-#import "~/graphql_shared/fragments/page_info.fragment.graphql"
-
 # @feature_category: groups_and_projects
+#
+# Shared with OC::Projects::ExploreBlueprintsCache, which runs it on the
+# server and embeds the result for anonymous visitors. So it imports no
+# fragments, and names __typename everywhere: Apollo can't store the result
+# without it.
 query ocExploreBlueprints(
   $first: Int
   $last: Int
@@ -23,9 +26,11 @@ query ocExploreBlueprints(
     namespacePath: $namespacePath
     visibilityLevel: $visibilityLevel
   ) {
+    __typename
     # Only what the tile shows. The shared Project fragment costs a Gitaly call
     # and a Markdown render per project, which tripled the page's load time.
     nodes {
+      __typename
       id
       name
       nameWithNamespace
@@ -36,12 +41,17 @@ query ocExploreBlueprints(
       starCount
       blueprintDeploymentCount
       namespace {
+        __typename
         id
         fullName
       }
     }
     pageInfo {
-      ...PageInfo
+      __typename
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
     }
   }
 }

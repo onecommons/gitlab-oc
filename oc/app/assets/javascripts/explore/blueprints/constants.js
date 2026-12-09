@@ -11,8 +11,8 @@ import {
   SORT_OPTION_CREATED,
   SORT_OPTION_STARS,
 } from '~/groups_projects/constants';
+import blueprintsQuery from '../../../../graphql/queries/explore_blueprints.query.graphql';
 import BlueprintsList from './components/blueprints_list.vue';
-import blueprintsQuery from './graphql/queries/blueprints.query.graphql';
 
 // The group that holds the blueprints Unfurl Cloud publishes itself.
 export const VERIFIED_NAMESPACE_PATH = 'onecommons/blueprints';
