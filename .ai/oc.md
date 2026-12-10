@@ -360,7 +360,7 @@ default. What that took, since none of it is obvious from a failure:
   covers `UNFURL_PACKAGE_RULES`, the other variable deploy jobs need). Set it
   by hand from the rails console on a GDK. The e2e workflow's "Start a runner"
   step (`.github/workflows/e2e.yml`) sets it the same way, to the image under
-  test (default `ghcr.io/onecommons/unfurl:local-cloud-endpoint`):
+  test (the workflow's `unfurl_image` default):
 
   ```ruby
   Ci::InstanceVariable.find_or_initialize_by(key: 'DEPLOY_IMAGE')

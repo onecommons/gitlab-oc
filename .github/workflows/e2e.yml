@@ -14,9 +14,9 @@ name: e2e
       unfurl_image:
         type: string
         description: >-
-          Unfurl server image. The :local-cloud-endpoint tag carries the rust
-          proxy and the optional python deps a pipx install would skip.
-        default: ghcr.io/onecommons/unfurl:local-cloud-endpoint
+          Unfurl server image, also the deploy jobs' image. Not a -server tag:
+          its entrypoint passes `unfurl serve`'s arguments on to gunicorn.
+        default: ghcr.io/onecommons/unfurl:8d7cd1e
       unfurl_gui_ref:
         type: string
         required: true
@@ -49,7 +49,7 @@ name: e2e
           to it first (gems, node modules, translations, migrations), ~10 minutes
       unfurl_image:
         required: false
-        default: ghcr.io/onecommons/unfurl:local-cloud-endpoint
+        default: ghcr.io/onecommons/unfurl:8d7cd1e
       save_logs:
         type: boolean
         default: false
@@ -158,6 +158,11 @@ jobs:
       # redirect in its unfurl.yaml makes every environment importing std fail
       # to export, and one unexportable environment disables environment
       # creation for the whole dashboard.
+      #
+      # The cloudmap is production's. With a repo and a database the rust
+      # proxy serves /cloudmap itself; otherwise python reads the project a
+      # request names, the user's dashboard, which has none. Cloned in the
+      # container so git there doesn't refuse a checkout another uid owns.
       - name: Start the unfurl server
         run: |
           docker run -d --name unfurl --network host \
@@ -168,9 +173,13 @@ jobs:
             -e UNFURL_LOGFILE=/logs/unfurl.log \
             -e CACHE_REDIS_URL=redis://127.0.0.1:6379/6 \
             -e UNFURL_PACKAGE_RULES='gitlab.com/onecommons/* unfurl.cloud/onecommons/* unfurl.cloud/onecommons/* http://gdk.test:3000/onecommons/*#main' \
+            -e UNFURL_CLOUDMAP_REPO=/cloudmap \
+            -e 'UNFURL_CLOUDMAP_DB_URL=sqlite:///tmp/cloudmap.sqlite?mode=rwc' \
+            --entrypoint sh \
             '${{ inputs.unfurl_image }}' \
-            unfurl serve --port 8081 --cors http://gdk.test:3000 \
-              --cloud-server http://gdk.test:3000 --clone-root /tmp/unfurl-repos
+            -c 'git clone -q https://unfurl.cloud/onecommons/cloudmap.git /cloudmap &&
+              exec unfurl serve --port 8081 --cors http://gdk.test:3000 \
+                --cloud-server http://gdk.test:3000 --clone-root /tmp/unfurl-repos'
 
       # Deploy specs wait for their pipeline's job, so a runner has to take it;
       # see "A runner for deployment jobs" in .ai/oc.md. Instance-level because
@@ -217,6 +226,17 @@ jobs:
         working-directory: unfurl-gui
         run: npm i -g yarn && YARN_ENABLE_IMMUTABLE_INSTALLS=false yarn install
 
+      # The server listens only once the cloudmap is cloned.
+      - name: Wait for the unfurl server
+        run: |
+          for _ in $(seq 150); do
+            curl -s -o /dev/null http://127.0.0.1:8081/ && exit 0
+            [ "$(docker inspect -f '{{.State.Running}}' unfurl)" = true ] || break
+            sleep 2
+          done
+          docker logs --tail 50 unfurl
+          exit 1
+
       # OC_USERNAME and OC_PASSWORD must stay unset: with both, create-user.js
       # takes the admin path, which creates no dashboard. DRYRUN keeps the
       # provider specs from talking to a real cloud.
@@ -243,6 +263,7 @@ jobs:
         if: ${{ failure() || inputs.save_logs }}
         run: |
           docker logs runner > logs/runner.log 2>&1 || true
+          docker logs unfurl > logs/unfurl/container.log 2>&1 || true
           sudo chmod -R a+rX logs
 
       - name: Upload logs
