@@ -1,4 +1,6 @@
-# Working in the Unfurl Cloud fork of GitLab
+---
+title: Working in the Unfurl Cloud fork of GitLab
+---
 
 This is a fork of GitLab 19.3 running as the **`oc` (OneCommons) edition**:
 `Gitlab.oc?` is true and EE code never loads. Fork-local code lives under
@@ -10,7 +12,7 @@ Branches, upstream upgrades and release tags are covered in
 `GitlabEdition.oc?` is true when `oc/` exists and `GITLAB_ONLY` is unset, and
 `ee?` is then always false. `config/helpers/is_oc_env.js` mirrors it for the
 build tools, which expose it as `IS_OC`. Set `GITLAB_ONLY=1` to boot stock
-GitLab from the same checkout — to compare behaviour, or to regenerate a file
+GitLab from the same checkout — to compare behavior, or to regenerate a file
 that upstream generates in EE mode.
 
 ## Toolchain
@@ -22,7 +24,7 @@ from this repository's `.tool-versions` and `.ruby-version` (Ruby 3.3.11, Node
 version manager is also installed and its shims win, put mise's Ruby first
 explicitly:
 
-```bash
+```shell
 export PATH="$HOME/.local/share/mise/installs/ruby/3.3.11/bin:$PATH"
 ```
 
@@ -72,14 +74,14 @@ infection scanner are written against. `config/rspack/loader_rules.js` carves
 the path out of the swc and graphql-tag exclusions (`OC_PAGES_SOURCE`, which
 matches both spellings so a rule keyed to one does not quietly stop applying),
 and `config/rspack/oc_pages.js` loads its bare `.svg` imports as markup.
-GitLab's ESLint and Prettier ignore the four directories; the package lints
+GitLab configures ESLint and Prettier to ignore the four directories; the package lints
 itself.
 
 ### Developing against a local unfurl-gui checkout
 
 Point the four oc-pages source directories at your checkout:
 
-```sh
+```shell
 sh oc/scripts/link-oc-pages.sh ~/_dev/unfurl-gui
 gdk restart rspack
 ```
@@ -105,16 +107,16 @@ still does not appear, `gdk restart rspack` picks it up.
 maps the path but installs none of the linked package's dependencies -- unlike
 `portal:` and the git pin -- so oc-pages' `@formily/*` and `vue-json-pretty` go
 unresolved. `config/rspack/oc_pages.js` compensates by appending the checkout's
-`node_modules` roots to `resolve.modules` after GitLab's own, but the route
+`node_modules` roots to `resolve.modules` after the GitLab ones, but the route
 still dirties `package.json` and `yarn.lock`, still needs a `yarn install`
 (which crashes a running rspack: stop it, install, start it again), and buys
 nothing the symlinks do not. Berry's `yarn link` is worse: it writes a
 `portal:`, which the node-modules linker rejects here because the checkout's
-`d3`, `marked` and `dompurify` conflict with GitLab's.
+`d3`, `marked` and `dompurify` conflict with the versions GitLab uses.
 
 The packages that must stay single copies (`vue`, `vuex`, `vue-router`,
 `vue-apollo`, `vue-demi`, `@gitlab/ui`, `@apollo/client`, `graphql-tag`,
-`lodash`, `jquery`, `mitt`, `js-cookie`) are pinned to GitLab's by absolute
+`lodash`, `jquery`, `mitt`, `js-cookie`) are pinned to the GitLab copies by absolute
 aliases in `config/helpers/aliases.js` either way.
 
 ### Stylesheets
@@ -129,7 +131,7 @@ and `application_dark_oc`, which resolve to the no-op files under
 `onecommons*.scss` files those two entry points import; a new page bundle goes
 under `oc/app/assets/stylesheets/page_bundles/`.
 
-19.3 puts the colour mode class on `<html>`, so dark-mode rules are scoped to
+19.3 puts the color mode class on `<html>`, so dark-mode rules are scoped to
 `:root.gl-dark`, never `body.gl-dark`. The fork's look is carried mostly by
 token overrides: the brand tint of the default navigation theme sits on
 `:root.ui-neutral` (15.11 restyled `ui-indigo` the same way), dark mode forces
@@ -162,7 +164,7 @@ gunicorn on 8082. Not `unfurl serve`: it sets `UNFURL_SERVE_PATH`, which puts
 `unfurl-server` in dev mode, and dev mode never pushes the cloudmap. Install
 them once:
 
-```bash
+```shell
 sh oc/scripts/install_gdk_unfurl.sh   # --skip-cloudmap for the server alone
 gdk start unfurl unfurl-backend
 gdk tail unfurl unfurl-backend   # or $GDK_ROOT/log/unfurl*/current
@@ -213,8 +215,8 @@ What the services set, and why:
   GDK. Without `#main` a package resolves to its newest version tag, so a
   change pushed to the GDK's `onecommons/std` would wait for a release.
 - **`CACHE_REDIS_URL`** — GDK's redis on its socket, since the redis component
-  (`components/redis/GDK.rb`) exposes no port, at db 6 because 0-5 are
-  GitLab's in development. Both processes need the same one.
+  (`components/redis/GDK.rb`) exposes no port, at db 6 because GitLab uses 0-5
+  in development. Both processes need the same one.
 - **`UNFURL_PACKAGE_DIGEST`** — computed at each start of `unfurl`; it is part
   of the ETags both processes compute, and the backend computes its own.
 - **No `UNFURL_LOCAL_CLOUDMAP_URL`** — as in production with only a clone
@@ -333,7 +335,7 @@ default. What that took, since none of it is obvious from a failure:
 - **`extra_hosts = ["gdk.test:host-gateway"]` in the runner's `config.toml`.**
   Without it a job container cannot resolve `gdk.test`, so the clone and every
   callback fail. Docker on macOS proxies to the host's loopback, so the GDK
-  does **not** need rebinding off 127.0.0.1 — check before changing
+  does not need rebinding off 127.0.0.1 — check before changing
   `--ip` on `gitlab-http-router`, which would expose the instance to the
   network for no reason.
 - **Register with a runner created server-side.** 19.x removed the legacy
@@ -441,8 +443,8 @@ blueprint project to look at (`oc/db/fixtures/development/`).
   guard exists. `# OC Change` on its own is the whole comment unless something
   is genuinely surprising. This applies to commit messages too: say what
   changed and why it was needed, once.
-- Commit subjects take an `oc:` prefix and [Conventional
-  Commits](https://www.conventionalcommits.org/en/v1.0.0/) form —
+- Commit subjects take an `oc:` prefix and
+  [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) form —
   `oc: <type>(<optional scope>): <Description>` — where type is one of `feat`,
   `fix`, `docs`, `refactor`, `build`, `ci`, `test`, `chore`. Upstream's rules
   still apply (`doc/development/contributing/merge_request_workflow.md`, and
@@ -451,7 +453,7 @@ blueprint project to look at (`oc/db/fixtures/development/`).
   first and the type counts as that prefix. Upstream's `.ai/git.md` forbids
   `Co-Authored-By:` trailers; this fork keeps them.
 
-### GitLab's own marketing
+### Marketing built into GitLab
 
 Promotions are removed **in place**, in the upstream file, with an `OC Change`
 marker — not by an `oc/` override and not by CSS. The difference is how each
@@ -460,7 +462,7 @@ fails when upstream moves: an in-place edit conflicts at the upstream merge and 
 original, and a CSS rule silently stops matching when a class is renamed, which
 GitLab does every release.
 
-Most of GitLab's promotional surfaces never render here, so check before
+Most promotional surfaces in GitLab never render here, so check before
 touching one: `Gitlab.ee?` is false, which removes every EE upsell and trial
 surface, `Gitlab.com?` is false, which removes anything gated that way (the
 third-party offers on the new project form are `|| !Gitlab.com?`), and the
@@ -488,12 +490,12 @@ The fork's pages live under `oc/doc`, served by `OC::HelpController`, whose
 Upstream's image branch resolves through that same method, so fork screenshots
 belong at `oc/doc/img/...` and need no code to be served.
 
-- **Every page needs YAML frontmatter carrying `title:`, and no `#` heading of
+- **Every page needs YAML front matter carrying `title:`, and no `#` heading of
   its own.** `HelpController` finds the title with an unanchored
   `/^title: (?<title>.+)$/` over the whole document and prepends `# <title>`.
-  With no frontmatter it matches the first `title:` anywhere: the work items
+  With no front matter it matches the first `title:` anywhere: the work items
   guide opened with the title of the example issue inside a fenced YAML block
-  on line 125. Upstream's pages are written this way too — the frontmatter
+  on line 125. Upstream's pages are written this way too — the front matter
   supplies the heading and the body has no H1 at all.
 - **That title cannot contain a colon.** The regex takes the rest of the line
   verbatim rather than parsing YAML, so a quoted scalar renders its quotes and
@@ -509,7 +511,7 @@ belong at `oc/doc/img/...` and need no code to be served.
 - **Quantise screenshots before the first commit.** `pngquant --quality=70-95
   --speed 1` then `oxipng -o 4 --strip safe` took the getting started set from
   3.6 MB to 820 KB at full resolution with no visible loss on UI text.
-  Optimising in a later commit leaves the originals in history for good.
+  Optimizing in a later commit leaves the originals in history for good.
 
 ### Gotchas
 
@@ -521,7 +523,7 @@ belong at `oc/doc/img/...` and need no code to be served.
   `../img` paths against the `/help` URL rather than against the file. The
   inventory is one command:
 
-  ```bash
+  ```shell
   git diff --diff-filter=A --name-only v15.11.13-ee..cloudmap \
     -- ':(exclude)oc/*' ':(exclude)ee/*'
   ```
@@ -535,7 +537,7 @@ belong at `oc/doc/img/...` and need no code to be served.
   markdown handler and 2.1 dropped it, so the dashboard's
   `GitHub::Markup.render` began returning a `.md` readme unchanged and the page
   rendered its own source — into `v-html`, so unrendered meant unsanitised too.
-  Calls routed through GitLab's own wrappers are covered by upstream's specs;
+  Calls routed through the wrappers GitLab provides are covered by upstream's specs;
   it is the direct ones to audit on a version bump. There are two:
   `GitHub::Markup`, now replaced by `Markup::RenderingService`, and Octokit in
   `OC::Repositories::PullMirrors::Webhook::GithubService`, which survived
@@ -579,7 +581,7 @@ belong at `oc/doc/img/...` and need no code to be served.
 - **New or renamed Sidekiq workers** require regenerating
   `oc/app/workers/all_queues.yml`, or CI fails:
 
-  ```bash
+  ```shell
   RAILS_ENV=test bin/rake gitlab:sidekiq:all_queues_yml:generate
   ```
 
@@ -598,15 +600,15 @@ belong at `oc/doc/img/...` and need no code to be served.
 - **`oc/rubocop/rubocop-oc.yml` is generated.** It gives every `ee/` and `jh/`
   Include/Exclude entry in `.rubocop.yml` and `rubocop/*.yml` an `oc/` twin
   (`ee/lib/ee/api/**` becomes `oc/lib/oc/api/**`). Rerun `ruby oc/scripts/generate_rubocop_config.rb` after an upstream bump;
-  never edit the file by hand. `.rubocop.yml` inherits every YAML file under
+  never edit the file by hand. The root RuboCop config inherits every YAML file under
   `oc/rubocop/`, so hand-written oc-only config belongs in a separate file
   there.
 - **RSpec `feature_category` metadata** is required on every top-level
-  `describe` and must be a `config/feature_categories.yml` value, or one of
-  `tooling`, `test_platform` and `rails_platform` (`rubocop/feature_categories.rb`)
-  for specs of the fork's own plumbing.
+  `describe`. Specs of the fork's own plumbing can use `tooling`,
+  `test_platform` or `rails_platform` (`rubocop/feature_categories.rb`); any
+  other spec needs a value from `config/feature_categories.yml`.
 - **Long command output gets truncated** by the `rtk` CLI wrapper, which
-  swallows most rspec and `grep` stdout. Redirect to a file in the scratchpad
+  swallows most RSpec and `grep` stdout. Redirect to a file in the scratchpad
   directory and read the file instead of relying on the terminal output.
 - **A Vue 2/3 error nothing explains: delete `tmp/infection_scanner.json`
   first.** The graph is written to disk and reloaded on every rspack start, and
@@ -678,7 +680,7 @@ upstream adds later. What is not obvious about them:
 
   With mise's `postgres` bin on `PATH` for a matching `pg_dump`:
 
-  ```bash
+  ```shell
   RAILS_ENV=test bin/rake db:migrate db:schema:dump
   git --no-pager diff --stat db/structure.sql
   ```
@@ -694,7 +696,7 @@ upstream adds later. What is not obvious about them:
 
   Tell the two apart by the line sets rather than by reading the diff:
 
-  ```bash
+  ```shell
   git --no-pager diff -U0 db/structure.sql > /tmp/s.diff
   grep '^-' /tmp/s.diff | grep -v '^---' | sed 's/^-//' | sort > /tmp/removed
   grep '^+' /tmp/s.diff | grep -v '^+++' | sed 's/^+//' | sort > /tmp/added
@@ -725,7 +727,7 @@ Unfurl templates are the whole picker. Upstream examples that name `rails` or
 `unfurl_dashboard` and `unfurl_testbed` are vendored archives, rebuilt from
 `main` of their projects on unfurl.cloud by
 
-```bash
+```shell
 bundle exec rake 'gitlab:oc:update_project_templates[unfurl_dashboard]'
 ```
 
@@ -744,7 +746,7 @@ few globs `config/application.rb` adds.
 Run RuboCop on every file you add or change before considering work done —
 `oc/` is linted like the rest of the tree, and CI enforces it:
 
-```bash
+```shell
 bundle exec rubocop path/to/file.rb path/to/other.rb
 ```
 
@@ -759,7 +761,7 @@ assuming an offense is yours.
 **When porting a feature from 15.11, look for its existing specs before writing
 new ones** — in the fork's `oc/spec` *and* `oc/spec/frontend`. RSpec files are
 named after the class under test, so a new one collides with the old and you
-notice; Jest files are named after behaviour, so a fresh spec sits happily
+notice; Jest files are named after behavior, so a fresh spec sits happily
 beside the one you failed to bring across. Three were lost that way, all for
 code that had been ported, including one for a file that had just been
 rewritten. Jest specs reaching oc-pages need `oc-pages` in
@@ -816,7 +818,7 @@ Where tests belong:
   serves a page from there before `doc/`, so `help_page_path('user/x.md')`
   resolves; the `Gitlab/DocumentationLinks/Link` cop looks there too
   (`# OC Change` in `rubocop/cop/gitlab/documentation_links/link.rb`).
-  markdownlint applies as to `doc/`: labelled fences, `Git` not `git`,
+  markdownlint applies as to `doc/`: labeled fences, `Git` not `git`,
   headings one level at a time.
 
 **`spec.yml` runs the upstream examples the fork affects.**
@@ -827,7 +829,7 @@ stage runs them per push, and four slow files (`--heavy`) run nightly.
 `jest` job; specs that import generated fixtures (`test_fixtures/`) need
 `bin/rake frontend:fixtures` and are listed by `--unmapped` instead. A fork
 change that breaks an upstream example therefore fails CI; fix the example with
-an `# OC Change` comment explaining the fork's behaviour, as was done for the
+an `# OC Change` comment explaining the fork's behavior, as was done for the
 reserved `gitlab` group path and the zero project-limit message in
 `spec/models/project_spec.rb`.
 
