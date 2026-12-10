@@ -237,58 +237,23 @@ running the dashboard's cypress suite against a GDK:
 
 ### Instance settings
 
-Unfurl Cloud configures its instances from a script in a separate blueprint.
-The 19.3 form of it, which is also what a GDK wants:
+Two `rails runner` scripts configure an instance:
 
-```ruby
-# rails console. Removed in 19.3, do not re-add: in_product_marketing_emails_enabled
-# and suggest_pipeline_enabled are gone from ApplicationSetting -- no attribute,
-# no column -- and referencing either raises before anything after it applies.
-admin = User.admins.first  # not User.first: lowest id is not necessarily an admin
+- `oc/support/instance_settings.rb` sets the application settings every
+  Unfurl Cloud instance gets. The production blueprint (`ConfigureGitlab` in
+  the unfurl_cloud template) runs it from the image after each deploy, as
+  `gitlab-rails runner /srv/gitlab/oc/support/instance_settings.rb`, and sets
+  what differs per deployment itself: the instance CI variables,
+  `ci_job_live_trace_enabled` and the root password.
+- `oc/support/ci/instance_settings.rb` runs the first, then sets the instance
+  CI variables a GDK and the CI image need. The CI image runs it when it is
+  built (`oc/support/ci/Dockerfile`). On your own GDK, run
+  `bin/rails runner oc/support/ci/instance_settings.rb`.
 
-::ApplicationSettings::UpdateService
-  .new(ApplicationSetting.current_without_cache, admin, { home_page_url: '' })
-  .execute
+Change a setting in these files rather than in the blueprint, so every
+instance is configured the same way.
 
-ApplicationSetting.current_without_cache.update!(
-  # identity
-  help_page_documentation_base_url: '',        # serve oc/doc rather than docs.gitlab.com
-  personal_access_token_prefix: 'uc-',
-
-  # accounts
-  user_default_external: true,
-  require_admin_approval_after_user_signup: false,
-  email_confirmation_setting: 'hard',
-  invisible_captcha_enabled: true,
-
-  # GitLab's own marketing, out of the UI
-  hide_third_party_offers: true,
-  whats_new_variant: 'disabled',
-  help_page_hide_commercial_content: true,     # the DevSecOps pitch and promo links on /help
-  version_check_enabled: false,                # the version badge only -- see below
-  duo_features_enabled: false,                 # AI promotion throughout the UI
-  user_deactivation_emails_enabled: false,
-
-  # telemetry: stop reporting to version.gitlab.com
-  usage_ping_enabled: false,
-  usage_ping_generation_enabled: false,        # both, or the worker still runs -- see below
-  include_optional_metrics_in_service_ping: false,
-  gitlab_product_usage_data_enabled: false,    # jsonb accessor on service_ping_settings
-
-  # Production has every import source its version offers, and a GDK that has
-  # been narrowed to a subset renders no GitLab export button on
-  # /projects/new#import_project, which the project-import e2e specs need.
-  # 19.3 dropped two of production's: `gitlab` (the GitLab.com importer) and
-  # `phabricator`.
-  import_sources: %w[github bitbucket bitbucket_server fogbugz git gitlab_project gitea manifest],
-
-  # limits
-  max_artifacts_size: 1024,
-  default_branch_protection: ::Gitlab::Access::PROTECTION_FULL
-)
-```
-
-A GDK needs four instance CI variables as well. Production sets the first two
+A GDK needs four instance CI variables. Production sets the first two
 from its own blueprint. Mark those **protected**: every reader here goes through
 `all_cached`, which ignores the flag, so protecting them costs nothing and keeps
 them out of every tenant's pipeline. `OC_COUNT_DRY_RUN_DEPLOYMENTS` is protected
@@ -304,40 +269,6 @@ server gets from `oc/scripts/unfurl.rb`, which resolve `gitlab.com/onecommons/*`
 and `unfurl.cloud/onecommons/*` to `main` on this instance. Without it, deploy
 jobs fetch `std` from unfurl.cloud while the server uses the GDK's copy, so
 changes pushed to the GDK's `onecommons/std` never reach a deployment.
-
-```ruby
-# rails console, continuing from above. 'cypress-e2e' is what the fork's
-# cypress suite signs up with (OC_INVITE_CODE, with OC_USERNAME/OC_PASSWORD
-# unset so it takes the signup path, which is the only one that creates a
-# dashboard).
-instance_vars = {
-  'UNFURL_VALID_INVITE_CODES' => 'cypress-e2e',
-  'UNFURL_APPROVE_MATCHING_CODES' => '\Acypress-e2e\z',  # single-quoted: double quotes eat the backslashes
-  # Development and CI only -- see above.
-  'OC_COUNT_DRY_RUN_DEPLOYMENTS' => 'true'
-}
-
-# For deploy jobs, so unprotected -- see above. The Unfurl server's rules
-# (oc/scripts/unfurl.rb), so jobs fetch onecommons packages from this instance.
-job_vars = {
-  'UNFURL_PACKAGE_RULES' => [
-    'gitlab.com/onecommons/*', 'unfurl.cloud/onecommons/*',
-    'unfurl.cloud/onecommons/*', "#{::Gitlab.config.gitlab.url}/onecommons/*#main"
-  ].join(' ')
-}
-
-# with_indifferent_access is not optional: the service looks the record up with
-# attributes[:id] but strips it with except('id'), because it is written for
-# ActionController::Parameters. A plain Hash misses the lookup and tries to
-# create a duplicate key.
-attributes = instance_vars.merge(job_vars).map do |key, value|
-  { id: ::Ci::InstanceVariable.find_by(key: key)&.id,
-    key: key, value: value, protected: !job_vars.key?(key), masked: false }.compact.with_indifferent_access
-end
-
-service = ::Ci::UpdateInstanceVariablesService.new({ variables_attributes: attributes }, admin)
-raise service.errors.join(', ') unless service.execute
-```
 
 `UNFURL_VALID_INVITE_CODES` on its own looks sufficient and is not. Signup
 succeeds with it and the dashboard project is created, but the user is left
