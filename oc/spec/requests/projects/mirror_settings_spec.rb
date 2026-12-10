@@ -54,6 +54,23 @@ RSpec.describe 'A pull mirror on the project pages', feature_category: :source_c
     end
   end
 
+  context 'when the pull mirror is stopped' do
+    before do
+      mirror!(enabled: false)
+    end
+
+    it 'drops the banner but keeps the setting that restarts it' do
+      get project_path(project)
+      expect(response.body).not_to include('This repository is a mirror of')
+
+      get project_tree_path(project, project.default_branch)
+      expect(response.body).not_to include('This repository is a mirror of')
+
+      get project_settings_repository_path(project)
+      expect(response.body).to include('Enable continuous mirroring')
+    end
+  end
+
   context 'when the project is not a mirror' do
     it 'leaves both pages as upstream renders them' do
       get project_settings_repository_path(project)
