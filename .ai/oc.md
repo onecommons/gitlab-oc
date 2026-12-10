@@ -282,12 +282,15 @@ Things the 15.11 version of this script got away with and 19.3 does not:
 
 - **`default_branch_protection` is now half-vestigial.** The integer column
   survives and `Namespace#default_branch_protection` still falls back to it,
-  but `default_branch_protection_defaults` (jsonb) is what actually governs.
-  They can disagree: setting the integer to `PROTECTION_FULL` leaves
-  `allow_force_push: true` in the jsonb untouched. If force-push behaviour is
-  what you mean to set, set the jsonb. The old script also set the integer
-  twice, to `0` with a comment about allowing force pushes and then to
-  `PROTECTION_FULL`; the second won, so the comment described nothing.
+  but a new project's default branch is protected from
+  `default_branch_protection_defaults` (jsonb), by
+  `Projects::ProtectDefaultBranchService`. The two drift apart:
+  `ApplicationSettings::UpdateService` translates an integer into the jsonb,
+  but `update!` writes only the integer. The old script set `0` through the
+  service, upstream's no-protection preset (new projects got no protected
+  branch at all), then `PROTECTION_FULL` with `update!`, which changed only
+  the integer. So the `0` was the one in effect, production included. The
+  script now sets the jsonb itself and leaves the integer alone.
 - **`sign_in_text` and `onboarding_enabled` are gone too.** The sign-in text's
   successor is the Appearance record's `description`.
 - **Do not set an Appearance without reading `OC::AppearancesHelper` first.**

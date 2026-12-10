@@ -57,5 +57,16 @@ ApplicationSetting.current_without_cache.update!(
 
   # limits
   max_artifacts_size: 1024,
-  default_branch_protection: ::Gitlab::Access::PROTECTION_FULL
+
+  # How a new project's default branch is protected. GitLab applies this jsonb,
+  # not the vestigial default_branch_protection integer. Developers can push
+  # and merge, so a Developer-role member's deployment can push its results,
+  # but nobody can force-push to it.
+  default_branch_protection_defaults: {
+    allowed_to_push: [{ access_level: ::Gitlab::Access::DEVELOPER }],
+    allowed_to_merge: [{ access_level: ::Gitlab::Access::DEVELOPER }],
+    allow_force_push: false,
+    developer_can_initial_push: false,
+    code_owner_approval_required: false
+  }
 )
