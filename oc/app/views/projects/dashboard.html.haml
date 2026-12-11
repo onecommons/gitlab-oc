@@ -2,6 +2,8 @@
 - @content_class = 'limit-container-width' unless fluid_layout
 - @skip_current_level_breadcrumb = true
 - @hide_breadcrumbs = true
+-# A deployment's Console tab embeds the job log and sidebar.
+- add_page_specific_style 'page_bundles/build'
 - unfurl_dashboard_view
 
 -# The ids and dataset keys are the contract with the oc-pages dashboard package.
