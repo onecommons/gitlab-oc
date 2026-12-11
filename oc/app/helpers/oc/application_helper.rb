@@ -23,5 +23,14 @@ module OC
     def asset_to_string(name)
       super.sub(%r{\n?/\*# sourceMappingURL=data:.*?\*/}m, '')
     end
+
+    # The chart passes only googleTagManagerNonceId through to gitlab.yml. The
+    # format check is because the ID is interpolated into a script.
+    def oc_google_tag_manager_id
+      return unless extra_config.has_key?('google_tag_manager_nonce_id')
+
+      id = extra_config.google_tag_manager_nonce_id.to_s
+      id if id.match?(/\AGTM-[A-Z0-9]+\z/)
+    end
   end
 end

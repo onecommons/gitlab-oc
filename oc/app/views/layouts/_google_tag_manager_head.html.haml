@@ -1,0 +1,17 @@
+- gtm_id = oc_google_tag_manager_id
+- if gtm_id
+  -# With no consent banner, the denied regions stay denied: GA4 sends them
+  -# cookieless pings. region takes country codes, hence the EU's members.
+  = javascript_tag nonce: content_security_policy_nonce do
+    :plain
+      window.dataLayer=window.dataLayer||[];
+      function gtag(){dataLayer.push(arguments);}
+      gtag('consent','default',{analytics_storage:'granted'});
+      gtag('consent','default',{analytics_storage:'denied',region:[
+        'AT','BE','BG','CY','CZ','DE','DK','EE','ES','FI','FR','GR','HR','HU','IE','IT','LT','LU','LV','MT',
+        'NL','PL','PT','RO','SE','SI','SK','IS','LI','NO','GB','CA-QC','CO','KR','PE','RU']});
+      (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':new Date().getTime(),event:'gtm.js'});
+      var f=d.getElementsByTagName(s)[0],j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';
+      j.async=true;j.src='https://www.googletagmanager.com/gtm.js?id='+i+dl;
+      var n=d.querySelector('[nonce]');n&&j.setAttribute('nonce',n.nonce||n.getAttribute('nonce'));
+      f.parentNode.insertBefore(j,f);})(window,document,'script','dataLayer','#{gtm_id}');
