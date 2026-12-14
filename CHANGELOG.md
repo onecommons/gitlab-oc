@@ -2,6 +2,21 @@
 documentation](doc/development/changelog.md) for instructions on adding your own
 entry.
 
+## 19.6.4 (2026-12-14)
+
+### Fixed (2 changes)
+
+- [Allow internal visibility in Orbit on Self-Managed and Dedicated](https://gitlab.com/gitlab-org/gitlab/-/commit/b173c3f0d4a0aca28efc9cb5e4cb5153f8114f04) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280782)) **GitLab Enterprise Edition**
+- [Let the Merged automation fire for any flow, not only Duo Developer](https://gitlab.com/gitlab-org/gitlab/-/commit/150671a3da430b79886a8f7247502d88e433e57a) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280253)) **GitLab Enterprise Edition**
+
+### Performance (1 change)
+
+- [Parse one security report at a time when storing scans](https://gitlab.com/gitlab-org/gitlab/-/commit/ad54fce95f11b227659188ca982840a150fcafff) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280002)) **GitLab Enterprise Edition**
+
+### Other (1 change)
+
+- [Let Rspack work out its public path from the script URL](https://gitlab.com/gitlab-org/gitlab/-/commit/043afad462ec44d782798ab2ae95877a4e87bf83) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/276174))
+
 ## 19.6.3 (2026-12-08)
 
 ### Added (2 changes)
