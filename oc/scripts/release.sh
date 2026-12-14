@@ -18,6 +18,10 @@
 # The mirror goes first: cng-release.yml checks it has the tag before
 # triggering anything. The first push there carries the history since 15.11
 # (about 1.2 GiB).
+#
+# The same tag goes on the unfurl-gui commit the release's yarn.lock pins
+# oc-pages to, through gh. Tag pushes there run its tests and publish a
+# GitHub release of its build.
 set -eu
 cd "$(dirname "$0")/../.."
 
@@ -58,6 +62,25 @@ if [ "$sha" = "$(git rev-parse HEAD)" ] && [ -n "$(git status --porcelain --untr
   echo "warning: uncommitted changes are not part of the release" >&2
 fi
 
+# package.json names only a branch; yarn.lock has the commit.
+oc_pages=$(git show "$sha:yarn.lock" |
+  sed -n 's|^  resolution: "oc-pages@https://github.com/\([^"#]*\)\.git#.*commit=\([0-9a-f]\{40\}\)"$|\1 \2|p')
+if [ -z "$oc_pages" ] || [ "$(printf '%s\n' "$oc_pages" | wc -l)" -ne 1 ]; then
+  echo "$sha's yarn.lock doesn't pin oc-pages to one GitHub commit" >&2
+  exit 1
+fi
+oc_pages_repo=${oc_pages% *}
+oc_pages_commit=${oc_pages#* }
+
+# Prints the commit an oc-pages repo tag points at, through annotated tags.
+oc_pages_tagged() {
+  ref=$(gh api "repos/$oc_pages_repo/git/ref/tags/$1" --jq '.object.type + " " + .object.sha' 2>/dev/null) || return 1
+  case $ref in
+    "tag "*) gh api "repos/$oc_pages_repo/git/tags/${ref#tag }" --jq .object.sha ;;
+    *) printf '%s\n' "${ref#* }" ;;
+  esac
+}
+
 if [ -n "${1:-}" ]; then
   tag=$1
   if ! printf '%s' "$tag" | grep -Eq "$TAG_RE"; then
@@ -89,6 +112,15 @@ else
   fi
 fi
 
+if oc_pages_existing=$(oc_pages_tagged "$tag"); then
+  if [ "$oc_pages_existing" != "$oc_pages_commit" ]; then
+    echo "$oc_pages_repo's $tag tags $oc_pages_existing, not the pinned $oc_pages_commit" >&2
+    exit 1
+  fi
+else
+  oc_pages_existing=
+fi
+
 if existing=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
   if [ "$existing" != "$sha" ]; then
     echo "$tag already tags $existing, not $sha" >&2
@@ -110,6 +142,20 @@ elif [ "$latest" = false ]; then
 else
   $run git tag -a "$tag" -m "Release $tag" "$sha"
   echo "tagged     $tag ($sha)"
+fi
+
+if [ -n "$oc_pages_existing" ]; then
+  echo "using      existing $oc_pages_repo tag $tag ($oc_pages_commit)"
+elif [ -n "$run" ]; then
+  echo "gh api: tag $oc_pages_repo $oc_pages_commit as $tag"
+  echo "tagged     $oc_pages_repo $tag ($oc_pages_commit)"
+else
+  tag_object=$(gh api "repos/$oc_pages_repo/git/tags" -f "tag=$tag" -f type=commit -f "object=$oc_pages_commit" \
+    -f "message=Release $tag
+
+Pinned as oc-pages by onecommons/gitlab-oc $sha" --jq .sha)
+  gh api "repos/$oc_pages_repo/git/refs" -f "ref=refs/tags/$tag" -f "sha=$tag_object" --silent
+  echo "tagged     $oc_pages_repo $tag ($oc_pages_commit)"
 fi
 
 $run git push --no-verify --no-follow-tags "$MIRROR" "refs/tags/$tag"
