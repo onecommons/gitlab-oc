@@ -17704,7 +17704,7 @@ __metadata:
 
 "oc-pages@https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages":
   version: 0.1.0
-  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=eca059e4e5a39eb8f49d3e0d73366b441dbf0969"
+  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=2f12e6d3029b3d1afeb92e194c1054f771cc268f"
   dependencies:
     "@formily/core": ~2.2.0
     "@formily/reactive-vue": ~2.3.0
@@ -17732,7 +17732,7 @@ __metadata:
   peerDependenciesMeta:
     vue:
       optional: false
-  checksum: 1653013fa6148ea355d731bcb1a592b53ff5d50497f5db2870dd2101f510f871dd28b87f8e1920a3d6147bfea78bc8ee8d12a34de9aaf209c0fc7e88a32a5dde
+  checksum: e5be3afc3727bf301c84e0315c32a9baef0420b3e8e2ebdd48eb685929ab5a115fc11e40663546c9e027bd25abf047e89e5993b1d42415ceee164012ea495b34
   languageName: node
   linkType: hard
 
@@ -22259,10 +22259,17 @@ __metadata:
   languageName: node
   linkType: hard
 
-"tslib@npm:^2.0.0, tslib@npm:^2.0.3, tslib@npm:^2.1.0, tslib@npm:^2.3.0, tslib@npm:^2.3.1, tslib@npm:^2.4.0, tslib@npm:^2.5.0, tslib@npm:^2.6.3, tslib@npm:^2.8.1":
+"tslib@npm:^2.0.0, tslib@npm:^2.1.0, tslib@npm:^2.3.0, tslib@npm:^2.3.1, tslib@npm:^2.4.0, tslib@npm:^2.5.0, tslib@npm:^2.6.3, tslib@npm:^2.8.1":
   version: 2.8.1
   resolution: "tslib@npm:2.8.1"
   checksum: e4aba30e632b8c8902b47587fd13345e2827fa639e7c3121074d5ee0880723282411a8838f830b55100cbe4517672f84a2472667d355b81e8af165a55dc6203a
+  languageName: node
+  linkType: hard
+
+"tslib@npm:^2.0.3":
+  version: 2.9.1
+  resolution: "tslib@npm:2.9.1"
+  checksum: 40f590cef617a6ad220ac521a0dd8b8c48faf1494468c195c792dc212b293260b7606ffd505aa52328a07954304e5c2631eb8f884034db2286a98efd1aa1686f
   languageName: node
   linkType: hard
 
