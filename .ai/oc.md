@@ -632,6 +632,13 @@ upstream adds later. What is not obvious about them:
 - **Migrations are `Gitlab::Database::Migration[2.3]`** and declare
   `milestone '<major>.<minor>'` matching `VERSION`, like the newest files in
   `db/migrate/`.
+- **Pick a version upstream cannot also use.** Fork and upstream versions
+  share one `schema_migrations` table, and upstream authors round times too:
+  the fork's `20260828120000_create_oc_replicated_work_items` has the same
+  version as upstream 19.4's `add_filters_to_vulnerability_exports`. A
+  database that ran either treats the other as applied, and a tree holding
+  both raises `DuplicateMigrationVersionError`. Use the current time to the
+  second, not `…120000`.
 - **`db/docs/oc_*.yml` needs `table_name`, `feature_categories`,
   `gitlab_schema` and `milestone`** (`spec/db/docs_spec.rb`). Leave
   `introduced_by_url` blank: upstream's semantic is "the GitLab.com merge
@@ -716,6 +723,54 @@ upstream adds later. What is not obvious about them:
   gitlab:permissions:validate` aborts on EE permission definition files. Both
   are EE code that never loads here. Check a failure names *your* table before
   chasing it.
+- **The fork's schema stays out of upstream's tables, which lets upstream's
+  own images migrate it.** Fork migrations create `oc_*` tables and move data;
+  none adds a column to an upstream table. Keep it that way. Upstream
+  migrations ignore the `oc_*` tables and Rails ignores the fork's extra
+  `schema_migrations` rows, so upstream's CE images can carry a fork database
+  through a required upgrade stop (`config/upgrade_path.yml`) before the fork
+  image takes over. The 15.11 to 19.3 cutover went through upstream's stops
+  that way. Two things couple them.
+
+  The first is a shared migration version (see the bullet above). An upstream
+  migration whose version the fork already used is skipped without a word.
+  List the fork's versions that the target tag also has:
+
+  ```shell
+  git diff --name-only --diff-filter=A BASE_TAG HEAD -- db/migrate db/post_migrate |
+    sed -E 's|.*/([0-9]{14})_.*|\1|' | while read -r v; do
+      git ls-tree --name-only TO_TAG db/migrate/ db/post_migrate/ | grep "/${v}_"
+    done
+  ```
+
+  On 2026-12-14 that found one, `20260828120000` (upstream 19.4 adds
+  `vulnerability_exports.filters`), in both 19.5.11 and 19.6.4. Production
+  already records that version, so the upgrade has to make upstream's
+  migration run, and renumber the fork's before the two files share a tree.
+
+  The second is the `oc_*` foreign keys, which reference the
+  `id` of `users`, `organizations`, `projects`, `merge_requests`, `issues` and
+  `environments`: an upstream migration that drops, renames or swaps one of
+  those primary keys fails on them. Before using upstream images for a stop,
+  list the upstream migrations in that range that rewrite a table and name a
+  referenced one, then read them:
+
+  ```shell
+  tables=$(grep -A1 -E '^ALTER TABLE ONLY oc_[a-z_]+$' db/structure.sql |
+    grep -oE 'REFERENCES [a-z_]+' | awk '{print $2}' | sort -u | paste -sd'|' -)
+  for f in $(git diff --name-only --diff-filter=A FROM_TAG TO_TAG -- db/migrate db/post_migrate); do
+    git show "TO_TAG:$f" | grep -qE 'swap|primary_key|drop_table|rename_table|partition' &&
+      git show "TO_TAG:$f" | grep -qE "[:'\"]($tables)\b" && echo "$f"
+  done
+  ```
+
+  On 2026-12-14, 19.3.10 to 19.5.11 (393 migrations) gave 12 files and none
+  touched a referenced primary key: the `issues` ones swap six other columns to
+  bigint, not `id`. While an upstream image runs, its Sidekiq has to
+  finish the stop's batched background migrations, the fork's queued jobs and
+  cron entries have no class to run (let them drain first), and the fork's
+  event recording (blueprint deployments, cloudmap events) does not happen, so
+  keep the site closed.
 
 ### Project templates
 
