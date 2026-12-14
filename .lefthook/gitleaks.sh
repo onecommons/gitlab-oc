@@ -45,7 +45,8 @@ fi
 if [ "$HOOK_TYPE" == "pre-commit" ]; then
   gitleaks git -c config/gitleaks-local.toml --pre-commit --staged --no-banner --redact --verbose
 elif [ "$HOOK_TYPE" == "pre-push" ]; then
-  BASE_COMMIT=$(git merge-base origin/master HEAD)
+  # OC Change -- the fork's remote has no master; fall back to its default branch
+  BASE_COMMIT=$(git merge-base origin/master HEAD 2>/dev/null || git merge-base origin/HEAD HEAD)
   gitleaks git -c config/gitleaks-local.toml --log-opts="$BASE_COMMIT..HEAD" --no-banner --redact --verbose
 else
   cat >&2 <<EOF
