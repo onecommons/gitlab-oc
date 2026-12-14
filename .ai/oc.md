@@ -744,9 +744,11 @@ upstream adds later. What is not obvious about them:
   ```
 
   On 2026-12-14 that found one, `20260828120000` (upstream 19.4 adds
-  `vulnerability_exports.filters`), in both 19.5.11 and 19.6.4. Production
-  already records that version, so the upgrade has to make upstream's
-  migration run, and renumber the fork's before the two files share a tree.
+  `vulnerability_exports.filters`), in 19.5.11, 19.6.4 and master. The fork's
+  migration is now `20260828115947`, and where the table already exists it
+  deletes the old row so upstream's runs. Releases before that know only the
+  old version, so rolling back to one needs the row back first:
+  `INSERT INTO schema_migrations (version) VALUES ('20260828120000')`.
 
   The second is the `oc_*` foreign keys, which reference the
   `id` of `users`, `organizations`, `projects`, `merge_requests`, `issues` and
