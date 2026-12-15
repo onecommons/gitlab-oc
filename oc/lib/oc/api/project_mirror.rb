@@ -94,7 +94,7 @@ module OC
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
         desc 'Trigger fetch from configured remote repository'
         post ":id/mirror/fetch" do
-          break present(currently_mirroring: false) unless project.mirror_enabled?
+          break present({ currently_mirroring: false }) unless project.mirror_enabled?
 
           if webhook?
             payload_raw = request.body.read
@@ -104,7 +104,7 @@ module OC
             updated_ref = payload['ref'].delete_prefix('refs/heads/') if payload['ref']
 
             if headers['X-Github-Event'] == 'ping'
-              break present ping: 'pong', new_head_commit: project.repository&.head_commit&.id
+              break present({ ping: 'pong', new_head_commit: project.repository&.head_commit&.id })
             end
           else
             authenticate!
@@ -149,7 +149,7 @@ module OC
             end
           end
 
-          present new_head_commit: project.repository.head_commit.id
+          present({ new_head_commit: project.repository.head_commit.id })
         end
 
         #

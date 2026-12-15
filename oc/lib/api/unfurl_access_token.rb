@@ -31,7 +31,7 @@ module API
           render_api_error!(response.message, reason || response.http_status || :unprocessable_entity)
         end
 
-        present id: response[:id], token: response[:token]
+        present({ id: response[:id], token: response[:token] })
       end
     end
   end
