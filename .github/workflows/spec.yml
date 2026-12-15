@@ -233,7 +233,6 @@ jobs:
             echo "export OC_WORK_ITEMS_SYNC_DELAY=1" >> env.runit
             # as e2e.yml: no dev-server reloads mid-spec
             echo "export DEV_SERVER_LIVERELOAD=false" >> env.runit
-            echo "export DEV_SERVER_LAZY_COMPILATION=false" >> env.runit
             cd gitlab
             git fetch --depth=1 origin "$REF"
             git checkout --force FETCH_HEAD
@@ -257,9 +256,9 @@ jobs:
             exit 1
           }
 
-      - uses: ruby/setup-ruby@b3aaceaef7e0ee231b499e7b5f49c03fc1d32199 # v1.338.0
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
-          ruby-version: '3.3.11'
+          ruby-version: '3.4.13'
           working-directory: qa
           bundler-cache: true
 
