@@ -11,12 +11,16 @@ describe('scrollBottom in the dashboard console', () => {
     resetHTMLFixture();
   });
 
-  it('leaves scrolling to the console when it is on the page', () => {
-    setHTMLFixture('<div id="console-container"></div>');
+  describe('when the console is on the page', () => {
+    beforeEach(() => {
+      setHTMLFixture('<div id="console-container"></div>');
+    });
 
-    scrollBottom();
+    it('leaves scrolling to the console', () => {
+      scrollBottom();
 
-    expect(scrollDown).not.toHaveBeenCalled();
+      expect(scrollDown).not.toHaveBeenCalled();
+    });
   });
 
   it('scrolls the window as upstream does elsewhere', () => {

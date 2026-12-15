@@ -14,12 +14,16 @@ describe('public-cloud page entry point', () => {
     publicCloudInitializer().mockClear();
   });
 
-  it('mounts the OC public-cloud application only when its mount point exists', () => {
-    document.body.innerHTML = '<div id="public-cloud-layout"></div>';
+  describe('when its mount point exists', () => {
+    beforeEach(() => {
+      document.body.innerHTML = '<div id="public-cloud-layout"></div>';
+    });
 
-    loadEntryPoint();
+    it('mounts the OC public-cloud application', () => {
+      loadEntryPoint();
 
-    expect(publicCloudInitializer()).toHaveBeenCalledTimes(1);
+      expect(publicCloudInitializer()).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('does not initialize the application on unrelated pages', () => {

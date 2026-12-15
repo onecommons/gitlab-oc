@@ -88,12 +88,16 @@ describe('OcReplicaBanner', () => {
     expect(findLink().exists()).toBe(false);
   });
 
-  it('shows nothing and reports the error when the query fails', async () => {
-    jest.spyOn(Sentry, 'captureException').mockImplementation();
+  describe('when the query fails', () => {
+    beforeEach(async () => {
+      jest.spyOn(Sentry, 'captureException').mockImplementation();
 
-    await createComponent(jest.fn().mockRejectedValue(new Error('boom')));
+      await createComponent(jest.fn().mockRejectedValue(new Error('boom')));
+    });
 
-    expect(findAlert().exists()).toBe(false);
-    expect(Sentry.captureException).toHaveBeenCalled();
+    it('shows nothing and reports the error', () => {
+      expect(findAlert().exists()).toBe(false);
+      expect(Sentry.captureException).toHaveBeenCalled();
+    });
   });
 });

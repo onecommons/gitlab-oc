@@ -18,6 +18,7 @@ describe('cross-origin XHR relay', () => {
     const relayHtml = fs.readFileSync(relayPath, 'utf8');
     const script = relayHtml.match(/<script>([\s\S]*?)<\/script>/)[1];
 
+    // eslint-disable-next-line no-eval -- runs the relay page's inline script, as the browser would
     window.eval(script);
   });
 

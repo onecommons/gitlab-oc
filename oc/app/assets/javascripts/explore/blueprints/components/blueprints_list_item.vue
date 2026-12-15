@@ -8,8 +8,6 @@ import { placeholderAvatarUrl } from '../constants';
 export default {
   name: 'BlueprintsListItem',
   i18n: {
-    stars: s__('ProjectOverview|Stars'),
-    starrers: s__('ProjectOverview|Starrers'),
     deploys: s__('ProjectOverview|Deploys'),
   },
   components: { GlButton, GlButtonGroup, GlIcon, GlLink, TopicBadges },
@@ -81,11 +79,11 @@ export default {
 
         <gl-button-group class="uf-badge-height">
           <gl-button :href="starrersHref" icon="star-o" size="small" class="uf-button">{{
-            $options.i18n.stars
+            s__('ProjectOverview|Stars')
           }}</gl-button>
           <gl-button
             :href="starrersHref"
-            :title="$options.i18n.starrers"
+            :title="s__('ProjectOverview|Starrers')"
             size="small"
             class="uf-button"
             >{{ project.starCount }}</gl-button

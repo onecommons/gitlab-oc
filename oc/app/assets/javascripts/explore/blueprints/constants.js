@@ -26,6 +26,7 @@ export const VERIFIED_NAMESPACE_PATH = 'onecommons/blueprints';
 const PLACEHOLDERS = [4, 1, 2, 3, 4, 5, 6, 1, 2, 3];
 
 export const placeholderAvatarUrl = (id) =>
+  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- a static file under public/, not a route
   `/-/oc/assets/images/uf-avatar-placeholder-${PLACEHOLDERS[id % PLACEHOLDERS.length]}.svg`;
 
 // GitLab's formatGraphQLProjects reads fields the slim query leaves out, such

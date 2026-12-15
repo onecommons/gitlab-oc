@@ -74,11 +74,15 @@ describe('Explore blueprints embedded first page', () => {
     expect(findTiles()).toHaveLength(1);
   });
 
-  it('requests the page with the same variables when none is embedded', async () => {
-    await createComponent(undefined);
+  describe('when no first page is embedded', () => {
+    beforeEach(async () => {
+      await createComponent(undefined);
+    });
 
-    expect(handler).toHaveBeenCalledWith(expect.objectContaining(variables));
-    expect(findTiles()).toHaveLength(1);
+    it('requests the page with the same variables', () => {
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining(variables));
+      expect(findTiles()).toHaveLength(1);
+    });
   });
 
   it('reports an embedded page it cannot read, and requests the page', async () => {

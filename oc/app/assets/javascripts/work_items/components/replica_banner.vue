@@ -1,7 +1,6 @@
 <script>
 import { GlAlert, GlLink } from '@gitlab/ui';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
-import { s__ } from '~/locale';
 import replicaQuery from '../graphql/replica.query.graphql';
 
 // Why a read-only work item is read-only. The policy prevents every write on
@@ -12,15 +11,6 @@ import replicaQuery from '../graphql/replica.query.graphql';
 // to carry it.
 export default {
   name: 'OcReplicaBanner',
-  i18n: {
-    imported: s__('WorkItem|Read-only copy of an item on another Unfurl Cloud instance.'),
-    viewOriginal: s__('WorkItem|View the original'),
-    // Its own words: the item is ours, being given away, and has no original
-    // to link to until the receiving instance publishes its copy.
-    surrendered: s__(
-      'WorkItem|Being transferred to another Unfurl Cloud instance, and read-only until it arrives there.',
-    ),
-  },
   components: {
     GlAlert,
     GlLink,
@@ -61,15 +51,21 @@ export default {
     class="gl-mb-5"
     data-testid="oc-replica-banner"
   >
-    <template v-if="replica.surrendered">{{ $options.i18n.surrendered }}</template>
+    <!-- Its own words: the item is ours, being given away, and has no original
+         to link to until the receiving instance publishes its copy. -->
+    <template v-if="replica.surrendered">{{
+      s__(
+        'WorkItem|Being transferred to another Unfurl Cloud instance, and read-only until it arrives there.',
+      )
+    }}</template>
     <template v-else>
-      {{ $options.i18n.imported }}
+      {{ s__('WorkItem|Read-only copy of an item on another Unfurl Cloud instance.') }}
       <gl-link
         v-if="replica.sourceWebUrl"
         :href="replica.sourceWebUrl"
         target="_blank"
         data-testid="oc-replica-original-link"
-        >{{ $options.i18n.viewOriginal }}</gl-link
+        >{{ s__('WorkItem|View the original') }}</gl-link
       >
     </template>
   </gl-alert>
