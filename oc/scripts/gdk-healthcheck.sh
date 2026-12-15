@@ -42,7 +42,7 @@ if [ -n "$sk" ]; then
   live=; free=; major=
   # GC.stat is O(1); never call count_objects_size here, which walks the whole
   # heap and takes minutes once it is large.
-  rb=$HOME/.local/share/mise/installs/ruby/3.3.11/bin
+  rb=$HOME/.local/share/mise/installs/ruby/$(cat "$REPO/.ruby-version")/bin
   if [ -x "$rb/bundle" ] && [ -x /opt/homebrew/bin/timeout ]; then
     stat=$(cd "$REPO" && PATH="$rb:$PATH" /opt/homebrew/bin/timeout 30 bundle exec rbtrace -p "$sk" \
       -e 'g=GC.stat; "%d,%d,%d" % [g[:heap_live_slots], g[:heap_free_slots], g[:major_gc_count]]' 2>/dev/null \
@@ -97,7 +97,7 @@ fi
 log=$GDK/log/rspack/current
 if [ -f "$log" ]; then
   errs=$(tail -300 "$log" | grep -cE "ESModulesLinkingError|Module not found|ERROR in")
-  [ "$errs" -gt 0 ] && say "RSPACK: $errs compile errors in the last 300 log lines (a stale tmp/infection_scanner.json looks like this)"
+  [ "$errs" -gt 0 ] && say "RSPACK: $errs compile errors in the last 300 log lines"
 fi
 
 # 4. GraphQL answering at all. The 'Can't reinstall subscriptions' reload fault

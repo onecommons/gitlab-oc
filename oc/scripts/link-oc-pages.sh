@@ -10,7 +10,6 @@
 #               oc/app/assets/javascripts/project_overview \
 #               oc/app/assets/javascripts/public_cloud \
 #               oc/app/assets/javascripts/vue_shared
-#   rm -f tmp/infection_scanner.json
 #   gdk restart rspack
 #
 # Only those four symlinks change -- package.json and yarn.lock are untouched,
@@ -50,11 +49,6 @@ done
 for d in $dirs; do
   ln -sfn "$pkg/$d" "oc/app/assets/javascripts/$d"
 done
-
-# The infection scanner graph is written to disk and reloaded on every rspack
-# start, so a graph taken before the swap outlives it and misclassifies these
-# files. A stale one shows up as an unrelated Vue 2/3 error.
-rm -f tmp/infection_scanner.json
 
 echo "oc-pages now builds from $pkg"
 echo "run: gdk restart rspack"
