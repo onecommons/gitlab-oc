@@ -7,7 +7,7 @@ module OC
     # The fork ships neither GitLab's version nor its release announcements, so
     # the help centre's version badge and What's new item have nothing to say.
     override :super_sidebar_shared_context
-    def super_sidebar_shared_context(panel:, panel_type:)
+    def super_sidebar_shared_context(panel:, panel_type:, resource: nil)
       super.merge(display_whats_new: false, show_version_check: false)
     end
 
