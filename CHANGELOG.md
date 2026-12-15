@@ -2379,6 +2379,101 @@ entry.
 - [Document failure_reason values on finish_mcp_tool_call](https://gitlab.com/gitlab-org/gitlab/-/commit/fa37a9eba4b10da0d56602dce1577022996cce0d) by @dev-Adhithiya ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/260083)) **GitLab Enterprise Edition**
 - [Remove MultiStore scaffolding for concurrency limit Redis](https://gitlab.com/gitlab-org/gitlab/-/commit/cd49a736066b2db2dd3a33c9f8f7836a70e19b6c) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/258390))
 
+## 19.5.11 (2026-12-14)
+
+### Fixed (2 changes)
+
+- [Allow internal visibility in Orbit on Self-Managed and Dedicated](https://gitlab.com/gitlab-org/gitlab/-/commit/7cec06a9e114d85f356b8d42d075c725faff8298) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280783)) **GitLab Enterprise Edition**
+- [Re-evaluate OIDC admin groups on Admin Mode re-entry](https://gitlab.com/gitlab-org/gitlab/-/commit/3d1b95d41d559eb57e3d403bf12e4f20fe5ee090) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279179)) **GitLab Enterprise Edition**
+
+### Performance (1 change)
+
+- [Parse one security report at a time when storing scans](https://gitlab.com/gitlab-org/gitlab/-/commit/8e3d0059dca79e59bf4b8f67408a6791d263635b) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280001)) **GitLab Enterprise Edition**
+
+## 19.5.10 (2026-12-08)
+
+### Fixed (9 changes)
+
+- [Fail Geo container sync when a legacy tags list fails](https://gitlab.com/gitlab-org/security/gitlab/-/commit/cb3b3ab1ed16be5428d39563047a2a26db71918f) **GitLab Enterprise Edition**
+- [Treat a redirected blob HEAD as present in Geo container sync](https://gitlab.com/gitlab-org/security/gitlab/-/commit/706e740861a8db817b33c6868ab957efb75f0d5c) **GitLab Enterprise Edition**
+- [Send slash command when agentic Duo Chat is unavailable](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2beb36ef73d72a14dcfff1eb546ec7901d767871) **GitLab Enterprise Edition**
+- [Observe Duo settings in foundational flow sync](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9420ef9f75ca3117212cbb18ca2f22476031101d) **GitLab Enterprise Edition**
+- [Let Geo container repository sync retries back off](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d446c7a7dbc05061b8f23498b63cac9918fd5efe) **GitLab Enterprise Edition**
+- [Make Geo read every page of the primary's container tags](https://gitlab.com/gitlab-org/security/gitlab/-/commit/511b1cb309aff18cf7ab3b0be6df04227c952e64) **GitLab Enterprise Edition**
+- [Fix approval policies ignoring the selected target pipeline](https://gitlab.com/gitlab-org/security/gitlab/-/commit/bb6a0160c8f8eb0007a0ce3c73f004292792b523) **GitLab Enterprise Edition**
+- [Stop gating Code Review Flow on self-hosted model family](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1c7424161d022ad7c3c9e86065e05963fb5da7f7) **GitLab Enterprise Edition**
+- [Back off retries of failing merge request cleanup schedules](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9e02e197fdb01fa88989ce3d21d9aae13f727b20)
+
+### Security (27 changes)
+
+- [Prevent clearing compliance pipeline path without permission](https://gitlab.com/gitlab-org/security/gitlab/-/commit/7c0ab9f0533fc75bedfda911e111afafa1785c2d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7401))
+- [Hide unreadable milestones after group transfer](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2e27cb8a63cdd6286dd370df2e5a867f55bd9c8b) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7298))
+- [Hide inaccessible groups and deploy keys in protected ref access levels](https://gitlab.com/gitlab-org/security/gitlab/-/commit/276bd74b881e0b3c18a1d997f945b01ab1eb4728) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7450))
+- [Apply the email participant cap to Service Desk replies](https://gitlab.com/gitlab-org/security/gitlab/-/commit/34ea327593d1506c21dd784f02f842fec60aafb6) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7458))
+- [Stage a mirror's upstream tags outside refs/tags/](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9c7b4399829c1aa726e48833e8b82762651ca5cf) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7442))
+- [Check to-do permissions before marking it as done via the REST API](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ac90ad63988a5340a2d4d27cc5c138026d047ef4) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7432))
+- [Create merge request to-dos only for users who can read it](https://gitlab.com/gitlab-org/security/gitlab/-/commit/cce628484534f6449ad32222643803e022bad46d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7438))
+- [Set Content-Disposition: attachment on all Markdown upload API downloads](https://gitlab.com/gitlab-org/security/gitlab/-/commit/593074c873fb1ae1fa9ee7fed8cdf1a647dc93fa) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7422))
+- [Diagram proxy sends attachment, sets CSP, filters headers](https://gitlab.com/gitlab-org/security/gitlab/-/commit/320a72aeb0794e7611955dc822260db6660e35f0) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7392))
+- [Deny build terminal and erase for policy-injected jobs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ceefc530f088f0ac7ea275ef31cd654bc3ec5c5c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7415))
+- [Reject blank Slack app credentials in request checks](https://gitlab.com/gitlab-org/security/gitlab/-/commit/311c44cbdc8a88ef5ea0dfc8a8f4885ceb81e602) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7405))
+- [Enforce instance admin settings when group changes Duo settings value](https://gitlab.com/gitlab-org/security/gitlab/-/commit/b6537987dd5ddc89839e76a706ac19cf3de76c07) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7346))
+- [Check both composite identities for protected refs and environments](https://gitlab.com/gitlab-org/security/gitlab/-/commit/3e1d2f9d17352bfeba935afd518e6e4448c92ba5) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7179))
+- [Check contact source permissions and scope CRM migration](https://gitlab.com/gitlab-org/security/gitlab/-/commit/885a01be1a0f3854abf131942fa47edb8c4d864b) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7376))
+- [Bound JSON integer pre-scan memory on non-GMP Ruby](https://gitlab.com/gitlab-org/security/gitlab/-/commit/df9d935d3c230a014a0fcb150d7b3010eb244694) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7386))
+- [Stop Minimal Access users seeing private subgroup content](https://gitlab.com/gitlab-org/security/gitlab/-/commit/8076c0a9f7cf9eba98ee2b7dde60e39b650ec376) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7292))
+- [Limit REST deployment approval summaries to data the user can read](https://gitlab.com/gitlab-org/security/gitlab/-/commit/91229fd3ca8da742d37ef29de6abec76975dfef0) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7338))
+- [Note the canonical issue only when the user can update it](https://gitlab.com/gitlab-org/security/gitlab/-/commit/3a1946e643837dd546f7c09551cb45727cc94526) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7366))
+- [Exclude pending members from Duo group access rules](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9f6da6d9fccd5687af227563ce0b1ff28fcb1c04) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7369))
+- [Lock analyzer image and Git variables in scan execution policy jobs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d1473c24e04a84134c052b6be12a9301aa52fc60) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7184))
+- [Handle invalid SHAs when loading and saving diff notes](https://gitlab.com/gitlab-org/security/gitlab/-/commit/e7d9d026b9f28b82e77af17201c5ad604b206f70) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7355))
+- [Enforce directory locks when checking mergeability](https://gitlab.com/gitlab-org/security/gitlab/-/commit/af2eaf4cdf03be4432b229d21ad21f991dfecb01) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7303))
+- [Reject a second startRequest on a Duo Workflow connection](https://gitlab.com/gitlab-org/security/gitlab/-/commit/21568de2654f36d8fccfa20a1bea8eb239c9ce40) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7348))
+- [Limit total blob size in snippet blobs GraphQL resolver](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2acd029ba78b286165a81354d28b073a2a35450a) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7147))
+- [Evaluate MR pipeline protection against branch refs only](https://gitlab.com/gitlab-org/security/gitlab/-/commit/3f91eeb6f56e9565fb06868a1218ed437d715145) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7327))
+- [Skip model metadata reuse for self-hosted Duo Workflow Service](https://gitlab.com/gitlab-org/security/gitlab/-/commit/b86106b753729abaca6b4e9b68a413cf8a44b1aa) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7295))
+- [Limit the size of response headers read by Gitlab::HTTP](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ca77d44f5cc54c69deccd5542f27e88846465d6c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7342))
+
+### Performance (3 changes)
+
+- [Limit the CSV viewer to a fixed number of cells](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2ad9da0373542f3ad529c8c383359d053aef8f39)
+- [Stop line range highlights at the last rendered line](https://gitlab.com/gitlab-org/security/gitlab/-/commit/e4cbd619d9fdcdfd05caf654331c0e888882e03f)
+- [Stop requesting commit title HTML for blame](https://gitlab.com/gitlab-org/security/gitlab/-/commit/e29a0588ba944dcaaa466928db936ec656f3d8bb)
+
+## 19.5.9 (2026-11-24)
+
+### Fixed (1 change)
+
+- [Log nested counted_by values as the strings labkit keys by](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ba3dda1aff7f4ec059939214eaef1ba7e10a4f45)
+
+### Security (15 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1dc3689da160f08f7457098b1391c9de5657bb41) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7335))
+- [Validate MCP server OAuth token requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5d06227c3141011df3b7c00dce93deba6d934aa3) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7322))
+- [Block local network URLs for receptive cluster agents [19.5]](https://gitlab.com/gitlab-org/security/gitlab/-/commit/17ebe276c601f7d16e6570715b8ab0bc17f55b67) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7230))
+- [Stop interpreting quick actions in Service Desk email content](https://gitlab.com/gitlab-org/security/gitlab/-/commit/dbb06309d0a7ab8446ac72158276cd72e05f553b) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7237))
+- [Scope work items list filters to declared params](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9f565fd2888c361213052e6bd92b5d9caacc3d8c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7189))
+- [Reject batch suggestions spanning merge requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/138a4edffa27748797a3b2560324c2570028870f) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7287))
+- [Limit Sentry client response and Link header size](https://gitlab.com/gitlab-org/security/gitlab/-/commit/742f478fabcccbb52b451fae66e5b5a269164b51) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7278))
+- [Use Gitaly whole diff hash for MR patch IDs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/57f5cf33da5d076686e49258b00c8b348d5bfe9a) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7272))
+- [Stop JWT sign-in from committing a session cookie](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ae6dde500b48e06a0f5e4bd622ac437371cfdd44) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7144))
+- [Prevent DNS rebinding SSRF on git endpoit validation during import](https://gitlab.com/gitlab-org/security/gitlab/-/commit/3af93d7a8fcf2357a9bb66dabf2c6a7dabfcb4ca) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7176))
+- [Bound on-call rotation length to one year per unit](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ac535d1c51e9c1b2757e907951bc69bbd257dc1d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7269))
+- [Fix quadratic backtracking in dependency proxy route regex](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ef57a0a7ba5dbb8680e9cf359bc3862afbe9ab8a) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7124))
+- [Apply policy author approval settings to code owner rules](https://gitlab.com/gitlab-org/security/gitlab/-/commit/e674797560092899cb164a6295ab720d1498bb33) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7152))
+- [Render create_note_email only for checked tokens](https://gitlab.com/gitlab-org/security/gitlab/-/commit/77bd9108d91e9ee6fef7fd03f456564d38784135) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7251))
+- [Backport ActiveSupport safe_constantize fix to 19.5](https://gitlab.com/gitlab-org/security/gitlab/-/commit/bf45ca525216bb4720c1942b0499a804e248e25a)
+
+## 19.5.8 (2026-11-19)
+
+### Security (1 change)
+
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/36fa4f82e04184b5351045a8587a7ec9f8c81a12) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7204))
+
+## 19.5.7 (2026-11-17)
+
+No changes.
+
 ## 19.5.6 (2026-11-16)
 
 ### Fixed (1 change)
@@ -3945,6 +4040,95 @@ No changes.
 - [Remove the personal_homepage feature flag](https://gitlab.com/gitlab-org/gitlab/-/commit/e8a9798438fc2bbf112209d132a0c578974a5c41) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254244))
 - [Sync translations from crowdin (2026-09-01)](https://gitlab.com/gitlab-org/gitlab/-/commit/8436f5ead34124cd5dc6fcf07862778d9bb4327a) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/252015))
 
+## 19.4.13 (2026-12-14)
+
+### Fixed (2 changes)
+
+- [Allow internal visibility in Orbit on Self-Managed and Dedicated](https://gitlab.com/gitlab-org/gitlab/-/commit/0f6e9839e126d1a3b3439ca065145c1e780f9dd1) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280784)) **GitLab Enterprise Edition**
+- [Re-evaluate SAML admin groups on Admin Mode re-entry](https://gitlab.com/gitlab-org/gitlab/-/commit/0226c267138ec2ed62a6c2013a7d969560e6230a) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/279180)) **GitLab Enterprise Edition**
+
+## 19.4.12 (2026-12-08)
+
+### Fixed (6 changes)
+
+- [Fail Geo container sync when a legacy tags list fails](https://gitlab.com/gitlab-org/security/gitlab/-/commit/72864827bff165ab0eaca91c258c15d532fdb251) **GitLab Enterprise Edition**
+- [Treat a redirected blob HEAD as present in Geo container sync](https://gitlab.com/gitlab-org/security/gitlab/-/commit/eb5ba7f903873ec50ef4c77e50c650aed6f2f7e7) **GitLab Enterprise Edition**
+- [Let Geo container repository sync retries back off](https://gitlab.com/gitlab-org/security/gitlab/-/commit/7bfab803485095b94eee1bd38a000c5c594c7f64) **GitLab Enterprise Edition**
+- [Make Geo read every page of the primary's container tags](https://gitlab.com/gitlab-org/security/gitlab/-/commit/fc01a6362f7a054e5c4fb020cdfcd7f89d44e2ba) **GitLab Enterprise Edition**
+- [Send slash command when agentic Duo Chat is unavailable](https://gitlab.com/gitlab-org/security/gitlab/-/commit/353739918fd9dfe9394adf11783b646281b92b7a) **GitLab Enterprise Edition**
+- [Fix approval policies ignoring the selected target pipeline](https://gitlab.com/gitlab-org/security/gitlab/-/commit/f53731f424a2ada4a26b6d3268b076916a0775fd) **GitLab Enterprise Edition**
+
+### Security (28 changes)
+
+- [Prevent clearing compliance pipeline path without permission](https://gitlab.com/gitlab-org/security/gitlab/-/commit/eb1b37e3eb85a8e3915d935e507582d0eadf4b31) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7402))
+- [Hide unreadable milestones after group transfer](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5816b296bc334078642499467c50cd39ce08abcd) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7417))
+- [Hide inaccessible groups and deploy keys in protected ref access levels](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c4f47d9a35e4875cbc0ed8c7848a31417210d1ee) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7451))
+- [Apply the email participant cap to Service Desk replies](https://gitlab.com/gitlab-org/security/gitlab/-/commit/dab2f6550f7dc7a93cf4c7cf0e7167b64703da61) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7459))
+- [Stage a mirror's upstream tags outside refs/tags/](https://gitlab.com/gitlab-org/security/gitlab/-/commit/36d58d16f7a125f251a6eca7a60a9c0801787193) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7443))
+- [Check to-do permissions before marking it as done via the REST API](https://gitlab.com/gitlab-org/security/gitlab/-/commit/0c1ebba59229b8d605cf91d447d18ae377650ee4) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7433))
+- [Create merge request to-dos only for users who can read it](https://gitlab.com/gitlab-org/security/gitlab/-/commit/69db1b3f734744388038cfca54b1280b2e22cb24) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7439))
+- [Set Content-Disposition: attachment on all Markdown upload API downloads](https://gitlab.com/gitlab-org/security/gitlab/-/commit/4217c7100639fa0ff417e5a52e91e347b465f37f) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7423))
+- [Diagram proxy sends attachment, sets CSP, filters headers](https://gitlab.com/gitlab-org/security/gitlab/-/commit/4c52d4cd039f80fa6de68d294e9f671aca6d57c1) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7393))
+- [Deny build terminal and erase for policy-injected jobs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c8d2230f2a68db8cbf4fb137d39e5698daa49db9) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7416))
+- [Reject blank Slack app credentials in request checks](https://gitlab.com/gitlab-org/security/gitlab/-/commit/23a6ce83470f21c09492554e351625da1f71d341) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7406))
+- [Enforce instance admin settings when group changes Duo settings value](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5a83181fe75c7e0858f435286006be72203fb132) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7347))
+- [Check both composite identities for protected refs and environments](https://gitlab.com/gitlab-org/security/gitlab/-/commit/0b560a9a39300802bbd4351a10d72610a40f45e1) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7180))
+- [Check contact source permissions and scope CRM migration](https://gitlab.com/gitlab-org/security/gitlab/-/commit/a2dc753eb3b7cfd645135558b115d17e6ba605c5) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7377))
+- [Bound JSON integer pre-scan memory on non-GMP Ruby](https://gitlab.com/gitlab-org/security/gitlab/-/commit/520dcbce106ed3d05cfe5270c84361e71768ddbf) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7387))
+- [Stop Minimal Access users seeing private subgroup content](https://gitlab.com/gitlab-org/security/gitlab/-/commit/02793d5d0b1cdc0ec2b59f6ee043db206d2af79e) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7293))
+- [Limit REST deployment approval summaries to data the user can read](https://gitlab.com/gitlab-org/security/gitlab/-/commit/55ed4ae9bdfeabf8886a187a9d8f0e66f065a021) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7339))
+- [Note the canonical issue only when the user can update it](https://gitlab.com/gitlab-org/security/gitlab/-/commit/009bc80a59a059ab88ed24d065fe1da53aece500) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7367))
+- [Exclude pending members from Duo group access rules](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c27cc8692e64f9f6587a4417f517af8381183178) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7370))
+- [Lock analyzer image and Git variables in scan execution policy jobs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/211dea1acde7eb1655867cf7181e7c476360810c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7185))
+- [Handle invalid SHAs when loading and saving diff notes](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c8b51fe3d7e5db57c5b4943d472c491739225383) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7356))
+- [Enforce directory locks when checking mergeability](https://gitlab.com/gitlab-org/security/gitlab/-/commit/28ab408a9f8048c29c0351456f44d26540bfbbd4) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7304))
+- [Reject a second startRequest on a Duo Workflow connection](https://gitlab.com/gitlab-org/security/gitlab/-/commit/023795b42f01370f6d55fe92c94bb2e233a4e630) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7349))
+- [Limit total blob size in snippet blobs GraphQL resolver](https://gitlab.com/gitlab-org/security/gitlab/-/commit/449692e89120535f24f0351b73c844e830d52d38) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7149))
+- [Evaluate MR pipeline protection against branch refs only](https://gitlab.com/gitlab-org/security/gitlab/-/commit/b6114a89843a08c4a9e1cdf6fee7ae435f2402cc) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7328))
+- [Skip model metadata reuse for self-hosted Duo Workflow Service](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d3fec11993240f972e18ae3ec961bb6c4b032f73) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7296))
+- [Limit the size of response headers read by Gitlab::HTTP](https://gitlab.com/gitlab-org/security/gitlab/-/commit/4d5519e8e2f58542b4a1d50983cb966d7e22195f) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7343))
+- [Ignore caller-supplied Jira account id on Forge subscribe](https://gitlab.com/gitlab-org/security/gitlab/-/commit/53ed35038c768f7d2832263e29a1e8025d48a435)
+
+### Performance (2 changes)
+
+- [Limit the CSV viewer to a fixed number of cells](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1a854f436d4256b4cf118e65f5a3761ff16e1d3b)
+- [Stop line range highlights at the last rendered line](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5b7ac06113b70b860ccb40dd3397484985c6b5c6)
+
+## 19.4.11 (2026-11-24)
+
+### Fixed (2 changes)
+
+- [Log nested counted_by values as the strings labkit keys by](https://gitlab.com/gitlab-org/security/gitlab/-/commit/e049a4852535e50d948d442afba5dd09f09071d4)
+- [Count CI job token Git requests against the user's rate limit](https://gitlab.com/gitlab-org/security/gitlab/-/commit/1dba715330a1cb82fcf32743adf5b6d845005fb2)
+
+### Security (15 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/f78a2db1a954883b2680044727e574f60d9c73a7) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7334))
+- [Validate MCP server OAuth token requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/049e9650e2703956530b9d4c7877de2a9d97dd91) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7323))
+- [Block local network URLs for receptive cluster agents [19.4]](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2cf9b5658b23519d77e825949f25e8c9907dcb36) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7231))
+- [Stop interpreting quick actions in Service Desk email content](https://gitlab.com/gitlab-org/security/gitlab/-/commit/2fa48d99dffaa7c30c086a4d797f9d7d9e74b60d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7238))
+- [Scope work items list filters to declared params](https://gitlab.com/gitlab-org/security/gitlab/-/commit/89752829ddf32b81dcaad4b422de627b2e4a4f84) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7190))
+- [Reject batch suggestions spanning merge requests](https://gitlab.com/gitlab-org/security/gitlab/-/commit/8400bdffc59aa6e9c78cb51116988ce8c264a1f9) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7288))
+- [Limit Sentry client response and Link header size](https://gitlab.com/gitlab-org/security/gitlab/-/commit/890aec220547ac33ea8a1c444bd4713f41e59609) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7279))
+- [Use Gitaly whole diff hash for MR patch IDs](https://gitlab.com/gitlab-org/security/gitlab/-/commit/9e0420d440f96121b0682aa8ded32625b24fc04f) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7273))
+- [Stop JWT sign-in from committing a session cookie](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d581ec6ee48e0063cb20297dcd073c634b7fd9d5) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7145))
+- [Prevent DNS rebinding SSRF on git endpoit validation during import](https://gitlab.com/gitlab-org/security/gitlab/-/commit/8a881729660d6cb8b6974e055097bc3268a2b440) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7177))
+- [Bound on-call rotation length to one year per unit](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d84886f9f812bb06038f83ab6b9d51d52d6cf749) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7268))
+- [Fix quadratic backtracking in dependency proxy route regex](https://gitlab.com/gitlab-org/security/gitlab/-/commit/ef912e82c8fda76bdb9269b0c1d6cd070529cabc) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7125))
+- [Apply policy author approval settings to code owner rules](https://gitlab.com/gitlab-org/security/gitlab/-/commit/8ce66bee3d6b7a1f7d6a3843c90e4e2df79b7e6a) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7153))
+- [Render create_note_email only for checked tokens](https://gitlab.com/gitlab-org/security/gitlab/-/commit/73d1ebfc1c5070144556c5d99085a2a63b4fa206) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7252))
+- [Backport ActiveSupport safe_constantize fix to 19.4](https://gitlab.com/gitlab-org/security/gitlab/-/commit/28fcd9de0fe18fd49f33ce0738d2a190e87cfbf4)
+
+## 19.4.10 (2026-11-19)
+
+### Security (1 change)
+
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/79f294ac241bbcfe5098a52e31205ae0054faf40) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7206))
+
+## 19.4.9 (2026-11-18)
+
+No changes.
+
 ## 19.4.8 (2026-11-16)
 
 ### Security (33 changes)
@@ -5268,6 +5452,13 @@ No changes.
 - [Remove unused scope GpgKey.externally_invalid](https://gitlab.com/gitlab-org/gitlab/-/commit/17fc84dc1904b930720593560e1cd3330fee87b9) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/250217))
 - [Remove audit_event_pat_unseen_ip feature flag](https://gitlab.com/gitlab-org/gitlab/-/commit/32f250d13d781c98f0d6c870ddf6aaa6791e8394) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/246486))
 
+## 19.3.10 (2026-11-24)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/7f64ba1cdeaea5340ebe85ee4b7d5fe9aad8dc8d) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7333))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/c66ea4d8419d53d3cac23c4085aff0099b29c9b6) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7263))
+
 ## 19.3.9 (2026-11-16)
 
 ### Security (34 changes)
@@ -6486,6 +6677,13 @@ No changes.
 - [Do not assume ListCommits cursor is a raw SHA](https://gitlab.com/gitlab-org/gitlab/-/commit/706c1a0edeebc9b7118d7012c8658c707750f9b0) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245333))
 - [Remove FF dap_instance_network_access_controls](https://gitlab.com/gitlab-org/gitlab/-/commit/e0bcb8b341cbe43d04589404c2a806560e29295f) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244957))
 
+## 19.2.11 (2026-11-24)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/81ed960187ea69bee9e14912e233bba063b2445c) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7332))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/6260fc89ce12a50cf46da3c74ede0cac4bf342f0) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7262))
+
 ## 19.2.10 (2026-10-28)
 
 ### Changed (2 changes)
@@ -7610,6 +7808,13 @@ No changes.
 - [Refactor wiki page model tests to improve factory performance](https://gitlab.com/gitlab-org/gitlab/-/commit/dc699f120c26c632556b3b0b9280ec3244f2fc5a) by @gerardo-navarro ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/218029))
 - [Remove unused method EE::ProjectsHelper#paid_duo_tier_for_project](https://gitlab.com/gitlab-org/gitlab/-/commit/1a0c188555670d73d5114f0421ede6b25387ccd1) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/240524))
 - [Drop `push_rule_id` column from `namespaces` table](https://gitlab.com/gitlab-org/gitlab/-/commit/0cf896e7157b152614205d5979e7cfee40ce83cb) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/238105))
+
+## 19.1.11 (2026-11-24)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5e10d0fdce9adc705c7ef968685e68368fa9ba9e) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7331))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/4847794dc57cc87b94f1868e919d83bf23854787) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7261))
 
 ## 19.1.10 (2026-10-28)
 
@@ -8778,6 +8983,13 @@ No changes.
 - [Remove ai_catalog_items_priority_order feature flag](https://gitlab.com/gitlab-org/gitlab/-/commit/3c719be1afd1506f038e8d715d6ef7154c2854ba) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/236530)) **GitLab Enterprise Edition**
 - [Quarantine flaky expose_job_artifacts_in_mr_spec.rb](https://gitlab.com/gitlab-org/gitlab/-/commit/0131444c50a0135906c1d13ccba129c5d8c695e7) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/233934))
 - [Fix non-auto-correctable Style/NumberedParameters offenses](https://gitlab.com/gitlab-org/gitlab/-/commit/9a3ba532c9715bcdfd07fd54cf434c7fcd256229) by @JonstonChan ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/227367))
+
+## 19.0.12 (2026-11-24)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/5f584a43d51b4208e2e678033c2f7e3452189758) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7330))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/d9cef0dedbd12a35f9faeae0af3682cd448972c5) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7260))
 
 ## 19.0.11 (2026-10-28)
 
@@ -9979,6 +10191,17 @@ No changes.
 - [Sync translations from crowdin (2026-04-09)](https://gitlab.com/gitlab-org/gitlab/-/commit/c6534667f1d65993acc2cda1c1270faef72114ea) ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230657))
 - [Fix non-auto-correctable Naming/HeredocDelimiterNaming offenses](https://gitlab.com/gitlab-org/gitlab/-/commit/4eae66671a6afc78181cb1f0e0690e0ab3ed55cb) by @JonstonChan ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/230057))
 - [Fix non-auto-correctable API/DescriptionSummary offenses](https://gitlab.com/gitlab-org/gitlab/-/commit/b3eaf6e2b0537ed21ff2332896b45a760a0a9142) by @JonstonChan ([merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/224288))
+
+## 18.11.15 (2026-11-24)
+
+### Changed (1 change)
+
+- [Use the system CA bundle for gRPC default roots](https://gitlab.com/gitlab-org/security/gitlab/-/commit/32e1107e1dbe3a0dca58ec610ef459b8afa991f6)
+
+### Security (2 changes)
+
+- [Bump gpgme gem to 2.0.27](https://gitlab.com/gitlab-org/security/gitlab/-/commit/965c73d1ddb627dc0a4d2fe625f4ab9db6ed0e8f) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7329))
+- [Validate OpenPGP input before passing it to GPGME](https://gitlab.com/gitlab-org/security/gitlab/-/commit/f5b9650b98f2f71073aa3357efe4d3c0a938f64b) ([merge request](https://gitlab.com/gitlab-org/security/gitlab/-/merge_requests/7267))
 
 ## 18.11.14 (2026-10-27)
 

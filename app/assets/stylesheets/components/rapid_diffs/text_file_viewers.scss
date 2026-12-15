@@ -281,15 +281,20 @@ diff-file:where([data-with-discussion-toggle], [data-line-range-dragging]) .rd-l
 
 // child combinator improves performance of the selector
 // duplicate .rd-hunk-lines-inline selector to override highlighted color
+// stylelint-disable gitlab/no-has -- scoped to one diff row, matches the hover style on keyboard focus
 .rd-hunk-lines-parallel:hover > .rd-line-number:not(:empty),
-.rd-hunk-lines-inline.rd-hunk-lines-inline:hover > .rd-line-number {
+.rd-hunk-lines-parallel:has(> .rd-line-number > .rd-line-link:focus-visible) > .rd-line-number:not(:empty),
+.rd-hunk-lines-inline.rd-hunk-lines-inline:hover > .rd-line-number,
+.rd-hunk-lines-inline.rd-hunk-lines-inline:has(> .rd-line-number > .rd-line-link:focus-visible) > .rd-line-number {
   --rd-line-border-color: var(--code-line-number-hover-border-color, #{$gl-color-purple-200});
   --rd-adjacent-line-border-color: var(--rd-line-border-color);
   --rd-line-background-color: var(--code-line-number-hover-background-color, #{$gl-color-purple-100});
   background-color: var(--rd-line-background-color);
 }
+// stylelint-enable gitlab/no-has
 
-.rd-line-number:hover > .rd-line-link {
+.rd-line-number:hover > .rd-line-link,
+.rd-line-number > .rd-line-link:focus-visible {
   color: var(--code-line-number-hover-color, $gl-color-neutral-600);
 }
 
