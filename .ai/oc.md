@@ -2,7 +2,7 @@
 title: Working in the Unfurl Cloud fork of GitLab
 ---
 
-This is a fork of GitLab 19.3 running as the **`oc` (OneCommons) edition**:
+This is a fork of GitLab 19.7 running as the **`oc` (OneCommons) edition**:
 `Gitlab.oc?` is true and EE code never loads. Fork-local code lives under
 `oc/` — read [Where code goes](#where-code-goes) before adding any.
 
@@ -19,13 +19,14 @@ that upstream generates in EE mode.
 
 The GDK in the parent directory uses mise (`gdk.yml` sets `asdf: opt_out:
 true`), so `mise activate` or `mise exec` provide the tools. Versions come
-from this repository's `.tool-versions` and `.ruby-version` (Ruby 3.3.11, Node
-22) and the GDK's own `.tool-versions` (Postgres 17). If another
-version manager is also installed and its shims win, put mise's Ruby first
-explicitly:
+from this repository's `.tool-versions` and `.ruby-version` (Ruby 3.4.13, Node
+22.23.1) and the GDK's own `.tool-versions` (Postgres 17). `mise.toml` needs
+mise 2026.11.6 or later; an older mise refuses every command in this tree. If
+another version manager is also installed and its shims win, put mise's Ruby
+first explicitly:
 
 ```shell
-export PATH="$HOME/.local/share/mise/installs/ruby/3.3.11/bin:$PATH"
+export PATH="$HOME/.local/share/mise/installs/ruby/3.4.13/bin:$PATH"
 ```
 
 Run `bundle install` once. Lefthook's pre-commit hook runs RuboCop through
@@ -42,26 +43,18 @@ version (mise's `postgres` install has one).
 Most of the fork's Vue code is the `oc-pages` package in the
 [unfurl-gui](https://github.com/onecommons/unfurl-gui) monorepo, pulled in as
 a Git dependency: `"oc-pages": "https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages"`
-in `package.json`, with `yarn.lock` pinning the commit. The `workspace=`
-selector is a Yarn Berry feature, so the fork pins **Yarn 3.8.7** — the same
-release unfurl-gui uses — through `yarnPath` in `.yarnrc.yml` and the vendored
-`.yarn/releases/yarn-3.8.7.cjs`. Upstream's Yarn 1 on `PATH` delegates to it,
-so nothing needs installing; `yarn --version` must print 3.8.7 in this tree.
-Consequences:
+in `package.json`, with `yarn.lock` pinning the commit. Upstream runs Yarn 4
+through corepack (`packageManager` in `package.json`); the fork vendors the
+same release, `.yarn/releases/yarn-4.18.1.cjs`, through `yarnPath` in
+`.yarnrc.yml`, so a Yarn 1 on `PATH` (runners, CNG) hands over to it and
+`yarn --version` prints 4.18.1 in this tree. Yarn 4 refuses a Git dependency
+whose repository `.yarnrc.yml` does not list under `approvedGitRepositories`.
 
 - **The lockfile is regenerated, not merged, at each upstream upgrade**: take
-  upstream's `yarn.lock` and run `yarn install`, which imports it.
-- Berry runs the root package's lifecycle scripts *after* linking and does not
-  run `pre*`/`post*` hooks of ordinary scripts. Upstream's `preinstall` (which
-  deleted `node_modules` when Yarn 1's integrity file was missing) is removed
-  and `prelint:stylelint` is folded into `lint:stylelint`. Its portable shell
-  has no `${VAR:=default}`; the scripts use `${VAR:-default}`.
-- `resolutions` use Berry's `parent/dep` form, not Yarn 1's `**/parent/dep`.
-- `yarn install --frozen-lockfile` (upstream CI) still works;
-  `--pure-lockfile`, which the GDK's `make gitlab-yarn` uses, does not — run
-  `yarn install` by hand after `gdk update`.
-- The build tools skip the EE-only frontend islands in this edition
-  (`scripts/build_frontend_islands`).
+  upstream's `yarn.lock` and run `yarn install`, which adds oc-pages and its
+  dependencies.
+- If the GDK's `make gitlab-yarn` still passes `--pure-lockfile`, a Yarn 1 flag
+  Yarn 4 rejects, run `yarn install` by hand after `gdk update`.
 
 Re-pin to the branch head with `oc/scripts/update-oc-pages.sh`, which commits
 the result. The package's directories are reached through tracked symlinks
@@ -69,8 +62,8 @@ the result. The package's directories are reached through tracked symlinks
 → `node_modules/oc-pages/…`). `config/rspack.config.mjs` sets
 `resolve.symlinks: false`, so rspack sees those files at the symlinked `oc/`
 path rather than their resolved one under `node_modules` — one identity per
-file, which is what the `oc_pages`/`oc_vue_shared` aliases and upstream's Vue 3
-infection scanner are written against. `config/rspack/loader_rules.js` carves
+file, which is what the `oc_pages`/`oc_vue_shared` aliases are written
+against. `config/rspack/loader_rules.js` carves
 the path out of the swc and graphql-tag exclusions (`OC_PAGES_SOURCE`, which
 matches both spellings so a rule keyed to one does not quietly stop applying),
 and `config/rspack/oc_pages.js` loads its bare `.svg` imports as markup.
@@ -86,16 +79,15 @@ sh oc/scripts/link-oc-pages.sh ~/_dev/unfurl-gui
 gdk restart rspack
 ```
 
-The script prints the undo command: a `git restore` of those four symlinks plus
-`rm -f tmp/infection_scanner.json` and another restart. Nothing else changes --
+The script prints the undo command: a `git restore` of those four symlinks and
+another restart. Nothing else changes --
 `package.json` and `yarn.lock` are untouched and no `yarn install` runs, so
 there is no lockfile churn to keep out of a commit.
 
 It works because those directories are already symlinks into
 `node_modules/oc-pages`, and `resolve.symlinks: false` means rspack keeps
 calling the files `oc/app/assets/javascripts/...` whatever they point at, so the
-aliases, the `OC_PAGES_SOURCE` loader rules and the infection scanner all keep
-matching. **Dependencies still come from the pinned package**, because
+aliases and the `OC_PAGES_SOURCE` loader rules keep matching. **Dependencies still come from the pinned package**, because
 dependency resolution is separate from where the source file sits. If your
 working copy adds a dependency the pin lacks, re-pin instead.
 
@@ -114,15 +106,18 @@ nothing the symlinks do not. Berry's `yarn link` is worse: it writes a
 `portal:`, which the node-modules linker rejects here because the checkout's
 `d3`, `marked` and `dompurify` conflict with the versions GitLab uses.
 
-The packages that must stay single copies (`vue`, `vuex`, `vue-router`,
-`vue-apollo`, `vue-demi`, `@gitlab/ui`, `@apollo/client`, `graphql-tag`,
-`lodash`, `jquery`, `mitt`, `js-cookie`) are pinned to the GitLab copies by absolute
-aliases in `config/helpers/aliases.js` either way.
+The packages that must stay single copies are pinned to the GitLab copies
+either way: `vue`, `vuex`, `vue-router`, `vue-apollo` and `vue-demi` by
+upstream's `config/vue3migration/aliases.js`, and `@gitlab/ui`,
+`@apollo/client`, `graphql-tag`, `lodash`, `jquery`, `mitt` and `js-cookie` by
+absolute aliases in `config/helpers/aliases.js`. That file also maps oc-pages'
+`vuex/dist/logger`, which only vuex 3 had, to a shim over vuex 4.
 
 ### Stylesheets
 
-`scripts/frontend/lib/compile_css.mjs` compiles SCSS into `app/assets/builds/`
-(the rspack dev server keeps it running as a watcher). It gives `oc/` the same
+Rspack compiles the stylesheets (`config/rspack/stylesheets.mjs`), taking its
+entry points and load paths from `scripts/frontend/lib/compile_css.mjs`, which
+still builds the mailer CSS into `app/assets/builds/`. It gives `oc/` the same
 hooks as `ee/`: `oc/app/assets/stylesheets` is first on the load path, and
 `_application_base.scss` and `application_dark.scss` import `application_oc`
 and `application_dark_oc`, which resolve to the no-op files under
@@ -131,7 +126,7 @@ and `application_dark_oc`, which resolve to the no-op files under
 `onecommons*.scss` files those two entry points import; a new page bundle goes
 under `oc/app/assets/stylesheets/page_bundles/`.
 
-19.3 puts the color mode class on `<html>`, so dark-mode rules are scoped to
+Since 19.3 the color mode class is on `<html>`, so dark-mode rules are scoped to
 `:root.gl-dark`, never `body.gl-dark`. The fork's look is carried mostly by
 token overrides: the brand tint of the default navigation theme sits on
 `:root.ui-neutral` (15.11 restyled `ui-indigo` the same way), dark mode forces
@@ -142,7 +137,10 @@ inside `.content`) Unfurl blue, exactly as 15.11 did. Prefer overriding a design
 unavoidable, `.stylelintrc` exempts `oc/app/assets/stylesheets` from
 `gitlab/no-gl-class`, as it does upstream's own dark overrides.
 
-The Noto Sans faces are served statically from `public/oc/assets/fonts/`; the
+The Noto Sans faces and the welcome-banner images live under
+`public/-/oc/assets/`, and the SCSS names them by root-relative URL. Rspack
+resolves those against `public/` (`roots` in `urlResolve`), so the build emits
+hashed copies beside the CSS. The
 15.11 styles for views this port does not have yet (login, help, explore,
 dashboard, error pages, mailer) travel with those views when they are ported.
 
@@ -399,7 +397,9 @@ blueprint project to look at (`oc/db/fixtures/development/`).
   (`oc/app/services/oc/...`, `oc/lib/oc/...`, `oc/app/workers/oc/...`).
   `config/application.rb` registers `oc/` the way it registers `ee/` and
   `jh/`: autoload paths, `oc/config/initializers`, `oc/config/routes`,
-  `oc/spec/factories` and `oc/app/assets`.
+  `oc/spec/factories` and `oc/app/assets/{images,javascripts}`. Sprockets 4
+  precompiles only what a manifest links, so `oc/app/assets/config/oc_manifest.js`
+  links every image under `oc/app/assets/images`.
 - Extend upstream classes with a prepended `OC::` module rather than editing
   them. Most upstream classes already end with `prepend_mod_with '...'`, which
   picks up the matching module under `oc/` automatically.
@@ -441,7 +441,9 @@ blueprint project to look at (`oc/db/fixtures/development/`).
 - **AVOID VERBOSE COMMENTS THAT EXPLAIN THE OBVIOUS.** The code says what it
   does; comment only what it cannot — a non-obvious constraint, a reason a
   guard exists. `# OC Change` on its own is the whole comment unless something
-  is genuinely surprising. This applies to commit messages too: say what
+  is genuinely surprising. Above a method, upstream's comment cops accept only
+  YARD tags, so the marker is a note there: `# @note OC Change`, or
+  `# @note OC Change: <why>` with continuation lines indented two spaces. This applies to commit messages too: say what
   changed and why it was needed, once.
 - Commit subjects take an `oc:` prefix and
   [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) form —
@@ -610,15 +612,6 @@ belong at `oc/doc/img/...` and need no code to be served.
 - **Long command output gets truncated** by the `rtk` CLI wrapper, which
   swallows most RSpec and `grep` stdout. Redirect to a file in the scratchpad
   directory and read the file instead of relying on the terminal output.
-- **A Vue 2/3 error nothing explains: delete `tmp/infection_scanner.json`
-  first.** The graph is written to disk and reloaded on every rspack start, and
-  a scan taken while `node_modules` was mid-`yarn install` records import edges
-  as `resolved: null`. Those dependencies then never take `?vue3`, and a
-  Vue-3-only one fails as `export 'Fragment' was not found in 'vue'` — which
-  names Vue, the bundler, and any linked checkout, but never the graph. It
-  survives restarts, so it looks like a code problem and invites elaborate
-  theories. `warnUnclassifiedOcPagesDeps` now prints the affected packages at
-  scan time.
 
 ### Migrations and new tables
 
@@ -794,9 +787,8 @@ which replaces the manual export in cloud-dev-ensemble's
 entries are links to their projects; their archives are carried over from the
 15.11 fork and are not maintained by the task.
 
-Template logos go under `oc/app/assets/images/illustrations/`: sprockets only
-auto-precompiles the root `app/assets`, and `illustrations/*.svg` is one of the
-few globs `config/application.rb` adds.
+Template logos go under `oc/app/assets/images/illustrations/`, which
+`oc/app/assets/config/oc_manifest.js` links for precompilation.
 
 ### Linting
 

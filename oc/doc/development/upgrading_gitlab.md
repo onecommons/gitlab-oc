@@ -2,13 +2,13 @@
 title: Upgrading GitLab
 ---
 
-The OneCommons (`oc`) fork of GitLab is based on GitLab FOSS 19.3. This page explains how the fork is laid out against upstream, how branches work, how upstream changes come in, and how releases are tagged and built.
+The OneCommons (`oc`) fork of GitLab is based on GitLab FOSS 19.7. This page explains how the fork is laid out against upstream, how branches work, how upstream changes come in, and how releases are tagged and built.
 
 ## Repositories
 
 | Repository | Purpose |
 |------------|---------|
-| `github.com/onecommons/gitlab-oc` | This repository, the GitLab 19.3 fork. The `upstream` remote is `https://gitlab.com/gitlab-org/gitlab-foss.git`. |
+| `github.com/onecommons/gitlab-oc` | This repository, the GitLab 19.7 fork. The `upstream` remote is `https://gitlab.com/gitlab-org/gitlab-foss.git`. |
 | `gitlab.com/onecommons/gitlab-foss` | The GitLab-side mirror (remote `mirror`). Release tags are pushed here, and Cloud Native GitLab (CNG) builds the images from it. It shares history with `gitlab-oc`. |
 | `gitlab.com/onecommons/CNG` | Our fork of CNG, the GitLab image build. |
 | `github.com/onecommons/unfurl-gui` | Most of the frontend, consumed as the `oc-pages` package pinned in `yarn.lock`. |
@@ -19,9 +19,9 @@ The earlier 15.11 line lives in `github.com/onecommons/gitlab-uc`, which is base
 
 ## Our fork's relationship with upstream
 
-`main` is upstream's tag `v19.3.0-rc42` (commit `ef0ff4b5d63`, 2026-08-18), the first 19.3 tag on upstream's `19-3-stable` branch, plus the fork's commits, plus the merge of upstream's `v19.3.7`. The `VERSION` file reads `19.3.7`.
+`main` is upstream's tag `v19.3.0-rc42` (commit `ef0ff4b5d63`, 2026-08-18), the first 19.3 tag on upstream's `19-3-stable` branch, plus the fork's commits, plus the merges of later upstream tags. The `VERSION` file names the newest one merged.
 
-The tag `v19.3-base` in our repository marks the upstream commit the 19.3 line started from, `v19.3.0-rc42`. Each version's starting point gets a tag named the same way.
+The tag `v19.3-base` in our repository marks the upstream commit the 19.3 line started from, `v19.3.0-rc42`, and `v19.7-base` marks `v19.7.0-rc42`, where the 19.7 line starts. Each version's starting point gets a tag named the same way.
 
 The fork takes upstream versions by merging them, never by rebasing. Rebasing replaces every fork commit at each upgrade. Release tags, the commits other repositories pin, and CI history would then point at commits that no longer exist on the branch, and every checkout would have to reset. A merge keeps the commits and resolves conflicts once, in the merge commit.
 
@@ -70,9 +70,11 @@ Run `bundle install` because patch releases can change `Gemfile.lock`. If a patc
 
 Upstream's first tag for each minor version is `vX.Y.0-rc42`. GitLab starts release-candidate numbering at 42, then continues with rc43, rc44 and `vX.Y.0`. In `gitlab-foss`, each stable branch continues from the previous one: `v19.2.0` is an ancestor of `v19.3.0-rc42`, and `v19.3.0-rc42` is an ancestor of `v19.4.0-rc42`. The next version's first tag therefore merges directly into a branch that already holds the 19.3.x patches.
 
+Upstream's `master` is no substitute for a version that isn't tagged yet. In `gitlab-foss`, `master` and the stable branches have shared no history since GitLab 12.10, so a merge of `master` conflicts in almost every file. Wait for the `rc42` tag.
+
 An upgrade to a new GitLab version has to redo the following:
 
-- **`yarn.lock`**: Regenerate it instead of merging it. Take upstream's `yarn.lock` and run `yarn install`, which imports it. The fork uses Yarn 3.8.7 through `yarnPath` in `.yarnrc.yml`. Then re-pin `oc-pages` to the head of the `unfurl-gui` branch named in `package.json`. The script commits the change:
+- **`yarn.lock`**: Regenerate it instead of merging it. Take upstream's `yarn.lock` and run `yarn install`, which adds oc-pages and its dependencies. The fork vendors upstream's Yarn release under `.yarn/releases/` and points `yarnPath` in `.yarnrc.yml` at it: replace it when upstream's `packageManager` names a new one. Then re-pin `oc-pages` to the head of the `unfurl-gui` branch named in `package.json`. The script commits the change:
 
   ```shell
   oc/scripts/update-oc-pages.sh
@@ -100,6 +102,18 @@ Only one GitLab version is in use, so there is no stable branch yet: patch relea
 
 1. On `oc-patches`, merge `v19.4-base`, resolve the conflicts, and work through the upgrade checklist. Then promote to `main` as usual.
 1. Merge 19.4.x patch releases into `oc-patches` until 19.5 work begins, and repeat the cycle.
+
+### Skipping minor versions
+
+The fork doesn't have to release every minor version. Merging a later minor's `rc42` tag works the same way, because each stable branch continues from the previous one.
+
+Production's database still has to pass through upstream's required upgrade stops, listed in `config/upgrade_path.yml`. For 19.x they are 19.2, 19.5, 19.8 and 19.11. To skip a stop in the fork, run upstream's own CE images for the stop's newest patch release against the database, keep the site closed until its batched background migrations finish, and then deploy the fork's release. Before that:
+
+- Deploy a fork release that has no migration version in common with the stop's tag.
+- Check that no upstream migration in the range rewrites a table the `oc_*` foreign keys reference.
+- Let the fork's Sidekiq queues drain.
+
+Both checks are under "Migrations and new tables" in [`.ai/oc.md`](https://github.com/onecommons/gitlab-oc/blob/main/.ai/oc.md#migrations-and-new-tables). The upgrade from 19.3 to 19.7 is the first to work this way.
 
 ## Releases
 
