@@ -5,16 +5,16 @@ require 'spec_helper'
 RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state do
   include ::ExclusiveLeaseHelpers
 
-  let(:class_instance) { (Class.new { include ::Gitlab::ExclusiveLeaseHelpers }).new }
+  let(:class_instance) { Class.new { include ::Gitlab::ExclusiveLeaseHelpers }.new }
   let(:unique_key) { SecureRandom.hex(10) }
 
   describe '#in_lock' do
-    subject { class_instance.in_lock(unique_key, **options) {} }
+    subject { class_instance.in_lock(unique_key, **options) { nil } }
 
     let(:options) { {} }
 
     context 'when unique key is not set' do
-      let(:unique_key) {}
+      let(:unique_key) { nil }
 
       it 'raises an error' do
         expect { subject }.to raise_error ArgumentError
@@ -75,7 +75,7 @@ RSpec.describe Gitlab::ExclusiveLeaseHelpers, :clean_gitlab_redis_shared_state d
 
         context 'when lease is granted after retry' do
           it 'yields block with true' do
-            expect(lease).to receive(:try_obtain).exactly(3).times { nil }
+            expect(lease).to receive(:try_obtain).exactly(3).times.and_return(nil)
             expect(lease).to receive(:try_obtain).once { unique_key }
 
             expect { |b| class_instance.in_lock(unique_key, &b) }

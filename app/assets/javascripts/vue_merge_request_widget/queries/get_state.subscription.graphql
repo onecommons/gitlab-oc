@@ -1,14 +1,29 @@
-#import "ee_else_ce/vue_merge_request_widget/queries/states/merge_train_position.fragment.graphql"
-
 subscription getStateSubscription($issuableId: IssuableID!) {
   mergeRequestMergeStatusUpdated(issuableId: $issuableId) {
     ... on MergeRequest {
       id
-      detailedMergeStatus
+      project {
+        id
+        archived
+        onlyAllowMergeIfPipelineSucceeds
+      }
       commitCount
+      preparing @gl_introduced(version: "19.6.0")
       availableAutoMergeStrategies
-
-      ...MergeTrainPosition
+      autoMergeEnabled
+      mergeError
+      state
+      draft
+      userPermissions {
+        canMerge
+      }
+      mergeabilityChecks {
+        identifier
+        status
+      }
+      headPipeline {
+        id
+      }
     }
   }
 }

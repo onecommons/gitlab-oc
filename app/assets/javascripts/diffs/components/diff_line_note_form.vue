@@ -109,7 +109,7 @@ export default {
       };
       const getDiffLines = () => {
         if (this.diffViewType === PARALLEL_DIFF_VIEW_TYPE) {
-          return this.diffLines(this.diffFile).reduce(combineSides, []);
+          return this.diffLines(this.diffFile).reduce((acc, line) => combineSides(acc, line), []);
         }
 
         return this.diffFile[INLINE_DIFF_LINES_KEY];
@@ -265,9 +265,9 @@ export default {
       :autosave-key="autosaveKey"
       :autofocus="false"
       class="diff-comment-form gl-mt-3"
-      @handleFormUpdateAddToReview="addToReview"
+      @handle-form-update-add-to-review="addToReview"
       @cancel-form="handleCancelCommentForm"
-      @handleFormUpdate="handleSaveNote"
+      @handle-form-update="handleSaveNote"
       @handle-suggest-dismissed="setSuggestPopoverDismissed"
     />
   </div>

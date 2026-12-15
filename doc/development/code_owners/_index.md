@@ -70,7 +70,7 @@ The check order is as follows in `EE` (only LFS exists as a non-EE feature):
 ### `ProtectedBranch`
 
 The `ProtectedBranch` model is defined in `app/models/protected_branch.rb` and
-extended in `ee/app/models/concerns/ee/protected_branch.rb`. The EE version includes a column
+extended in `ee/app/models/ee/protected_branch.rb`. The EE version includes a column
 named `require_code_owner_approval` which prevents changes from being pushed directly
 to the branch being protected if the file is listed in `CODEOWNERS`.
 

@@ -31,10 +31,9 @@ RSpec.describe 'a maintainer edits files on a source-branch of an MR from a fork
     click_link 'Changes'
     wait_for_requests
 
-    page.within(first('.js-file-title')) do
-      find('.js-diff-more-actions').click
-      find('.js-edit-blob').click
-    end
+    page.assert_selector('diff-file diff-file-mounted', visible: :all, wait: 10)
+    find('diff-file', match: :first).find('button[aria-label="Show options"]').click
+    click_link 'Edit single file'
 
     wait_for_requests
   end

@@ -1,9 +1,8 @@
-/* eslint-disable import/no-commonjs, no-new */
+/* eslint-disable import-x/no-commonjs, no-new */
 
 import $ from 'jquery';
 import MockAdapter from 'axios-mock-adapter';
 import htmlPipelineSchedulesEditSnippets from 'test_fixtures/snippets/show.html';
-import htmlPipelineSchedulesEditCommit from 'test_fixtures/commit/show.html';
 import * as renderGFMModule from '~/behaviors/markdown/render_gfm';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import { TEST_HOST } from 'helpers/test_constants';
@@ -19,7 +18,6 @@ require('autosize');
 require('~/commons');
 const Notes = require('~/deprecated_notes').default;
 
-const FLASH_TYPE_ALERT = 'alert';
 const NOTES_POST_PATH = /(.*)\/notes\?html=true$/;
 let mockAxios;
 
@@ -27,10 +25,6 @@ window.project_uploads_path = `${TEST_HOST}/uploads`;
 window.gl = window.gl || {};
 gl.utils = gl.utils || {};
 gl.utils.disableButtonIfEmptyField = () => {};
-
-function wrappedDiscussionNote(note) {
-  return `<table><tbody>${note}</tbody></table>`;
-}
 
 describe('Old Notes (~/deprecated_notes.js)', () => {
   beforeEach(() => {
@@ -43,11 +37,6 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
     $.ajax = () => {
       throw new Error('$.ajax should not be called through!');
     };
-
-    // These jQuery+DOM tests are super flaky so increase the timeout to avoid
-    // random failures.
-    // It seems that running tests in parallel increases failure rate.
-    jest.setTimeout(4000);
   });
 
   afterEach(async () => {
@@ -57,6 +46,11 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
 
     await axios.waitForAll().finally(() => mockAxios.restore());
 
+    // The legacy app leaves its delegated submit handler attached after cleanup.
+    $(document).off(
+      'click',
+      'button.js-comment-submit-button, .js-comment-submit-button > button:first-child',
+    );
     resetHTMLFixture();
   });
 
@@ -124,9 +118,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
     });
   });
 
-  // gitlab:quarantine_issue_url=https://gitlab.com/gitlab-org/gitlab/-/issues/208441
-  // eslint-disable-next-line jest/no-disabled-tests
-  describe.skip('mass-quarantined', () => {
+  describe('legacy notes', () => {
     it('loads the Notes class into the DOM', () => {
       expect(Notes).toBeDefined();
       expect(Notes.name).toBe('Notes');
@@ -137,7 +129,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
         jest.spyOn(Notes.prototype, 'postComment');
 
         new Notes('', []);
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
         expect(Notes.prototype.postComment).toHaveBeenCalled();
       });
     });
@@ -156,24 +148,25 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
         expect($('.js-task-list-field.original-task-list').val()).toBe('- [x] Task List Item');
       });
 
-      it('submits an ajax request on tasklist:changed', () => {
+      it('submits the updated task when a checkbox changes', () => {
         jest.spyOn(axios, 'patch');
 
-        const lineNumber = 8;
-        const lineSource = '- [ ] item 8';
-        const index = 3;
-        const checked = true;
+        const { updateUrl } = document.querySelector(
+          '.js-task-list-field.original-task-list',
+        ).dataset;
+        const checkbox = document.querySelector('.task-list-item-checkbox');
+        checkbox.checked = true;
+        checkbox.dispatchEvent(new Event('change', { bubbles: true }));
 
-        $('.js-task-list-container').trigger({
-          type: 'tasklist:changed',
-          detail: { lineNumber, lineSource, index, checked },
-        });
-
-        expect(axios.patch).toHaveBeenCalledWith(undefined, {
+        expect(axios.patch).toHaveBeenCalledWith(updateUrl, {
           note: {
-            note: '',
+            note: '- [x] Task List Item',
             lock_version: undefined,
-            update_task: { index, checked, line_number: lineNumber, line_source: lineSource },
+            update_task: {
+              checked: true,
+              line_source: '- [ ] Task List Item',
+              line_sourcepos: '1:4-1:4',
+            },
           },
         });
       });
@@ -181,49 +174,37 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
 
     describe('comments', () => {
       let notes;
-      let autosizeSpy;
       let textarea;
 
       beforeEach(() => {
         notes = new Notes('', []);
-
-        textarea = $('.js-note-text');
-        textarea.data('autosave', {
-          reset: () => {},
-        });
-        autosizeSpy = jest.fn();
-        $(textarea).on('autosize:update', autosizeSpy);
-
-        jest.spyOn(notes, 'renderNote');
-
-        $('.js-comment-button').on('click', (e) => {
-          const $form = $(this);
-          e.preventDefault();
-          notes.addNote($form, {});
-          notes.reenableTargetFormSubmitButton(e);
-          notes.resetMainTargetForm(e);
-        });
+        textarea = $('.js-main-target-form .js-note-text');
       });
 
-      it('autosizes after comment submission', () => {
-        textarea.text('This is an example comment note');
-        expect(autosizeSpy).not.toHaveBeenCalled();
-        $('.js-comment-button').click();
+      it('autosizes after comment submission', async () => {
+        mockAxios.onPost(NOTES_POST_PATH).reply(HTTP_STATUS_OK, {});
+        const autosizeSpy = jest.fn();
+        textarea.on('autosize:update', autosizeSpy);
+        textarea.val('This is an example comment note');
+
+        await notes.postComment({
+          preventDefault: jest.fn(),
+          target: document.querySelector('.js-comment-submit-button > button:first-child'),
+        });
+
         expect(autosizeSpy).toHaveBeenCalled();
       });
 
-      it('should not place escaped text in the comment box in case of error', () => {
-        const deferred = $.Deferred();
-        jest.spyOn($, 'ajax').mockReturnValueOnce(deferred);
-        $(textarea).text('A comment with `markup`.');
+      it('preserves unescaped comment text when posting fails', async () => {
+        mockAxios.onPost(NOTES_POST_PATH).networkError();
+        textarea.val('A comment with <markup> & `code`.');
 
-        deferred.reject();
-        $('.js-comment-button').click();
+        await notes.postComment({
+          preventDefault: jest.fn(),
+          target: document.querySelector('.js-comment-submit-button > button:first-child'),
+        });
 
-        expect($(textarea).val()).toBe('A comment with `markup`.');
-
-        $.ajax.mockRestore();
-        expect($.ajax.mock).toBeUndefined();
+        expect(textarea.val()).toBe('A comment with <markup> & `code`.');
       });
     });
 
@@ -253,11 +234,12 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
         mockAxios.onPost(NOTES_POST_PATH).reply(HTTP_STATUS_OK, noteEntity);
       });
 
-      it('updates note and resets edit form', () => {
+      it('updates note and resets edit form', async () => {
         jest.spyOn(notes, 'revertNoteEditForm');
         jest.spyOn(notes, 'setupNewNote');
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
+        await waitForPromises();
 
         const $targetNote = $notesContainer.find(`#note_${noteEntity.id}`);
         const updatedNote = { ...noteEntity };
@@ -323,7 +305,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
           html: '<div>heya</div>',
         };
         $notesList = {
-          find: jest.fn(),
+          find: jest.fn(() => $()),
           append: jest.fn(),
         };
         notes = {
@@ -509,7 +491,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
           beforeEach(() => {
             $form.length = 0;
             note.discussion_line_code = 'line_code';
-            note.diff_discussion_html = '<tr></tr>';
+            note.diff_discussion_html = '<tr class="notes_holder"></tr>';
 
             line = document.createElement('div');
             line.id = note.discussion_line_code;
@@ -523,19 +505,18 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
           it('should append to row selected with line_code', () => {
             Notes.prototype.renderDiscussionNote.call(notes, note, $form);
 
-            expect(line.nextSibling.outerHTML).toEqual(
-              wrappedDiscussionNote(note.diff_discussion_html),
-            );
+            expect(line.nextSibling.outerHTML).toEqual(note.diff_discussion_html);
           });
 
           it('sanitizes the output html without stripping leading <tr> or <td> elements', () => {
-            const sanitizedDiscussion = '<tr><td><a>I am a dolphin!</a></td></tr>';
+            const sanitizedDiscussion =
+              '<tr class="notes_holder"><td><a>I am a dolphin!</a></td></tr>';
             note.diff_discussion_html =
-              '<tr><td><a href="javascript:alert(1)">I am a dolphin!</a></td></tr>';
+              '<tr class="notes_holder"><td><a href="javascript:alert(1)">I am a dolphin!</a></td></tr>';
 
             Notes.prototype.renderDiscussionNote.call(notes, note, $form);
 
-            expect(line.nextSibling.outerHTML).toEqual(wrappedDiscussionNote(sanitizedDiscussion));
+            expect(line.nextSibling.outerHTML).toEqual(sanitizedDiscussion);
           });
         });
       });
@@ -564,6 +545,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       beforeEach(() => {
         noteHTML = '<div></div>';
         $notesList = {
+          find: jest.fn(() => $()),
           append: jest.fn(),
         };
 
@@ -603,8 +585,8 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
     });
 
     describe('putEditFormInPlace', () => {
-      it('should call GLForm with GFM parameter passed through', () => {
-        const notes = new Notes('', []);
+      it('passes autocomplete options to the edit form', () => {
+        const notes = new Notes('', [], undefined, { emojis: false });
         const $el = $(`
           <div>
             <form></form>
@@ -613,7 +595,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
 
         notes.putEditFormInPlace($el);
 
-        expect(notes.glForm.enableGFM).toBe('');
+        expect(notes.glForm.enableGFM.emojis).toBe(false);
       });
     });
 
@@ -651,7 +633,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       it('should show placeholder note while new comment is being posted', () => {
         mockNotesPost();
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         expect($notesContainer.find('.note.being-posted').length).toBeGreaterThan(0);
       });
@@ -659,7 +641,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       it('should remove placeholder note when new comment is done posting', async () => {
         mockNotesPost();
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         await waitForPromises();
 
@@ -688,7 +670,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       it('should show actual note element when new comment is done posting', async () => {
         mockNotesPost();
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         await waitForPromises();
 
@@ -698,24 +680,23 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       it('should reset Form when new comment is done posting', async () => {
         mockNotesPost();
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         await waitForPromises();
 
         expect($form.find('textarea.js-note-text').val()).toEqual('');
       });
 
-      it('should show flash error message when new comment failed to be posted', async () => {
+      it('shows an error alert when a comment fails to post', async () => {
         mockNotesPostError();
-        jest.spyOn(notes, 'addFlash');
 
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         await waitForPromises();
 
-        expect(notes.addFlash).toHaveBeenCalled();
-        // JSDom doesn't support the :visible selector yet
-        expect(notes.flashContainer.style.display).not.toBe('none');
+        expect(notes.parentTimeline.find('.gl-alert').text()).toContain(
+          'Your comment could not be submitted!',
+        );
       });
     });
 
@@ -726,8 +707,8 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
           assignee_id: 1,
           emoji_award: '100',
         },
-        errors: {
-          commands_only: ['Commands applied'],
+        quick_actions_status: {
+          messages: 'Commands applied',
         },
         valid: false,
       };
@@ -735,7 +716,6 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       let $notesContainer;
 
       beforeEach(() => {
-        setHTMLFixture(htmlPipelineSchedulesEditCommit);
         mockAxios.onPost(NOTES_POST_PATH).reply(HTTP_STATUS_OK, note);
 
         new Notes('', []);
@@ -752,18 +732,21 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
         };
         $form = $('form.js-main-target-form');
         $notesContainer = $('ul.main-notes-list');
-        $form.find('textarea.js-note-text').val(sampleComment);
+        $form
+          .find('textarea.js-note-text')
+          .attr('data-supports-quick-actions', 'true')
+          .val(sampleComment);
       });
 
       it('should remove quick action placeholder when comment with quick actions is done posting', async () => {
         jest.spyOn(gl.awardsHandler, 'addAwardToEmojiBar');
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
-        expect($notesContainer.find('.note.being-posted')).toHaveLength(1); // Placeholder shown
+        expect($notesContainer.find('.system-note.being-posted')).toHaveLength(1);
 
         await waitForPromises();
 
-        expect($notesContainer.find('.note.being-posted')).toHaveLength(0); // Placeholder removed
+        expect($notesContainer.find('.system-note.being-posted')).toHaveLength(0);
       });
     });
 
@@ -790,7 +773,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       });
 
       it('should show message placeholder including lines starting with slash', async () => {
-        $('.js-comment-button').click();
+        $('.js-comment-submit-button > button:first-child').click();
 
         expect($notesContainer.find('.note.being-posted')).toHaveLength(1); // Placeholder shown
         expect($notesContainer.find('.note-body p').text()).toEqual(sampleComment); // No quick action processing
@@ -802,45 +785,27 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
     });
 
     describe('update comment with script tags', () => {
-      const sampleComment = '<script></script>';
-      const updatedComment = '<script></script>';
-      const note = {
-        id: 1234,
-        html: `<li class="note note-row-1234 timeline-entry" id="note_1234">
-                <div class="note-text">${sampleComment}</div>
-                </li>`,
-        note: sampleComment,
-        valid: true,
-      };
-      let $form;
-      let $notesContainer;
+      it('escapes script tags while the edited comment is being saved', async () => {
+        mockAxios.onPost(NOTES_POST_PATH).networkError();
+        const notes = new Notes('', []);
+        const $editButton = $('.js-note-edit').first();
+        const $note = $editButton.closest('.note');
 
-      beforeEach(() => {
-        mockAxios.onPost(NOTES_POST_PATH).reply(HTTP_STATUS_OK, note);
+        $editButton.click();
+        const $textarea = $note.find('textarea.js-note-text');
+        expect($textarea).toHaveLength(1);
+        $textarea.val('<script>alert(1)</script>');
 
-        new Notes('', []);
-        window.gon.current_username = 'root';
-        window.gon.current_user_fullname = 'Administrator';
-        $form = $('form.js-main-target-form');
-        $notesContainer = $('ul.main-notes-list');
-        $form.find('textarea.js-note-text').html(sampleComment);
-      });
+        notes.updateComment({
+          preventDefault: jest.fn(),
+          target: $note.find('.js-comment-save-button')[0],
+        });
 
-      it('should not render a script tag', async () => {
-        $('.js-comment-button').click();
+        const $noteText = $note.find('.js-task-list-container .note-text');
+        expect($noteText.text()).toBe('<script>alert(1)</script>');
+        expect($noteText.find('script')).toHaveLength(0);
 
         await waitForPromises();
-
-        const $noteEl = $notesContainer.find(`#note_${note.id}`);
-        $noteEl.find('.js-note-edit').click();
-        $noteEl.find('textarea.js-note-text').html(updatedComment);
-        $noteEl.find('.js-comment-save-button').click();
-
-        const $updatedNoteEl = $notesContainer
-          .find(`#note_${note.id}`)
-          .find('.js-task-list-container');
-
-        expect($updatedNoteEl.find('.note-text').text().trim()).toEqual('');
       });
     });
 
@@ -1007,7 +972,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
 
         expect($tempNote.find('.timeline-icon .avatar').attr('src')).toEqual(currentUserAvatar);
         expect($tempNote.find('.timeline-content').hasClass('discussion')).toBe(false);
-        expect($tempNoteHeader.find('.gl-hidden.@sm/panel:gl-inline-block').text().trim()).toEqual(
+        expect($tempNoteHeader.find('[class~="@sm/panel:gl-inline-block"]').text().trim()).toEqual(
           currentUserFullname,
         );
 
@@ -1043,7 +1008,7 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
         });
         const $tempNoteHeader = $tempNote.find('.note-header');
 
-        expect($tempNoteHeader.find('.gl-hidden.@sm/panel:gl-inline-block').text().trim()).toEqual(
+        expect($tempNoteHeader.find('[class~="@sm/panel:gl-inline-block"]').text().trim()).toEqual(
           'Foo &lt;script&gt;alert(&quot;XSS&quot;)&lt;/script&gt;',
         );
       });
@@ -1074,29 +1039,23 @@ describe('Old Notes (~/deprecated_notes.js)', () => {
       });
     });
 
-    describe('appendFlash', () => {
-      it('shows a flash message', () => {
+    describe('addAlert', () => {
+      it('shows an error alert', () => {
         const notes = new Notes('', []);
-        notes.addFlash('Error message', FLASH_TYPE_ALERT, notes.parentTimeline.get(0));
+        notes.addAlert({ message: 'Error message', parent: notes.parentTimeline.get(0) });
 
-        const flash = $('.flash-alert')[0];
-        expect(document.contains(flash)).toBe(true);
-        expect(flash.parentNode.style.display).toBe('block');
+        expect(notes.parentTimeline.find('.gl-alert').text()).toContain('Error message');
       });
     });
 
-    describe('clearFlash', () => {
-      beforeEach(() => {
-        $(document).off('ajax:success');
-      });
-
-      it('hides visible flash message', () => {
+    describe('clearAlert', () => {
+      it('removes the alert', () => {
         const notes = new Notes('', []);
-        notes.addFlash('Error message 1', FLASH_TYPE_ALERT, notes.parentTimeline.get(0));
-        const flash = $('.flash-alert')[0];
-        notes.clearFlash();
-        expect(flash.parentNode.style.display).toBe('none');
-        expect(notes.flashContainer).toBeNull();
+        notes.addAlert({ message: 'Error message', parent: notes.parentTimeline.get(0) });
+
+        notes.clearAlert();
+
+        expect(notes.parentTimeline.find('.gl-alert')).toHaveLength(0);
       });
     });
   });

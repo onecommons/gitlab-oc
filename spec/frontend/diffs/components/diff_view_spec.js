@@ -36,7 +36,7 @@ describe('DiffView', () => {
     };
 
     const stubs = { DiffExpansionCell, DiffRow, DiffCommentCell };
-    return shallowMount(DiffView, { propsData, pinia, stubs });
+    return shallowMount(DiffView, { propsData, global: { plugins: [pinia] }, stubs });
   };
 
   beforeEach(() => {
@@ -85,6 +85,7 @@ describe('DiffView', () => {
         },
       });
       expect(wrapper.findAllComponents(DiffCommentCell)).toHaveLength(total);
+      // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
       expect(wrapper.find(container).findComponent(DiffCommentCell).exists()).toBe(true);
     },
   );

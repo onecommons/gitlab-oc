@@ -16,10 +16,6 @@ class WebHookService
       false
     end
 
-    def internal_server_error?
-      true
-    end
-
     def initialize
       @headers = Gitlab::HTTP::Response::Headers.new({})
       @body = ''
@@ -93,7 +89,10 @@ class WebHookService
       execution_duration: ::Gitlab::Metrics::System.monotonic_time - start_time
     )
 
-    ServiceResponse.success(message: response.body, payload: { http_status: response.code })
+    ServiceResponse.success(
+      message: response.body,
+      payload: { http_status: response.code, response_category: response_category(response) }
+    )
   rescue CustomWebHookTemplateError,
     Gitlab::Json::LimitedEncoder::NumberLimitExceeded => e
     log_execution(
@@ -117,7 +116,12 @@ class WebHookService
       request_data: request_payload
     )
 
-    Gitlab::AppLogger.error("WebHook Error after #{execution_duration.to_i.seconds}s => #{e}")
+    Gitlab::AppLogger.error(
+      message: "WebHook Error",
+      hook_id: hook.id,
+      execution_duration_s: execution_duration,
+      error_message: error_message
+    )
 
     ServiceResponse.error(message: error_message, payload: error_payload(e))
   end
@@ -191,7 +195,9 @@ class WebHookService
     }
 
     if @force # executed as part of test - run log-execution inline.
-      ::WebHooks::LogExecutionService.new(hook: hook, log_data: log_data, response_category: category).execute
+      ::WebHooks::LogExecutionService
+        .new(hook: hook, log_data: log_data, response_category: category, force: true)
+        .execute
     else
       queue_log_execution_with_retry(log_data, category)
     end

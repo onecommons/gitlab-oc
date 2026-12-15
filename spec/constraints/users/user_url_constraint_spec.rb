@@ -16,12 +16,20 @@ RSpec.describe Users::UserUrlConstraint do
       let(:request) { build_request('') }
 
       it { expect(subject.matches?(request)).to be_falsey }
+
+      context 'existence_check is false' do
+        it { expect(subject.matches?(request, existence_check: false)).to be_falsey }
+      end
     end
 
     context 'invalid request' do
       let(:request) { build_request('foo') }
 
       it { expect(subject.matches?(request)).to be_falsey }
+
+      context 'existence_check is false' do
+        it { expect(subject.matches?(request, existence_check: false)).to be_truthy }
+      end
     end
 
     context 'when the request matches a redirect route' do

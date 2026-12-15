@@ -6,11 +6,13 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
   let_it_be(:exportable) { create(:project) }
   let_it_be(:hex) { '123' }
 
+  let(:offline) { false }
+
   before do
     allow(SecureRandom).to receive(:hex).and_return(hex)
   end
 
-  subject { described_class.new(exportable) }
+  subject { described_class.new(exportable, offline: offline) }
 
   describe 'portable_tree' do
     it 'returns portable tree' do
@@ -37,8 +39,34 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
       expect(subject.portable_relations).to include('max_iids')
     end
 
-    it 'does not include skipped relations' do
-      expect(subject.portable_relations).not_to include('project_members', 'group_members')
+    it 'excludes project and group members for direct transfer' do
+      expect(subject.portable_relations).not_to include('project_members')
+      expect(subject.portable_relations).not_to include('group_members')
+    end
+
+    it 'excludes snippet repositories for direct transfer' do
+      expect(subject.portable_relations).not_to include('snippet_repositories')
+    end
+
+    it 'excludes wiki for direct transfer' do
+      expect(subject.portable_relations).not_to include('wiki')
+    end
+
+    context 'when exporting for offline transfer' do
+      let(:offline) { true }
+
+      it 'includes project members and excludes group members' do
+        expect(subject.portable_relations).to include('project_members')
+        expect(subject.portable_relations).not_to include('group_members')
+      end
+
+      it 'includes snippet repositories' do
+        expect(subject.portable_relations).to include('snippet_repositories')
+      end
+
+      it 'includes wiki' do
+        expect(subject.portable_relations).to include('wiki')
+      end
     end
   end
 
@@ -70,18 +98,22 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
     it 'returns included keys for relation' do
       expect(subject.relation_included_keys('project')).to include('approvals_before_merge')
     end
+
+    it 'includes names for exported members' do
+      expect(subject.relation_included_keys('user')).to include('id', 'name')
+    end
   end
 
   describe '#tree_relation?' do
     context 'when it is a tree relation' do
       it 'returns true' do
-        expect(subject.tree_relation?('labels')).to eq(true)
+        expect(subject.tree_relation?('labels')).to be(true)
       end
     end
 
     context 'when it is not a tree relation' do
       it 'returns false' do
-        expect(subject.tree_relation?('example')).to eq(false)
+        expect(subject.tree_relation?('example')).to be(false)
       end
     end
   end
@@ -89,13 +121,13 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
   describe '#file_relation?' do
     context 'when it is a file relation' do
       it 'returns true' do
-        expect(subject.file_relation?('uploads')).to eq(true)
+        expect(subject.file_relation?('uploads')).to be(true)
       end
     end
 
     context 'when it is not a file relation' do
       it 'returns false' do
-        expect(subject.file_relation?('example')).to eq(false)
+        expect(subject.file_relation?('example')).to be(false)
       end
     end
   end
@@ -106,23 +138,23 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
     context 'when the relation has user contribitions' do
       let(:relation) { 'issues' }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when the relation does not have user contribitions' do
       let(:relation) { 'labels' }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 
   describe '#user_contributions_relation?' do
     it 'returns true for the user_contributions relation' do
-      expect(subject.user_contributions_relation?('user_contributions')).to eq(true)
+      expect(subject.user_contributions_relation?('user_contributions')).to be(true)
     end
 
     it 'returns false for non user_contributions relations' do
-      expect(subject.user_contributions_relation?('milestones')).to eq(false)
+      expect(subject.user_contributions_relation?('milestones')).to be(false)
     end
   end
 
@@ -142,7 +174,9 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
 
   describe '#file_relations' do
     it 'returns project file relations' do
-      expect(subject.file_relations).to contain_exactly('uploads', 'lfs_objects', 'repository', 'design')
+      expect(subject.file_relations).to contain_exactly(
+        'uploads', 'lfs_objects', 'repository', 'design', 'snippet_repositories', 'wiki'
+      )
     end
   end
 
@@ -162,46 +196,58 @@ RSpec.describe BulkImports::FileTransfer::ProjectConfig, feature_category: :impo
 
   describe '#commit_notes_export_via_git?' do
     context 'when relation is commit_notes' do
-      it { expect(subject.commit_notes_export_via_git?('commit_notes')).to eq(true) }
+      it { expect(subject.commit_notes_export_via_git?('commit_notes')).to be(true) }
     end
 
     context 'when relation is not commit_notes' do
-      it { expect(subject.commit_notes_export_via_git?('issues')).to eq(false) }
+      it { expect(subject.commit_notes_export_via_git?('issues')).to be(false) }
     end
   end
 
   describe '#max_iids_relation?' do
     it 'returns true for max_iids' do
-      expect(subject.max_iids_relation?('max_iids')).to eq(true)
+      expect(subject.max_iids_relation?('max_iids')).to be(true)
     end
 
     it 'returns false for other relations' do
-      expect(subject.max_iids_relation?('issues')).to eq(false)
+      expect(subject.max_iids_relation?('issues')).to be(false)
     end
   end
 
   describe '#batchable_relation?' do
     context 'when relation is batchable' do
       it 'returns true' do
-        expect(subject.batchable_relation?('issues')).to eq(true)
+        expect(subject.batchable_relation?('issues')).to be(true)
       end
     end
 
     context 'when relation is not batchable' do
       it 'returns false' do
-        expect(subject.batchable_relation?('project_feature')).to eq(false)
+        expect(subject.batchable_relation?('project_feature')).to be(false)
       end
+    end
+
+    context 'when relation is snippet_repositories' do
+      subject(:batchable) { described_class.new(exportable).batchable_relation?('snippet_repositories') }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when relation is wiki' do
+      subject(:batchable) { described_class.new(exportable).batchable_relation?('wiki') }
+
+      it { is_expected.to be(false) }
     end
 
     context 'when relation is not listed as portable' do
       it 'returns false' do
-        expect(subject.batchable_relation?('foo')).to eq(false)
+        expect(subject.batchable_relation?('foo')).to be(false)
       end
     end
 
     context 'when relation is commit_notes' do
       it 'returns true (overrides the reflect_on_association check for the method-defined relation)' do
-        expect(subject.batchable_relation?('commit_notes')).to eq(true)
+        expect(subject.batchable_relation?('commit_notes')).to be(true)
       end
     end
   end

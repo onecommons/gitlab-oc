@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitaly::Server do
+RSpec.describe Gitaly::Server, feature_category: :gitaly do
   let(:server) { described_class.new('default') }
 
   describe '.all' do
@@ -73,9 +73,7 @@ RSpec.describe Gitaly::Server do
     let(:storage_status) { double('storage_status') }
 
     before do
-      allow(storage_status).to receive(:storage_name).and_return('default')
-      allow(storage_status).to receive(:available).and_return(disk_available)
-      allow(storage_status).to receive(:used).and_return(disk_used)
+      allow(storage_status).to receive_messages(storage_name: 'default', available: disk_available, used: disk_used)
       response = double("response")
       allow(response).to receive(:storage_statuses).and_return([storage_status])
       allow_next_instance_of(Gitlab::GitalyClient::ServerService) do |instance|
@@ -124,10 +122,19 @@ RSpec.describe Gitaly::Server do
       '594c3ea3e0e5540e5915bd1c49713a0381459dd6' | '1.55.6-45-g594c3ea3' | true
       '594c3ea3e0e5540e5915bd1c49713a0381459dd6' | '1.55.6-46-gabc123ff' | false
       '594c3ea3e0e5540e5915bd1c49713a0381459dd6' | '1.55.6'              | false
+      # Linux package builds from a shallow clone append `-g<revision>` to the
+      # version (gitlab-org/gitaly!9173). Tagged release:
+      '19.4.1'                                   | '19.4.1-g7985a4e'     | true
+      '19.4.2'                                   | '19.4.1-g7985a4e'     | false
+      '19.4.1'                                   | '19.4.1-rc1-g7985a4e' | false
+      # Auto-deploy with a pre-release version:
+      '5a2cb573a3ab204375ee8dc0b660116c9bf2c651' | '19.5.0-rc2-g5a2cb57' | true
+      '5a2cb573a3ab204375ee8dc0b660116c9bf2c651' | '19.5.0-rc2-gabc1234' | false
+      '19.4.1'                                   | '19.4.1-gnothex'      | false
     end
 
     with_them do
-      it do
+      it 'returns whether the server version matches the expected version' do
         allow(Gitlab::GitalyClient).to receive(:expected_server_version).and_return(expected_version)
         allow(server).to receive(:server_version).and_return(server_version)
 
@@ -168,6 +175,39 @@ RSpec.describe Gitaly::Server do
     end
   end
 
+  describe '#address' do
+    let(:gitaly_address) { 'tcp://gitaly.example.com:8075' }
+    let(:gitway_address) { 'tcp://gitway.example.com:8075' }
+
+    before do
+      stub_storage_settings(
+        'default' => { 'gitaly_address' => gitaly_address, 'gitway_address' => gitway_address }
+      )
+    end
+
+    # The page shows this next to disk and replication stats read from the node, so naming the
+    # gitway hop here would leave an admin correlating two different machines.
+    context 'when the storage is routed through gitway' do
+      before do
+        stub_feature_flags(route_gitaly_through_gitway: true)
+      end
+
+      it 'still reports the Gitaly node address' do
+        expect(server.address).to eq(gitaly_address)
+      end
+    end
+
+    context 'when the storage is not routed through gitway' do
+      before do
+        stub_feature_flags(route_gitaly_through_gitway: false)
+      end
+
+      it 'reports the Gitaly node address' do
+        expect(server.address).to eq(gitaly_address)
+      end
+    end
+  end
+
   describe 'replication_factor' do
     context 'when examining for a given server' do
       let(:storage_status) { double('storage_status', storage_name: 'default') }
@@ -179,7 +219,7 @@ RSpec.describe Gitaly::Server do
         end
       end
 
-      it do
+      it 'returns the replication factor of the server storage' do
         allow(storage_status).to receive(:replication_factor).and_return(2)
         expect(server.replication_factor).to eq(2)
       end

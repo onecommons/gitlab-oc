@@ -207,5 +207,13 @@ RSpec.describe Ci::RunnerTagging, feature_category: :runner_core do
         end
       end
     end
+
+    describe '.scoped_taggables_in_partition' do
+      it 'correlates on the runner type so Postgres can prune partitions' do
+        expect(described_class.scoped_taggables_in_partition.to_sql.delete('"')).to include(
+          'ci_runner_taggings.runner_id = ci_runners.id AND ci_runner_taggings.runner_type = ci_runners.runner_type'
+        )
+      end
+    end
   end
 end

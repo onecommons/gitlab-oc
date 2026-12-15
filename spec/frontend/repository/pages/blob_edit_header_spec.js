@@ -9,11 +9,14 @@ import {
   HTTP_STATUS_FORBIDDEN,
 } from '~/lib/utils/http_status';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import BlobEditHeader from '~/repository/pages/blob_edit_header.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import { stubComponent } from 'helpers/stub_component';
 import * as redirectUtils from '~/repository/utils/blob_edit_redirect_utils';
+import { saveAlertToLocalStorage } from '~/lib/utils/local_storage_alert';
+import { VARIANT_INFO } from '~/alert';
 
 jest.mock('~/alert');
 jest.mock('~/lib/utils/local_storage_alert');
@@ -35,8 +38,10 @@ describe('BlobEditHeader', () => {
   let visitUrlSpy;
 
   const content = 'some \r\n content \n';
+  const showModal = jest.fn();
 
   const mockEditor = {
+    editorReady: Promise.resolve(),
     getFileContent: jest.fn().mockReturnValue(content),
     getOriginalFilePath: jest.fn().mockReturnValue('test.js'),
     filepathFormMediator: {
@@ -66,13 +71,14 @@ describe('BlobEditHeader', () => {
         targetProjectId: 123,
         targetProjectPath: 'gitlab-org/gitlab',
         nextForkBranchName: null,
+        forkStartProjectId: null,
         ...provided,
       },
       stubs: {
         PageHeading,
         CommitChangesModal: stubComponent(CommitChangesModal, {
           methods: {
-            show: jest.fn(),
+            show: showModal,
           },
         }),
       },
@@ -82,7 +88,7 @@ describe('BlobEditHeader', () => {
   beforeEach(() => {
     window.gon = { api_version: 'v4' };
 
-    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl');
+    visitUrlSpy = jest.spyOn(urlUtility, 'visitUrl').mockImplementation(() => {});
     mock = new MockAdapter(axios);
     createWrapper();
   });
@@ -123,9 +129,37 @@ describe('BlobEditHeader', () => {
     expect(buttons.at(1).text()).toBe('Commit changes');
   });
 
-  it('retrieves edit content, when opening the modal', () => {
-    clickCommitChangesButton();
+  it('retrieves edit content, when opening the modal', async () => {
+    await clickCommitChangesButton();
     expect(mockEditor.getFileContent).toHaveBeenCalled();
+  });
+
+  describe('when the commit button is clicked before the editor has loaded', () => {
+    let resolveEditorReady;
+
+    beforeEach(() => {
+      mockEditor.editorReady = new Promise((resolve) => {
+        resolveEditorReady = resolve;
+      });
+      createWrapper();
+    });
+
+    afterEach(() => {
+      mockEditor.editorReady = Promise.resolve();
+    });
+
+    it('waits for the editor and then opens the modal', async () => {
+      await clickCommitChangesButton();
+
+      expect(mockEditor.getFileContent).not.toHaveBeenCalled();
+      expect(showModal).not.toHaveBeenCalled();
+
+      resolveEditorReady();
+      await waitForPromises();
+
+      expect(mockEditor.getFileContent).toHaveBeenCalled();
+      expect(showModal).toHaveBeenCalled();
+    });
   });
 
   it('opens commit changes modal with correct props', () => {
@@ -167,8 +201,8 @@ describe('BlobEditHeader', () => {
     });
 
     describe('when submitting the form', () => {
-      beforeEach(() => {
-        clickCommitChangesButton();
+      beforeEach(async () => {
+        await clickCommitChangesButton();
       });
 
       it('shows confirmation message on cancel button', () => {
@@ -246,7 +280,7 @@ describe('BlobEditHeader', () => {
 
         createWrapper();
 
-        clickCommitChangesButton();
+        await clickCommitChangesButton();
 
         mock.onPut().replyOnce(HTTP_STATUS_OK, {
           branch: 'main', // Same as originalBranch
@@ -281,7 +315,7 @@ describe('BlobEditHeader', () => {
           },
         });
 
-        clickCommitChangesButton();
+        await clickCommitChangesButton();
         mock.onPut().replyOnce(HTTP_STATUS_OK, {
           branch: 'main', // Same as originalBranch
           file_path: 'test.js',
@@ -314,6 +348,35 @@ describe('BlobEditHeader', () => {
 
         // Restore original location
         window.location = originalLocation;
+      });
+
+      it('on submit with "Create a merge request" checked, saves success message and redirects to merge request creation', async () => {
+        mock.onPut().replyOnce(HTTP_STATUS_OK, {
+          branch: 'feature',
+          file_path: 'test.js',
+        });
+
+        const formData = new FormData();
+        formData.append('commit_message', 'Test commit');
+        formData.append('branch_name', 'feature');
+        formData.append('original_branch', 'main');
+        formData.append('create_merge_request', '1');
+        findCommitChangesModal().vm.$emit('submit-form', formData);
+        await axios.waitForAll();
+
+        expect(saveAlertToLocalStorage).toHaveBeenCalledWith({
+          message:
+            'Your %{changesLinkStart}changes%{changesLinkEnd} have been committed successfully. You can now submit a merge request to get this change into the original branch.',
+          messageLinks: {
+            changesLink: 'http://test.host/gitlab-org/gitlab/-/blob/feature/test.js',
+          },
+          variant: VARIANT_INFO,
+        });
+        expect(redirectUtils.redirectToCreateMergeRequest).toHaveBeenCalledWith({
+          newMergeRequestPath: 'merge_request/new/123',
+          sourceBranch: 'feature',
+        });
+        expect(redirectUtils.redirectToBlobWithAlert).not.toHaveBeenCalled();
       });
 
       describe('error handling', () => {
@@ -370,11 +433,11 @@ describe('BlobEditHeader', () => {
       });
 
       describe('when renaming a file', () => {
-        beforeEach(() => {
+        beforeEach(async () => {
           // Mock the editor to return a different file path to trigger rename logic
           mockEditor.filepathFormMediator.$filenameInput.val.mockReturnValue('renamed_test.js');
           mockEditor.getOriginalFilePath.mockReturnValue('test.js');
-          clickCommitChangesButton();
+          await clickCommitChangesButton();
         });
 
         afterEach(() => {
@@ -462,6 +525,64 @@ describe('BlobEditHeader', () => {
         });
       });
 
+      describe('when editing at a commit SHA', () => {
+        const sha = 'b83d6e391c22777fca1ed3012fce84f633d7fed0';
+
+        const submitAtSha = async ({ createMergeRequest }) => {
+          createWrapper({ provided: { originalBranch: sha, canPushToBranch: false } });
+          await clickCommitChangesButton();
+          mock.onPost().replyOnce(HTTP_STATUS_OK, { branch: 'new-branch' });
+
+          const formData = new FormData();
+          formData.append('commit_message', 'Test commit');
+          formData.append('branch_name', 'new-branch');
+          formData.append('original_branch', sha);
+          if (createMergeRequest) formData.append('create_merge_request', '1');
+
+          findCommitChangesModal().vm.$emit('submit-form', formData);
+          await axios.waitForAll();
+        };
+
+        it('commits to a new branch in the project, started from the commit', async () => {
+          await submitAtSha({ createMergeRequest: true });
+
+          expect(mock.history.put).toHaveLength(0);
+          expect(mock.history.post[0].url).toBe('/api/v4/projects/123/repository/commits');
+          const data = JSON.parse(mock.history.post[0].data);
+          expect(data).toMatchObject({ branch: 'new-branch', start_sha: sha });
+          expect(data).not.toHaveProperty('start_branch');
+        });
+
+        it('redirects to merge request creation in the project, not a fork', async () => {
+          await submitAtSha({ createMergeRequest: true });
+
+          expect(redirectUtils.redirectToCreateMergeRequest).toHaveBeenCalledWith({
+            newMergeRequestPath: 'merge_request/new/123',
+            sourceBranch: 'new-branch',
+          });
+          expect(redirectUtils.redirectToForkMergeRequest).not.toHaveBeenCalled();
+        });
+
+        it('redirects to the new branch when no merge request is requested', async () => {
+          await submitAtSha({ createMergeRequest: false });
+
+          expect(redirectUtils.redirectToBlobWithAlert).toHaveBeenCalledWith(
+            expect.objectContaining({ resultingBranch: 'new-branch', isNewBranch: true }),
+          );
+          expect(redirectUtils.redirectToForkMergeRequest).not.toHaveBeenCalled();
+        });
+
+        it('says the merge request goes into the default branch', async () => {
+          await submitAtSha({ createMergeRequest: false });
+
+          const { successMessageFn } = redirectUtils.redirectToBlobWithAlert.mock.calls[0][0];
+
+          expect(successMessageFn(true, true)).toContain(
+            'You can now submit a merge request to get this change into the default branch.',
+          );
+        });
+      });
+
       describe('when working on a fork', () => {
         beforeEach(async () => {
           createWrapper({
@@ -470,14 +591,12 @@ describe('BlobEditHeader', () => {
               targetProjectId: 456,
               targetProjectPath: 'user/gitlab-fork',
               nextForkBranchName: 'patch-1',
+              forkStartProjectId: 123,
             },
           });
 
-          clickCommitChangesButton();
-          mock.onPut().replyOnce(HTTP_STATUS_OK, {
-            branch: 'patch-1',
-            file_path: 'test.js',
-          });
+          await clickCommitChangesButton();
+          mock.onPost().replyOnce(HTTP_STATUS_OK, {});
 
           const formData = new FormData();
           formData.append('commit_message', 'Test commit');
@@ -489,12 +608,19 @@ describe('BlobEditHeader', () => {
           await axios.waitForAll();
         });
 
-        it('on submit, redirects to merge request creation', () => {
-          expect(mock.history.put).toHaveLength(1);
-          expect(mock.history.put[0].url).toBe('/api/v4/projects/456/repository/files/test.js');
-          const putData = JSON.parse(mock.history.put[0].data);
-          expect(putData.content).toBe(content);
+        it('commits to the fork with a new branch started from the upstream project', () => {
+          expect(mock.history.put).toHaveLength(0);
+          expect(mock.history.post).toHaveLength(1);
+          expect(mock.history.post[0].url).toBe('/api/v4/projects/456/repository/commits');
+          expect(JSON.parse(mock.history.post[0].data)).toMatchObject({
+            branch: 'patch-1',
+            start_branch: 'main',
+            start_project: 123,
+            actions: [expect.objectContaining({ action: 'update', file_path: 'test.js' })],
+          });
+        });
 
+        it('on submit, redirects to merge request creation', () => {
           expect(redirectUtils.redirectToForkMergeRequest).toHaveBeenCalledWith({
             url: window.location.href,
             forkProjectPath: 'user/gitlab-fork',
@@ -503,6 +629,85 @@ describe('BlobEditHeader', () => {
             targetBranch: 'main',
           });
           expect(redirectUtils.redirectToBlobWithAlert).not.toHaveBeenCalled();
+        });
+
+        it('saves the success message for the merge request page', () => {
+          expect(saveAlertToLocalStorage).toHaveBeenCalledWith({
+            message:
+              'Your %{changesLinkStart}changes%{changesLinkEnd} have been committed successfully. You can now submit a merge request to get this change into the original project.',
+            messageLinks: {
+              changesLink: 'http://test.host/user/gitlab-fork/-/blob/patch-1/test.js',
+            },
+            variant: VARIANT_INFO,
+          });
+        });
+      });
+
+      describe('when a developer cannot push to the protected branch of the same project', () => {
+        const submitToNewBranch = async ({ createMergeRequest }) => {
+          createWrapper({ provided: { canPushToBranch: false } });
+          await clickCommitChangesButton();
+          mock.onPut().replyOnce(HTTP_STATUS_OK, { branch: 'patch-1', file_path: 'test.js' });
+
+          const formData = new FormData();
+          formData.append('commit_message', 'Test commit');
+          formData.append('branch_name', 'patch-1');
+          formData.append('original_branch', 'main');
+          if (createMergeRequest) formData.append('create_merge_request', '1');
+
+          findCommitChangesModal().vm.$emit('submit-form', formData);
+          await axios.waitForAll();
+        };
+
+        it('saves a success message that points to the original branch', async () => {
+          await submitToNewBranch({ createMergeRequest: true });
+
+          expect(saveAlertToLocalStorage).toHaveBeenCalledWith(
+            expect.objectContaining({
+              message:
+                'Your %{changesLinkStart}changes%{changesLinkEnd} have been committed successfully. You can now submit a merge request to get this change into the original branch.',
+            }),
+          );
+        });
+
+        it('passes a success message that points to the original branch when not creating a merge request', async () => {
+          await submitToNewBranch({ createMergeRequest: false });
+
+          const { successMessageFn } = redirectUtils.redirectToBlobWithAlert.mock.calls[0][0];
+          expect(successMessageFn(true, true)).toBe(
+            'Your %{changesLinkStart}changes%{changesLinkEnd} have been committed successfully. You can now submit a merge request to get this change into the original branch.',
+          );
+        });
+      });
+
+      describe('when working on a fork that was not forked directly from the project', () => {
+        beforeEach(async () => {
+          createWrapper({
+            provided: {
+              canPushToBranch: false,
+              targetProjectId: 456,
+              targetProjectPath: 'user/gitlab-fork',
+              nextForkBranchName: 'patch-1',
+            },
+          });
+
+          await clickCommitChangesButton();
+          mock.onPut().replyOnce(HTTP_STATUS_OK, {});
+
+          const formData = new FormData();
+          formData.append('commit_message', 'Test commit');
+          formData.append('branch_name', 'patch-1');
+          formData.append('original_branch', 'main');
+
+          findCommitChangesModal().vm.$emit('submit-form', formData);
+          await axios.waitForAll();
+        });
+
+        it('commits to the fork with the Repository Files API', () => {
+          expect(mock.history.post).toHaveLength(0);
+          expect(mock.history.put).toHaveLength(1);
+          expect(mock.history.put[0].url).toBe('/api/v4/projects/456/repository/files/test.js');
+          expect(JSON.parse(mock.history.put[0].data)).not.toHaveProperty('start_project');
         });
       });
 
@@ -514,14 +719,12 @@ describe('BlobEditHeader', () => {
               targetProjectId: 456,
               targetProjectPath: 'user/gitlab-fork',
               nextForkBranchName: 'patch-1',
+              forkStartProjectId: 123,
             },
           });
 
-          clickCommitChangesButton();
-          mock.onPut().replyOnce(HTTP_STATUS_OK, {
-            branch: 'patch-1',
-            file_path: 'test.js',
-          });
+          await clickCommitChangesButton();
+          mock.onPost().replyOnce(HTTP_STATUS_OK, {});
 
           // NOT appending create_merge_request - simulates unchecked checkbox
           await submitForm();
@@ -531,7 +734,7 @@ describe('BlobEditHeader', () => {
           expect(redirectUtils.redirectToBlobWithAlert).toHaveBeenCalledWith({
             url: window.location.href,
             resultingBranch: 'patch-1',
-            responseData: { branch: 'patch-1', file_path: 'test.js' },
+            responseData: {},
             formData: expect.objectContaining({
               file_path: 'test.js',
               file: content,
@@ -554,11 +757,12 @@ describe('BlobEditHeader', () => {
               targetProjectId: 456,
               targetProjectPath: 'user/gitlab-fork',
               nextForkBranchName: 'patch-1',
+              forkStartProjectId: 123,
             },
           });
           mockEditor.filepathFormMediator.$filenameInput.val.mockReturnValue('renamed_test.js');
           mockEditor.getOriginalFilePath.mockReturnValue('test.js');
-          clickCommitChangesButton();
+          await clickCommitChangesButton();
           mock.onPost().replyOnce(HTTP_STATUS_OK, {});
 
           const formData = new FormData();
@@ -579,6 +783,11 @@ describe('BlobEditHeader', () => {
         it('redirects to merge request creation page after renaming file', () => {
           expect(mock.history.post).toHaveLength(1);
           expect(mock.history.post[0].url).toBe('/api/v4/projects/456/repository/commits');
+          expect(JSON.parse(mock.history.post[0].data)).toMatchObject({
+            start_branch: 'main',
+            start_project: 123,
+            actions: [expect.objectContaining({ action: 'move', previous_path: 'test.js' })],
+          });
           expect(redirectUtils.redirectToForkMergeRequest).toHaveBeenCalledWith({
             url: window.location.href,
             forkProjectPath: 'user/gitlab-fork',
@@ -604,7 +813,7 @@ describe('BlobEditHeader', () => {
     });
 
     it('on submit, redirects to the new file', async () => {
-      clickCommitChangesButton();
+      await clickCommitChangesButton();
       mock.onPost('/update').reply(HTTP_STATUS_OK, { filePath: '/new/file' });
       await submitForm();
 
@@ -616,10 +825,10 @@ describe('BlobEditHeader', () => {
   });
 
   describe('validation', () => {
-    it('toggles validation error when filename is empty', () => {
+    it('toggles validation error when filename is empty', async () => {
       mockEditor.filepathFormMediator.$filenameInput.val.mockReturnValue(null);
       createWrapper();
-      clickCommitChangesButton();
+      await clickCommitChangesButton();
 
       expect(mockEditor.filepathFormMediator.toggleValidationError).toHaveBeenCalledWith(true);
     });

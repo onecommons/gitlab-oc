@@ -71,6 +71,16 @@ RSpec.describe Achievements::AwardService, feature_category: :user_profile do
         expect(response.payload.show_on_profile).to be(false)
       end
 
+      context 'when achievements are automatically accepted for the instance' do
+        before do
+          stub_application_setting(auto_accept_awarded_achievements: true)
+        end
+
+        it 'awards the achievement with show_on_profile set to true' do
+          expect(response.payload.show_on_profile).to be(true)
+        end
+      end
+
       context 'with an award_message' do
         let(:award_message) { 'Awarded for outstanding contribution' }
 
@@ -85,11 +95,10 @@ RSpec.describe Achievements::AwardService, feature_category: :user_profile do
       end
 
       context 'when the achievement is not persisted' do
-        let(:user_achievement) { instance_double('Achievements::UserAchievement') }
+        let(:user_achievement) { instance_double(Achievements::UserAchievement) }
 
         it 'returns the correct error' do
-          allow(user_achievement).to receive(:persisted?).and_return(false)
-          allow(user_achievement).to receive(:errors).and_return(nil)
+          allow(user_achievement).to receive_messages(persisted?: false, errors: nil)
           allow(Achievements::UserAchievement).to receive(:create).and_return(user_achievement)
 
           expect(response).to be_error

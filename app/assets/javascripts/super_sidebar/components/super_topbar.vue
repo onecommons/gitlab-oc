@@ -1,17 +1,17 @@
 <script>
 import { defineAsyncComponent } from 'vue';
 import { GlBreadcrumb, GlButton, GlIcon, GlModalDirective, GlTooltipDirective } from '@gitlab/ui';
-import { __, s__ } from '~/locale';
+import { parseBoolean } from '@gitlab/frontend-utils';
+import { s__ } from '~/locale'; // OC Change
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import BrandLogo from 'jh_else_ce/super_sidebar/components/brand_logo.vue';
 // OC Change
 import EditionTopbarLinks from 'oc_else_ce/super_sidebar/components/edition_topbar_links.vue';
 import PromoMenu from 'oc_else_ce/super_sidebar/components/promo_menu.vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { EVENT_OPEN_GLOBAL_SEARCH } from '~/vue_shared/global_search/constants';
 import { staticBreadcrumbs } from '~/lib/utils/breadcrumbs_state';
+import { RedirectScrollKeysToPanelDirective } from '~/vue_shared/directives/redirect_scroll_keys_to_panel';
 import { adminRootPath } from '~/lib/utils/path_helpers/instance_admin';
-import { exploreAnalyticsDashboardsPath } from '~/lib/utils/path_helpers/explore';
 import { newUserRegistrationPath, newUserSessionPath } from '~/lib/utils/path_helpers/routes';
 import SuperSidebarToggle from './super_sidebar_toggle.vue';
 import CreateMenu from './create_menu.vue';
@@ -34,6 +34,12 @@ export default {
     UserCounts,
     UserMenu,
     PromoMenu,
+    SessionsDrawerLauncher: defineAsyncComponent(
+      () =>
+        import(
+          /* webpackChunkName: 'sessions_drawer_launcher' */ 'ee_component/sessions_drawer/components/sessions_drawer_launcher.vue'
+        ),
+    ),
     OrganizationSwitcher: defineAsyncComponent(
       () => import(/* webpackChunkName: 'organization_switcher' */ './organization_switcher.vue'),
     ),
@@ -47,14 +53,12 @@ export default {
   directives: {
     GlModal: GlModalDirective,
     GlTooltip: GlTooltipDirective,
+    RedirectScrollKeysToPanel: RedirectScrollKeysToPanelDirective,
   },
   mixins: [glFeatureFlagsMixin()],
   i18n: {
-    skipToMainContent: __('Skip to main content'),
-    adminArea: s__('Navigation|Admin'),
     searchBtnText: s__('GlobalSearch|Search Unfurl Cloud'), // OC Change
-    analyticsDashboardsBtnText: s__('AnalyticsDashboards|View analytics dashboards'),
-    menuLabel: __('Open navigation menu'),
+    analyticsDashboardsBtnText: s__('Analytics|View GitLab Intelligence'),
   },
   inject: ['isSaas'],
   provide() {
@@ -93,13 +97,21 @@ export default {
           this.sidebarData.admin_mode.admin_mode_active)
       );
     },
+    // Supplied by EE only, and only when the feature flag is on. The route
+    // itself is EE-only, so FOSS has no path helper to build it from.
+    analyticsDashboardsPath() {
+      return this.sidebarData.analytics_dashboards_path;
+    },
   },
   methods: {
-    adminRootPath,
-    exploreAnalyticsDashboardsPath,
-    newUserRegistrationPath,
+    adminRootPath() {
+      return adminRootPath({ organizationPath: null });
+    },
+    newUserRegistrationPath() {
+      return newUserRegistrationPath({ organizationPath: null });
+    },
     signInPath() {
-      return newUserSessionPath({ redirect_to_referer: 'yes' });
+      return newUserSessionPath({ redirect_to_referer: 'yes', organizationPath: null });
     },
     onSearchButtonDrop(event) {
       const text = event.dataTransfer.getData('text/plain');
@@ -115,6 +127,7 @@ export default {
 
 <template>
   <header
+    v-redirect-scroll-keys-to-panel
     class="super-topbar js-super-topbar gl-grid gl-grid-cols-[1fr_1fr] gl-items-center gl-gap-x-5 gl-outline-none sm:gl-grid-cols-[1fr_auto_1fr] forced-colors:gl-outline-0"
     tabindex="0"
     autofocus
@@ -125,7 +138,7 @@ export default {
       href="#content-body"
       variant="confirm"
     >
-      {{ $options.i18n.skipToMainContent }}
+      {{ __('Skip to main content') }}
     </gl-button>
     <div class="gl-flex gl-items-center gl-gap-3">
       <brand-logo :logo-url="sidebarData.logo_url" class="!gl-p-0" />
@@ -136,10 +149,7 @@ export default {
       <!-- OC Change: sidebar_overlay pages keep it at every width -->
       <super-sidebar-toggle
         v-if="sidebarData.current_menu_items.length"
-        icon="hamburger"
-        type="expand"
         :class="{ 'xl:gl-hidden': !sidebarData.sidebar_overlay }"
-        :aria-label="$options.i18n.menuLabel"
       />
 
       <promo-menu
@@ -181,9 +191,10 @@ export default {
       @dragover.prevent
     >
       <gl-icon name="search" class="gl-shrink-0" />
-      <span class="topbar-search-button-placeholder !gl-min-w-[20vw] gl-truncate gl-text-left">{{
-        $options.i18n.searchBtnText
-      }}</span>
+      <span
+        class="topbar-search-button-placeholder !gl-w-[40vw] !gl-max-w-[400px] gl-truncate gl-text-left md:!gl-max-w-[28vw] lg:!gl-max-w-[400px]"
+        >{{ $options.i18n.searchBtnText }}</span
+      >
       <kbd class="gl-mr-1 gl-hidden gl-shrink-0 gl-rounded-base gl-shadow-none md:gl-block">/</kbd>
     </gl-button>
 
@@ -201,9 +212,9 @@ export default {
       />
       <template v-if="isLoggedIn">
         <gl-button
-          v-if="glFeatures.exploreAnalyticsDashboards"
+          v-if="analyticsDashboardsPath"
           v-gl-tooltip.bottom="$options.i18n.analyticsDashboardsBtnText"
-          :href="exploreAnalyticsDashboardsPath()"
+          :href="analyticsDashboardsPath"
           :aria-label="$options.i18n.analyticsDashboardsBtnText"
           category="tertiary"
           icon="chart"
@@ -220,6 +231,7 @@ export default {
         ></div>
 
         <user-counts v-if="isLoggedIn" :sidebar-data="sidebarData" class="gl-hidden md:gl-flex" />
+        <sessions-drawer-launcher v-if="glFeatures.sdlcSessionsDrawer" />
 
         <gl-button
           v-if="showAdminButton"
@@ -228,7 +240,7 @@ export default {
           class="topbar-admin-link gl-hidden !gl-rounded-lg sm:gl-mr-1 xl:gl-flex"
           data-testid="topbar-admin-link"
         >
-          {{ $options.i18n.adminArea }}
+          {{ s__('Navigation|Admin') }}
         </gl-button>
 
         <user-menu :data="sidebarData" />

@@ -14,8 +14,6 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
       is_super_sidebar: true,
       # Turn features on that impact the list of items rendered
       can_view_pipeline_editor: true,
-      learn_gitlab_enabled: true,
-      show_get_started_menu: false,
       show_discover_project_security: true,
       # Turn features off that do not add/remove items
       show_cluster_hint: false,
@@ -27,8 +25,10 @@ RSpec.describe Sidebars::Projects::SuperSidebarPanel, feature_category: :navigat
 
   before do
     # Enable integrations with menu items
-    allow(project).to receive(:external_wiki).and_return(build(:external_wiki_integration, project: project))
-    allow(project).to receive(:external_issue_tracker).and_return(build(:bugzilla_integration, project: project))
+    allow(project).to receive_messages(
+      external_wiki: build(:external_wiki_integration, project: project),
+      external_issue_tracker: build(:bugzilla_integration, project: project)
+    )
   end
 
   it 'implements #super_sidebar_context_header' do

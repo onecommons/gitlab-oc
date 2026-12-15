@@ -15,6 +15,24 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
     allow(Gitlab::AppLogger).to receive(:info).and_call_original
   end
 
+  shared_context 'with an IAM login challenge' do
+    let(:challenge) { 'a' * 64 }
+    let(:reported_sign_in_times) { [] }
+    let(:iam_redirect_url) { "https://iam.example.com/oauth2/authorize?login_verifier=#{'b' * 64}" }
+    let(:accept_result) { ServiceResponse.success(payload: { redirect_to: iam_redirect_url }) }
+
+    before do
+      stub_feature_flags(iam_svc_login: true)
+      allow(Authn::IamAuthService).to receive(:enabled?).and_return(true)
+
+      # sign_in changes this user object, so record the time that Accept sees.
+      allow(Authn::IamService::AcceptLoginChallengeService).to receive(:new) do |user:, **|
+        reported_sign_in_times << user.current_sign_in_at
+        instance_double(Authn::IamService::AcceptLoginChallengeService, execute: accept_result)
+      end
+    end
+  end
+
   shared_examples_for 'does not send verification instructions' do
     let(:recipient_email) { nil }
 
@@ -114,8 +132,7 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
   shared_examples_for 'two factor prompt or successful login' do
     it 'shows the 2FA prompt when enabled or redirects to the root path' do
       if user.two_factor_enabled?
-        # Matches both the Vue mount (id="js-2fa") and the legacy HAML form (class "js-2fa-form"),
-        # so the assertion holds with :two_factor_vue on or off.
+        # The 2FA prompt renders the Vue mount (#js-2fa).
         expect(response.body).to include('js-2fa')
       else
         expect(response).to redirect_to(root_path)
@@ -127,7 +144,7 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
     context 'when rate limited by login attempts' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:user_sign_in,
-          hash_including(scope: user)).and_return(true)
+          hash_including(scope: { user: user })).and_return(true)
         sign_in
       end
 
@@ -213,7 +230,7 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
       context 'when rate limited by code entry and a verification_token param exists' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:email_verification,
-            hash_including(scope: user.unlock_token)).and_return(true)
+            hash_including(scope: { subject: user.unlock_token })).and_return(true)
 
           post(user_session_path(user: { verification_token: 'token' }))
         end
@@ -373,6 +390,35 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
           expect(request.session[:verifies_with_email_user_id]).to be_nil
         end
 
+        context 'with an IAM login challenge' do
+          include_context 'with an IAM login challenge'
+
+          before do
+            user.update!(current_sign_in_at: 2.days.ago)
+            stub_session(session_data: { verifies_with_email_user_id: user.id, login_challenge: challenge })
+          end
+
+          it 'reports this sign-in and redirects to IAM', :freeze_time, :aggregate_failures do
+            submit_token
+
+            expect(reported_sign_in_times).to eq([Time.current])
+            expect(json_response).to eq('status' => 'success', 'redirect_path' => iam_redirect_url)
+          end
+
+          context 'when IAM asks for a new sign-in' do
+            let(:accept_result) { ServiceResponse.success(payload: { reauthenticate: true }) }
+
+            it 'signs the user out and shows the sign-in form again', :aggregate_failures do
+              submit_token
+
+              expect(json_response).to eq(
+                'status' => 'success', 'redirect_path' => new_user_session_path(login_challenge: challenge)
+              )
+              expect(request.env['warden'].authenticated?(:user)).to be(false)
+            end
+          end
+        end
+
         context 'when remember_me was set before email verification' do
           before do
             stub_session(session_data: {
@@ -421,12 +467,34 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
                                           'Enter it again, or send a new code.'))
           end
         end
+
+        context 'for sign_in_dashboard UX SLI start marker', :freeze_time do
+          it 'sets session[:start_time_of_sign_in_dashboard_ux_sli]' do
+            submit_token
+
+            expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to eq(Time.current)
+          end
+
+          context 'when redirects to any another page than root/dashboard after authentication' do
+            before do
+              allow_next_instance_of(SessionsController) do |controller|
+                allow(controller).to receive(:after_sign_in_path_for).and_return(user_settings_profile_path)
+              end
+            end
+
+            it 'does not set session[:start_time_of_sign_in_dashboard_ux_sli]' do
+              submit_token
+
+              expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to be_nil
+            end
+          end
+        end
       end
 
       context 'when rate limited by code entry and a verification_token param exists' do
         before do
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:email_verification,
-            hash_including(scope: user.email_otp)).and_return(true)
+            hash_including(scope: { subject: user.email_otp })).and_return(true)
 
           post(user_session_path(user: { verification_token: 'token' }))
         end
@@ -463,6 +531,26 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
 
         it 'does not expose the internal reason key' do
           expect(json_response).not_to have_key('reason')
+        end
+
+        context 'for sign_in_dashboard UX SLI start marker', :freeze_time do
+          it 'does not set session[:start_time_of_sign_in_dashboard_ux_sli]' do
+            expect(session[:start_time_of_sign_in_dashboard_ux_sli]).to be_nil
+          end
+        end
+      end
+
+      context 'when an invalid verification_token param exists with an IAM login challenge' do
+        include_context 'with an IAM login challenge'
+
+        before do
+          stub_session(session_data: { verifies_with_email_user_id: user.id, login_challenge: challenge })
+        end
+
+        it 'does not accept the login challenge' do
+          post(user_session_path(user: { verification_token: 'invalid_token' }))
+
+          expect(Authn::IamService::AcceptLoginChallengeService).not_to have_received(:new)
         end
       end
 
@@ -940,7 +1028,7 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
     context 'when exceeding the code send rate limit' do
       before do
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(:email_verification_code_send,
-          hash_including(scope: user)).and_return(true)
+          hash_including(scope: { user: user })).and_return(true)
 
         stub_session(session_data: { verifies_with_email_user_id: user.id })
 
@@ -1023,6 +1111,24 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
       expect(response).to have_gitlab_http_status(:ok)
       expect(response).to render_template('successful_verification', layout: 'minimal')
       expect(response.body).to include(root_path)
+    end
+
+    context 'when IAM asks for a new sign-in' do
+      include_context 'with an IAM login challenge'
+
+      let(:accept_result) { ServiceResponse.success(payload: { reauthenticate: true }) }
+
+      before do
+        stub_session(session_data: { login_challenge: challenge })
+      end
+
+      it 'renders the page with the sign-in form as the next step', :aggregate_failures do
+        get(users_successful_verification_path)
+
+        expect(response).to render_template('successful_verification')
+        expect(response.body).to include(ERB::Util.html_escape(new_user_session_path(login_challenge: challenge)))
+        expect(request.env['warden'].authenticated?(:user)).to be(false)
+      end
     end
   end
 
@@ -1111,6 +1217,39 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
       end
     end
 
+    context 'with an IAM login challenge' do
+      include_context 'with an IAM login challenge'
+
+      let(:iam_redirect_url) { "https://iam.example.com/oauth2/authorize?login_verifier=#{'b' * 64}" }
+      let(:accept_result) { ServiceResponse.success(payload: { redirect_to: iam_redirect_url }) }
+
+      before do
+        user.update!(current_sign_in_at: 2.days.ago)
+        stub_session(session_data: { verifies_with_email_user_id: user.id, login_challenge: challenge })
+      end
+
+      it 'reports this sign-in and keeps the IAM URL for the confirmation page', :freeze_time, :aggregate_failures do
+        post(users_skip_verification_for_now_path(user: { login: user.username }))
+
+        expect(reported_sign_in_times).to eq([Time.current])
+        expect(json_response).to eq('status' => 'success', 'redirect_path' => users_skip_verification_confirmation_path)
+        expect(request.session[:skip_verification_redirect_url]).to eq(iam_redirect_url)
+      end
+
+      context 'when IAM asks for a new sign-in' do
+        let(:accept_result) { ServiceResponse.success(payload: { reauthenticate: true }) }
+
+        it 'signs the user out and shows the sign-in form again', :aggregate_failures do
+          post(users_skip_verification_for_now_path(user: { login: user.username }))
+
+          expect(json_response).to eq(
+            'status' => 'success', 'redirect_path' => new_user_session_path(login_challenge: challenge)
+          )
+          expect(request.env['warden'].authenticated?(:user)).to be(false)
+        end
+      end
+    end
+
     context 'when user is not permitted to skip email OTP in warning period' do
       let(:permitted_to_skip_email_otp_in_warning_period) { false }
 
@@ -1181,6 +1320,47 @@ RSpec.describe VerifiesWithEmail, :clean_gitlab_redis_sessions, :clean_gitlab_re
             expect(response).to render_template('skip_verification_confirmation')
             expect(response.body).to include(expected_redirect_url)
             expect(response.body).to include(email_otp_required_after.strftime('%B %d, %Y'))
+          end
+
+          context 'when skip_verification_for_now stored no redirect URL and IAM asks for a new sign-in' do
+            include_context 'with an IAM login challenge'
+
+            let(:accept_result) { ServiceResponse.success(payload: { reauthenticate: true }) }
+
+            before do
+              stub_session(session_data: { verifies_with_email_user_id: user.id, login_challenge: challenge })
+
+              allow_next_instance_of(SessionsController) do |controller|
+                allow(controller).to receive(:permitted_to_skip_email_otp_in_warning_period?)
+                  .with(user).and_return(true)
+              end
+            end
+
+            it 'renders the page with the sign-in form as the next step', :aggregate_failures do
+              get(users_skip_verification_confirmation_path)
+
+              expect(response).to render_template('skip_verification_confirmation')
+              expect(response.body).to include(ERB::Util.html_escape(new_user_session_path(login_challenge: challenge)))
+              expect(request.env['warden'].authenticated?(:user)).to be(false)
+            end
+          end
+
+          context 'when skip_verification_for_now stored the redirect URL' do
+            let(:stored_redirect_url) { "https://iam.example.com/oauth2/authorize?login_verifier=#{'b' * 64}" }
+
+            before do
+              stub_session(session_data: {
+                verifies_with_email_user_id: user.id,
+                skip_verification_redirect_url: stored_redirect_url
+              })
+            end
+
+            it 'redirects to the stored URL', :aggregate_failures do
+              get(users_skip_verification_confirmation_path)
+
+              expect(response.body).to include(ERB::Util.html_escape(stored_redirect_url))
+              expect(request.session[:skip_verification_redirect_url]).to be_nil
+            end
           end
         end
 

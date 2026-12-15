@@ -4,11 +4,13 @@ package oauthproxy
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 
 	"gitlab.com/gitlab-org/labkit/log"
@@ -17,7 +19,7 @@ import (
 )
 
 // oauthRoutingPath is the Rails endpoint Workhorse asks for a per-application
-// routing decision on `/oauth/authorize*`. See lib/api/internal/workhorse.rb.
+// routing decision on `/oauth/authorize`. See lib/api/internal/workhorse.rb.
 const oauthRoutingPath = "/api/v4/internal/workhorse/oauth_routing"
 
 // maxOAuthBodySize caps the in-memory buffer for /oauth/{token,revoke,introspect}
@@ -36,10 +38,10 @@ const maxClientIDLength = 255
 
 // iamTokenPrefixes mark tokens issued by the IAM Auth service so Workhorse can
 // route follow-up requests in the same OAuth flow back to IAM without a
-// feature-flag check. `ory_` is the prefix Hydra currently emits; `giat_` is
-// the planned GitLab IAM prefix once the IAM service migrates. Both are
-// matched until that migration lands.
-var iamTokenPrefixes = []string{"giat_", "ory_"}
+// feature-flag check. IAM wraps fosite's core strategy to stamp these instead
+// of fosite's own unprefixed "ory_ac_"/"ory_rt_" tokens — see
+// gitlab-org/auth/iam's auth/oauth/core/token_prefix.go.
+var iamTokenPrefixes = []string{"gliamac-", "gliamat-", "gliamrt-"}
 
 var tokenParamNames = []string{"code", "token", "refresh_token"}
 
@@ -69,13 +71,12 @@ type Handler struct {
 	IAMServiceURL *url.URL
 }
 
-// BuildAuthorizeRoute returns the http.Handler for /oauth/authorize and
-// /oauth/authorize_device. Extracts the request's client_id (query for GET,
-// form body for POST), asks Rails for a per-application routing decision via
-// the oauth_routing PreAuthorize endpoint, and forwards to IAM or Rails
-// accordingly. Falls back to RailsProxy if the routing dependencies aren't
-// wired — a misconfiguration degrades gracefully rather than panicking on
-// the first request.
+// BuildAuthorizeRoute returns the http.Handler for /oauth/authorize. Extracts
+// the request's client_id (query for GET, form body for POST), asks Rails for
+// a per-application routing decision via the oauth_routing PreAuthorize
+// endpoint, and forwards to IAM or Rails accordingly. Falls back to
+// RailsProxy if the routing dependencies aren't wired — a misconfiguration
+// degrades gracefully rather than panicking on the first request.
 func (h *Handler) BuildAuthorizeRoute() http.Handler {
 	if h.IAMServiceURL == nil || h.IAMProxy == nil || h.API == nil {
 		return h.RailsProxy
@@ -129,7 +130,7 @@ func (h *Handler) routeAuthorizeEndpoint(w http.ResponseWriter, r *http.Request)
 
 // hasIAMFlowVerifier reports whether the request carries an IAM flow verifier
 // query parameter. IAM sets these on the redirect back to /oauth/authorize, so
-// they arrive in the query string for both GET and the device POST.
+// they arrive in the query string for both GET and POST.
 func hasIAMFlowVerifier(r *http.Request) bool {
 	query := r.URL.Query()
 	for _, p := range iamFlowVerifierParams {
@@ -141,7 +142,7 @@ func hasIAMFlowVerifier(r *http.Request) bool {
 }
 
 // extractClientID returns the request's client_id. GET /oauth/authorize carries
-// it in the query string; POST /oauth/authorize_device carries it in the form
+// it in the query string; POST /oauth/authorize carries it in the form
 // body, which is read via readFormBody (capped and replayed). It never writes to
 // w — on a body-handling failure it returns one of the errBody* sentinels for
 // the caller to map to a response via handleBodyError.
@@ -203,7 +204,7 @@ func (h *Handler) handleBodyError(w http.ResponseWriter, r *http.Request, err er
 // requestRoutingDecision asks the Rails oauth_routing endpoint where to send
 // this authorize request. It clones r so the client_id can be placed in the
 // query string (where Grape's `optional :client_id` picks it up) — for POST
-// /oauth/authorize_device the client_id lives in the body, not the query —
+// /oauth/authorize the client_id lives in the body, not the query —
 // without disturbing the live request's RawQuery, which is still forwarded to
 // the chosen backend afterwards.
 func (h *Handler) requestRoutingDecision(r *http.Request, clientID string) (string, error) {
@@ -215,6 +216,65 @@ func (h *Handler) requestRoutingDecision(r *http.Request, clientID string) (stri
 		return "", fmt.Errorf("oauth_routing: %w", err)
 	}
 	return decision.Destination, nil
+}
+
+const registerRoutingPath = "/api/v4/internal/workhorse/register_routing"
+
+// BuildRegisterRoute returns the http.Handler for POST /oauth/register. There is
+// no client_id to key a per-application decision on, so register_routing answers
+// from the proxy_dcr_to_iam feature flag and the oauth_dynamic_registration rate limit.
+func (h *Handler) BuildRegisterRoute() http.Handler {
+	if h.IAMServiceURL == nil || h.IAMProxy == nil || h.API == nil {
+		return h.RailsProxy
+	}
+
+	return http.HandlerFunc(h.routeRegisterEndpoint)
+}
+
+func (h *Handler) routeRegisterEndpoint(w http.ResponseWriter, r *http.Request) {
+	decision, err := h.requestRegisterDecision(r)
+	if err != nil {
+		// Route to Rails so a flaky internal API call doesn't break registration.
+		h.logDecision(r, destinationRails, reasonDynamicClientRegistrationPreAuthorizeError)
+		h.RailsProxy.ServeHTTP(w, r)
+		return
+	}
+
+	if decision.Destination == string(destinationIAM) {
+		h.logDecision(r, destinationIAM, reasonDynamicClientRegistration)
+		h.IAMProxy.ServeHTTP(w, r)
+		return
+	}
+	h.logDecision(r, destinationRails, registerRouteFallbackReason(decision.Reason))
+	h.RailsProxy.ServeHTTP(w, r)
+}
+
+func (h *Handler) requestRegisterDecision(r *http.Request) (*api.Response, error) {
+	decision, err := h.API.PreAuthorizeFixedPath(r, http.MethodPost, registerRoutingPath)
+	if err != nil {
+		return nil, fmt.Errorf("register_routing: %w", err)
+	}
+	return decision, nil
+}
+
+// registerRoutingReasons are the cause values Rails returns for destination
+// "rails" (lib/api/internal/workhorse.rb).
+const (
+	registerRoutingReasonFlagDisabled = "flag_disabled"
+	registerRoutingReasonRateLimited  = "rate_limited"
+)
+
+// registerRouteFallbackReason maps a register_routing cause to the log reason.
+// Unknown causes fall back to the generic reason.
+func registerRouteFallbackReason(reason string) string {
+	switch reason {
+	case registerRoutingReasonFlagDisabled:
+		return reasonDynamicClientRegistrationFFDisabled
+	case registerRoutingReasonRateLimited:
+		return reasonDynamicClientRegistrationRateLimited
+	default:
+		return reasonDynamicClientRegistration
+	}
 }
 
 // BuildTokenRoute returns the http.Handler for /oauth/token, /oauth/revoke,
@@ -257,6 +317,55 @@ func (h *Handler) routeTokenEndpoint(w http.ResponseWriter, r *http.Request) {
 	h.RailsProxy.ServeHTTP(w, r)
 }
 
+// iamStateCookieName is the cookie IAM sets on its federation authorize
+// response, holding the state it sends to the provider.
+const iamStateCookieName = "iam_oauth_state"
+
+// iamProviderPrefix marks the IAM-to-Rails strategies (iam_github and so on),
+// whose callbacks always belong to Rails.
+const iamProviderPrefix = "iam_"
+
+// BuildProviderCallbackRoute returns the http.Handler for GET
+// /users/auth/{provider}/callback. The provider callback URL IAM registers is
+// the one the direct Rails strategy owns, so only the state cookie tells a
+// federated callback apart.
+func (h *Handler) BuildProviderCallbackRoute() http.Handler {
+	if h.IAMServiceURL == nil || h.IAMProxy == nil {
+		return h.RailsProxy
+	}
+
+	return http.HandlerFunc(h.routeProviderCallback)
+}
+
+func (h *Handler) routeProviderCallback(w http.ResponseWriter, r *http.Request) {
+	provider := path.Base(path.Dir(r.URL.Path))
+	// OmniAuth matches callback paths case-insensitively.
+	if strings.HasPrefix(strings.ToLower(provider), iamProviderPrefix) {
+		h.logDecision(r, destinationRails, reasonIAMProviderCallback)
+		h.RailsProxy.ServeHTTP(w, r)
+		return
+	}
+
+	cookie, err := r.Cookie(iamStateCookieName)
+	if err != nil || cookie.Value == "" {
+		h.logDecision(r, destinationRails, reasonNoIAMStateCookie)
+		h.RailsProxy.ServeHTTP(w, r)
+		return
+	}
+
+	// A stale cookie from an abandoned IAM attempt must not capture a direct
+	// callback, so the cookie has to match this callback's state.
+	state := r.URL.Query().Get("state")
+	if subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(state)) != 1 {
+		h.logDecision(r, destinationRails, reasonIAMStateCookieMismatch)
+		h.RailsProxy.ServeHTTP(w, r)
+		return
+	}
+
+	h.logDecision(r, destinationIAM, reasonIAMStateCookieMatch)
+	h.IAMProxy.ServeHTTP(w, r)
+}
+
 type destination string
 
 const (
@@ -266,17 +375,25 @@ const (
 )
 
 const (
-	reasonIAMTokenPrefixMatch  = "iam_token_prefix_match"
-	reasonIAMRoutingEnabled    = "iam_routing_enabled"
-	reasonDoorkeeperToken      = "doorkeeper_token"
-	reasonDoorkeeperFFDisabled = "doorkeeper_ff_disabled"
-	reasonNoTokenParam         = "no_token_param" // #nosec G101 -- routing-decision log reason, not a credential
-	reasonBodyReadError        = "body_read_error"
-	reasonBodyParseError       = "body_parse_error"
-	reasonBodyTooLarge         = "body_too_large"
-	reasonPreAuthorizeError    = "preauthorize_error"
-	reasonClientIDTooLong      = "client_id_too_long"
-	reasonIAMFlowVerifier      = "iam_flow_verifier"
+	reasonIAMTokenPrefixMatch                        = "iam_token_prefix_match"
+	reasonIAMRoutingEnabled                          = "iam_routing_enabled"
+	reasonDoorkeeperToken                            = "doorkeeper_token"
+	reasonDoorkeeperFFDisabled                       = "doorkeeper_ff_disabled"
+	reasonNoTokenParam                               = "no_token_param" // #nosec G101 -- routing-decision log reason, not a credential
+	reasonBodyReadError                              = "body_read_error"
+	reasonBodyParseError                             = "body_parse_error"
+	reasonBodyTooLarge                               = "body_too_large"
+	reasonPreAuthorizeError                          = "preauthorize_error"
+	reasonClientIDTooLong                            = "client_id_too_long"
+	reasonIAMFlowVerifier                            = "iam_flow_verifier"
+	reasonDynamicClientRegistration                  = "dynamic_client_registration"
+	reasonDynamicClientRegistrationFFDisabled        = "dynamic_client_registration_ff_disabled"
+	reasonDynamicClientRegistrationRateLimited       = "dynamic_client_registration_rate_limited"
+	reasonDynamicClientRegistrationPreAuthorizeError = "dynamic_client_registration_preauthorize_error"
+	reasonIAMStateCookieMatch                        = "iam_state_cookie_match"
+	reasonIAMStateCookieMismatch                     = "iam_state_cookie_mismatch"
+	reasonNoIAMStateCookie                           = "no_iam_state_cookie"
+	reasonIAMProviderCallback                        = "iam_provider_callback"
 )
 
 // iamFlowVerifierParams are query parameters the IAM Auth service sets when it

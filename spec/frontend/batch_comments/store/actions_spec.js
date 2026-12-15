@@ -192,6 +192,15 @@ describe('Batch comments store actions', () => {
       });
     });
 
+    it('resolves with the response body', async () => {
+      mock.onAny().reply(HTTP_STATUS_OK, { review_id: 5, reviewer_state_error: 'error' });
+
+      await expect(store.publishReview()).resolves.toEqual({
+        review_id: 5,
+        reviewer_state_error: 'error',
+      });
+    });
+
     it('calls service with notes data', () => {
       mock.onAny().reply(HTTP_STATUS_OK);
       jest.spyOn(axios, 'post');
@@ -220,9 +229,107 @@ describe('Batch comments store actions', () => {
 
       await store.publishReviewInBatches({}, 1);
 
-      expect(axios.post.mock.calls[0]).toEqual(['http://test.host', { ids: [1] }]);
+      expect(axios.post.mock.calls[0]).toEqual([
+        'http://test.host',
+        { ids: [1], defer_notifications: true },
+      ]);
       expect(axios.post.mock.calls[1]).toEqual(['http://test.host', { ids: [2] }]);
       expect(store[types.RECEIVE_PUBLISH_REVIEW_SUCCESS]).toHaveBeenCalled();
+    });
+
+    it('resolves with the last batch response body', async () => {
+      mock
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, { review_id: 5 })
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, { review_id: 5, reviewer_state_error: 'error' });
+
+      store.$patch({ drafts: [{ id: 1 }, { id: 2 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).resolves.toEqual({
+        review_id: 5,
+        reviewer_state_error: 'error',
+        unpublished_drafts: [],
+      });
+    });
+
+    it('keeps drafts that failed to publish and publishes the remaining batches', async () => {
+      mock
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, {
+          review_id: 5,
+          unpublished_drafts: [{ id: 1, errors: ['boom'] }],
+        })
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, { review_id: 5 })
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, {
+          review_id: 5,
+          unpublished_drafts: [{ id: 3, errors: ['bang'] }],
+        });
+      jest.spyOn(axios, 'post');
+
+      store.$patch({ drafts: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).resolves.toEqual({
+        review_id: 5,
+        unpublished_drafts: [
+          { id: 1, errors: ['boom'] },
+          { id: 3, errors: ['bang'] },
+        ],
+      });
+      expect(axios.post).toHaveBeenCalledTimes(3);
+      expect(store.drafts).toEqual([
+        { id: 1, publish_errors: ['boom'] },
+        { id: 3, publish_errors: ['bang'] },
+      ]);
+    });
+
+    it('stops publishing when a batch fails', async () => {
+      mock.onPost().replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR);
+
+      store.$patch({ drafts: [{ id: 1 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).rejects.toThrow();
+      expect(store[types.RECEIVE_PUBLISH_REVIEW_ERROR]).toHaveBeenCalled();
+    });
+
+    it('publishes every batch into one review', async () => {
+      mock.onAny().reply(HTTP_STATUS_OK, { review_id: 5 });
+      jest.spyOn(axios, 'post');
+
+      store.$patch({ drafts: [{ id: 1 }, { id: 2 }, { id: 3 }] });
+
+      await store.publishReviewInBatches({ note: 'Summary' }, 1);
+
+      expect(axios.post.mock.calls.map(([, data]) => data)).toEqual([
+        { ids: [1], defer_notifications: true },
+        { ids: [2], defer_notifications: true, review_id: 5 },
+        { ids: [3], note: 'Summary', review_id: 5 },
+      ]);
+    });
+
+    it('continues the same review when a failed batch is retried', async () => {
+      mock
+        .onPost()
+        .replyOnce(HTTP_STATUS_OK, { review_id: 5 })
+        .onPost()
+        .replyOnce(HTTP_STATUS_INTERNAL_SERVER_ERROR)
+        .onPost()
+        .reply(HTTP_STATUS_OK, { review_id: 5 });
+      jest.spyOn(axios, 'post');
+
+      store.$patch({ drafts: [{ id: 1 }, { id: 2 }] });
+
+      await expect(store.publishReviewInBatches({}, 1)).rejects.toThrow();
+      await store.publishReviewInBatches({}, 1);
+
+      expect(axios.post.mock.calls.map(([, data]) => data)).toEqual([
+        { ids: [1], defer_notifications: true },
+        { ids: [2], review_id: 5 },
+        { ids: [2], review_id: 5 },
+      ]);
+      expect(store.publishReviewId).toBeNull();
     });
   });
 

@@ -7,6 +7,7 @@ import { createLineDiscussionsAdapter } from '~/rapid_diffs/adapters/line_discus
 import { HIGHLIGHT_LINES, CLEAR_HIGHLIGHT } from '~/rapid_diffs/adapter_events';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
 import { createAlert } from '~/alert';
+import * as initVueAppModule from '~/lib/utils/vue3compat/init_vue_app';
 
 jest.mock('~/alert');
 
@@ -23,7 +24,7 @@ const useDiscussionsStore = defineStore('discussionsStore', {
       return this.discussions;
     },
     addNewLineDiscussionForm() {},
-    setPositionDiscussionsHidden() {},
+    expandLineDiscussions() {},
     setFileDiscussionsHidden() {},
     startReplying() {},
     stopReplying() {},
@@ -45,6 +46,7 @@ jest.mock('~/rapid_diffs/app/discussions/diff_line_discussions.vue', () => {
       'blobRawPath',
       'suggestionsHelpPath',
       'defaultSuggestionCommitMessage',
+      'suggestionCommitMessageValues',
       'linkedFileData',
       'newCommentTemplatePaths',
       'showWhitespace',
@@ -66,7 +68,7 @@ jest.mock('~/rapid_diffs/app/discussions/diff_line_discussions.vue', () => {
     mounted() {
       this.$el.instance = () => this;
     },
-    beforeDestroy() {
+    beforeUnmount() {
       this.$el.onDestroy?.();
     },
     render(h) {
@@ -84,6 +86,7 @@ jest.mock('~/rapid_diffs/app/discussions/diff_line_discussions.vue', () => {
         renderAsDataAttr('blob-raw-path', this.blobRawPath),
         renderAsDataAttr('suggestions-help-path', this.suggestionsHelpPath),
         renderAsDataAttr('default-suggestion-commit-message', this.defaultSuggestionCommitMessage),
+        renderAsDataAttr('suggestion-commit-message-values', this.suggestionCommitMessageValues),
         renderAsDataAttr('linked-file-data', this.linkedFileData),
         renderAsDataAttr('new-comment-template-paths', this.newCommentTemplatePaths),
         renderAsDataAttr('show-whitespace', this.showWhitespace),
@@ -107,7 +110,7 @@ describe('discussions adapters', () => {
   const userPermissions = { can_create_note: true };
   const endpoints = {
     previewMarkdown: 'previewMarkdownEndpoint',
-    markdownDocs: 'markdownDocsEndpoint',
+    markdownDocs: 'markdownDocsPath',
     register: 'registerPath',
     signIn: 'signInPath',
     reportAbuse: 'reportAbusePath',
@@ -119,13 +122,14 @@ describe('discussions adapters', () => {
   const appData = {
     userPermissions,
     previewMarkdownEndpoint: 'previewMarkdownEndpoint',
-    markdownDocsEndpoint: 'markdownDocsEndpoint',
+    markdownDocsPath: 'markdownDocsPath',
     registerPath: 'registerPath',
     signInPath: 'signInPath',
     noteableType: 'Commit',
     reportAbusePath: 'reportAbusePath',
     suggestionsHelpPath: '/help/suggestions',
     defaultSuggestionCommitMessage: 'Apply suggestion',
+    suggestionCommitMessageValues: { branch_name: 'feature' },
     linkedFileData,
     newCommentTemplatePaths,
   };
@@ -248,6 +252,12 @@ describe('discussions adapters', () => {
       ).toBe('Apply suggestion');
       expect(
         JSON.parse(
+          document.querySelector('[data-suggestion-commit-message-values]').dataset
+            .suggestionCommitMessageValues,
+        ),
+      ).toStrictEqual({ branch_name: 'feature' });
+      expect(
+        JSON.parse(
           document.querySelector('[data-new-comment-template-paths]').dataset
             .newCommentTemplatePaths,
         ),
@@ -323,9 +333,11 @@ describe('discussions adapters', () => {
       ];
       await nextTick();
       expect(getDiscussionRows()).toHaveLength(1);
+      const unmountSpy = jest.spyOn(initVueAppModule, 'unmountVueApp');
       store.discussions = [];
       await nextTick();
       expect(getDiscussionRows()).toHaveLength(0);
+      expect(unmountSpy).toHaveBeenCalledTimes(1);
     });
 
     it('skips mounting when discussion line is not found', async () => {
@@ -521,6 +533,44 @@ describe('discussions adapters', () => {
         expect(clearHighlightSpy).not.toHaveBeenCalled();
       });
 
+      describe('when discussions in the row get hidden', () => {
+        const findCollapseToggle = () => document.querySelector('[data-testid="collapse-toggle"]');
+        const findGutterToggleButton = () => document.querySelector('[data-gutter-toggle] button');
+
+        beforeEach(async () => {
+          store.discussions = [
+            {
+              id: 'abc',
+              diff_discussion: true,
+              hidden: false,
+              notes: [{ id: 'note-1', author: { name: 'Root' } }],
+              position: { old_path: oldPath, new_path: newPath, old_line: 1, new_line: null },
+            },
+          ];
+          await nextTick();
+        });
+
+        it('moves focus to the gutter toggle and clears the highlight', async () => {
+          findCollapseToggle().focus();
+          store.discussions[0].hidden = true;
+          await nextTick();
+          await nextTick();
+          expect(document.activeElement).toBe(findGutterToggleButton());
+          expect(clearHighlightSpy).toHaveBeenCalled();
+        });
+
+        it('does not move focus when it was outside the row', async () => {
+          const outside = document.createElement('button');
+          document.body.appendChild(outside);
+          outside.focus();
+          store.discussions[0].hidden = true;
+          await nextTick();
+          await nextTick();
+          expect(document.activeElement).toBe(outside);
+          expect(clearHighlightSpy).not.toHaveBeenCalled();
+        });
+      });
+
       it('triggers CLEAR_HIGHLIGHT when discussion row becomes empty', async () => {
         store.discussions = [
           {
@@ -534,6 +584,24 @@ describe('discussions adapters', () => {
         store.discussions = [];
         await nextTick();
         expect(clearHighlightSpy).toHaveBeenCalled();
+      });
+
+      it('triggers CLEAR_HIGHLIGHT after the empty row is removed', async () => {
+        store.discussions = [
+          {
+            id: 'abc',
+            diff_discussion: true,
+            position: { old_path: oldPath, new_path: newPath, old_line: 1, new_line: null },
+          },
+        ];
+        await nextTick();
+        let rowsOnClear;
+        clearHighlightSpy.mockImplementation(() => {
+          rowsOnClear = getDiscussionRows().length;
+        });
+        store.discussions = [];
+        await nextTick();
+        expect(rowsOnClear).toBe(0);
       });
     });
   });

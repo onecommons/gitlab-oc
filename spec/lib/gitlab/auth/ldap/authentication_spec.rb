@@ -108,7 +108,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
       context 'when the user is not a LDAP user' do
         let(:user) { create(:user) }
 
-        it "does not try to identify the user's LDAP UID and and uses specified login for authentication" do
+        it "does not try to identify the user's LDAP UID and uses specified login for authentication" do
           expect(::Gitlab::Auth::Ldap::Person).not_to receive(:find_by_dn)
 
           expect(adapter).to receive(:bind_as).with(
@@ -127,7 +127,7 @@ RSpec.describe Gitlab::Auth::Ldap::Authentication do
 
       let(:login) { uid }
 
-      it "does not try to identify the user's LDAP UID and and uses specified login for authentication" do
+      it "does not try to identify the user's LDAP UID and uses specified login for authentication" do
         expect(user).not_to be_nil
 
         expect(::Gitlab::Auth::Ldap::Person).not_to receive(:find_by_dn)

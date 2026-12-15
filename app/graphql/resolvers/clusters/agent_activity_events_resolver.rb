@@ -18,7 +18,7 @@ module Resolvers
       private
 
       def can_view_activity_events?
-        current_user.can?(:admin_cluster, project)
+        Ability.allowed?(current_user, :admin_cluster, project)
       end
     end
   end

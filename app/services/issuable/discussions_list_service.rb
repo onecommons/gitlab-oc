@@ -10,17 +10,20 @@ module Issuable
 
     MAX_PER_PAGE = 100
 
-    def initialize(current_user, issuable, params = {})
+    def initialize(current_user, issuable, params = {}, preload_duo_associations: false)
       @current_user = current_user
       @issuable = issuable
       @params = params.dup
+      @preload_duo_associations = preload_duo_associations
     end
 
     def execute
       return Note.none unless can_read_issuable_notes?
 
       notes = NotesFinder.new(current_user, params.merge({ target: issuable, project: issuable.project }))
-                .execute.with_web_entity_associations.inc_relations_for_view(issuable).order_created_at_id_asc
+                .execute.with_web_entity_associations.inc_relations_for_view(issuable)
+      notes = notes.inc_duo_relations_for_view(issuable) if @preload_duo_associations
+      notes = notes.order_created_at_id_asc
 
       if paginator
         paginated_discussions_by_type = paginator.records.group_by(&:table_name)
@@ -32,7 +35,7 @@ module Issuable
                 end
       end
 
-      if params[:notes_filter] != UserPreference::NOTES_FILTERS[:only_comments]
+      if include_synthetic_notes? && params[:notes_filter] != UserPreference::NOTES_FILTERS[:only_comments]
         notes = ResourceEvents::MergeIntoNotesService.new(
           issuable, current_user, paginated_notes: paginated_discussions_by_type
         ).execute(notes)
@@ -64,9 +67,17 @@ module Issuable
         per_page = Kaminari.config.default_per_page if per_page <= 0
 
         issuable
-          .discussion_root_note_ids(notes_filter: params[:notes_filter], sort: params[:sort])
+          .discussion_root_note_ids(
+            notes_filter: params[:notes_filter],
+            sort: params[:sort],
+            include_synthetic_notes: include_synthetic_notes?
+          )
           .keyset_paginate(cursor: params[:cursor], per_page: per_page)
       end
+    end
+
+    def include_synthetic_notes?
+      params.fetch(:include_synthetic_notes, true)
     end
 
     def can_read_issuable_notes?

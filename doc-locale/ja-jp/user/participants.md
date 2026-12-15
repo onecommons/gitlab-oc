@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: "作成者、割り当て担当者、コメントを追加したり、リアクションを追加したり、言及されたユーザーを含む、GitLabの作業アイテムおよびマージリクエストを操作したユーザー。"
 title: 参加者
 ---

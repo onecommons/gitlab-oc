@@ -26,7 +26,7 @@ describe('DiffDiscussions', () => {
 
   const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMount(DiffDiscussions, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
       provide: { store, ...provide },
     });
@@ -146,20 +146,24 @@ describe('DiffDiscussions', () => {
 
   describe('scrollToNoteFragment', () => {
     let noteElement;
+    let diffFile;
 
     beforeEach(() => {
+      diffFile = document.createElement('diff-file');
+      diffFile.id = 'file-hash';
       noteElement = document.createElement('div');
       noteElement.id = 'note_123';
       noteElement.innerHTML = '<a href="/mr/1#note_123"></a>';
       noteElement.scrollIntoView = jest.fn();
-      document.body.appendChild(noteElement);
+      diffFile.appendChild(noteElement);
+      document.body.appendChild(diffFile);
 
       setWindowLocation('https://example.com/diffs#note_123');
       jest.spyOn(window.history, 'replaceState').mockImplementation(() => {});
     });
 
     afterEach(() => {
-      noteElement.remove();
+      diffFile.remove();
     });
 
     it('scrolls to note and applies highlight when linked file matches', () => {

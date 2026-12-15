@@ -27,6 +27,26 @@ new Vue({ el: '#app', render(h) { return h(App); } });`,
 import App from './app.vue';
 initVueApp({ el: '#app', component: App });`,
     },
+    // $mount() without a target is the same on Vue 2 and Vue 3
+    {
+      code: `const vm = new Comp().$mount();
+document.body.appendChild(vm.$el);`,
+    },
+    // newVueRoots: false leaves new Vue(...) roots alone
+    {
+      code: `import Vue from 'vue';
+import App from './app.vue';
+new Vue({ el: '#app', render(h) { return h(App); } });`,
+      options: [{ newVueRoots: false }],
+    },
+    // ...and the unused `Vue` import left by a conversion
+    {
+      code: `import Vue from 'vue';
+${HELPER_IMPORT}
+import App from './app.vue';
+initVueApp({ el: '#app', component: App });`,
+      options: [{ newVueRoots: false }],
+    },
   ],
 
   invalid: [
@@ -133,7 +153,28 @@ export const bus = new Vue();`,
 import App from './app.vue';
 new Vue({ render(h) { return h(App); } }).$mount('#app');`,
       output: null,
-      errors: [{ messageId: 'useInitVueAppManual' }],
+      errors: [{ messageId: 'noMountTarget' }, { messageId: 'useInitVueAppManual' }],
+    },
+    // $mount() with a target, from any instance
+    {
+      code: `const Comp = Vue.extend(App);
+new Comp().$mount(el);`,
+      output: null,
+      errors: [{ messageId: 'noMountTarget' }],
+    },
+    {
+      code: `vm.$mount(document.createElement('div'));`,
+      output: null,
+      errors: [{ messageId: 'noMountTarget' }],
+    },
+    // Only the $mount check runs with newVueRoots: false
+    {
+      code: `import Vue from 'vue';
+import App from './app.vue';
+new Vue({ render(h) { return h(App); } }).$mount(el);`,
+      options: [{ newVueRoots: false }],
+      output: null,
+      errors: [{ messageId: 'noMountTarget' }],
     },
     // Options outside the helper surface (data, template, components, ...)
     {

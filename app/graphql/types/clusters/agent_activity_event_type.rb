@@ -7,6 +7,8 @@ module Types
 
       authorize :read_cluster_agent
 
+      authorize_granular_token parent_authorizes: :read_cluster_agent
+
       connection_type_class Types::CountableConnectionType
 
       field :recorded_at,

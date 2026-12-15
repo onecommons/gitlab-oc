@@ -158,6 +158,55 @@ RSpec.describe Blob, feature_category: :source_code_management do
     end
   end
 
+  describe '#content_sha256' do
+    let_it_be(:project) { create(:project, :repository) }
+
+    let(:sha) { project.commit.sha }
+    let(:blob) { project.repository.blob_at(sha, path, limit: 1) }
+    let(:content_sha256) do
+      fully_loaded_blob = project.repository.blob_at(sha, path, limit: 1)
+      fully_loaded_blob.load_all_data!
+
+      Digest::SHA256.hexdigest(fully_loaded_blob.data)
+    end
+
+    subject { blob.content_sha256 }
+
+    where(:path, :streamable) do
+      'README.md'                     | true
+      'encoding/russian.rb'           | true
+      'files/images/6049019_460s.jpg' | true
+      'encoding/iso8859.txt'          | false
+    end
+
+    with_them do
+      it 'returns the hash of the full data' do
+        expect(subject).to eq(content_sha256)
+      end
+
+      it 'loads the whole blob only when the data is converted' do
+        if streamable
+          expect(blob.__getobj__).not_to receive(:load_all_data!)
+        else
+          expect(blob.__getobj__).to receive(:load_all_data!).and_call_original
+        end
+
+        subject
+      end
+    end
+
+    context 'when the blob is fully loaded' do
+      let(:path) { 'README.md' }
+      let(:blob) { project.repository.blob_at(sha, path) }
+
+      it 'does not call Gitaly' do
+        expect(project.repository.gitaly_blob_client).not_to receive(:each_blob_chunk)
+
+        expect(subject).to eq(content_sha256)
+      end
+    end
+  end
+
   describe '#external_storage_error?' do
     subject { blob.external_storage_error? }
 
@@ -234,7 +283,7 @@ RSpec.describe Blob, feature_category: :source_code_management do
       let(:blob) { fake_blob(path: 'anything', container: project) }
 
       it 'delegates to binary_in_repo?' do
-        expect(blob).to receive(:binary_in_repo?) { :result }
+        expect(blob).to receive(:binary_in_repo?).and_return(:result)
 
         expect(blob.binary?).to eq(:result)
       end

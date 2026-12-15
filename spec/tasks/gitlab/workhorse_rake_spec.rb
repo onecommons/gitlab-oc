@@ -1,16 +1,19 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe 'gitlab:workhorse namespace rake task', :silence_stdout, feature_category: :source_code_management do
   before(:all) do
     Rake.application.rake_require 'tasks/gitlab/workhorse'
   end
 
+  before do
+    stub_warn_user_is_not_gitlab
+  end
+
   describe 'install' do
     let(:repo) { 'https://gitlab.com/gitlab-org/gitlab-workhorse.git' }
     let(:clone_path) { Dir.mktmpdir('gitlab:workhorse:install-rake-test') }
-    let(:workhorse_source) { Rails.root.join('workhorse').to_s }
 
     after do
       FileUtils.rm_rf(clone_path)

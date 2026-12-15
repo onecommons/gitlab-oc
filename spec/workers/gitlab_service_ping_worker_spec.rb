@@ -193,7 +193,7 @@ RSpec.describe GitlabServicePingWorker, :clean_gitlab_redis_shared_state, featur
   end
 
   it 'sleeps for between 0 and 60 seconds' do
-    expect(subject).to receive(:sleep).with(0..60)
+    expect(subject).to receive(:sleep).with(a_value_between(0, 60))
 
     subject.perform
   end

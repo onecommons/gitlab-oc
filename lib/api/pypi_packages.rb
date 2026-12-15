@@ -44,10 +44,6 @@ module API
         requires :package_name, type: String, file_path: true, desc: 'The PyPi package name', documentation: { example: 'my.pypi.package' }
       end
 
-      def pep_691_json_enabled?(group_or_project)
-        Feature.enabled?(:pypi_pep_691_json, group_or_project)
-      end
-
       def json_format_requested?
         accept = request.headers['Accept'].to_s
         accept.split(',').any? do |type|
@@ -72,29 +68,17 @@ module API
         body content
       end
 
-      def present_html(content)
-        content_type 'text/html; charset=utf-8'
-
-        env['api.format'] = :binary
-        body content
-      end
-
       def present_simple_index(group_or_project)
         authorize_read_package!(group_or_project)
 
         packages = Packages::Pypi::PackagesFinder.new(current_user, group_or_project).execute
 
-        if pep_691_json_enabled?(group_or_project)
-          if json_format_requested?
-            presenter = ::Packages::Pypi::SimpleIndexJsonPresenter.new(packages, group_or_project)
-            present_simple_json(presenter.body)
-          else
-            presenter = ::Packages::Pypi::SimpleIndexPresenter.new(packages, group_or_project)
-            present_pypi_html_with_vary(presenter.body)
-          end
+        if json_format_requested?
+          presenter = ::Packages::Pypi::SimpleIndexJsonPresenter.new(packages, group_or_project)
+          present_simple_json(presenter.body)
         else
           presenter = ::Packages::Pypi::SimpleIndexPresenter.new(packages, group_or_project)
-          present_html(presenter.body)
+          present_pypi_html_with_vary(presenter.body)
         end
       end
 
@@ -113,19 +97,14 @@ module API
         ) do
           not_found!('Package') if empty_packages
 
-          if pep_691_json_enabled?(group_or_project)
-            if json_format_requested?
-              presenter = ::Packages::Pypi::SimplePackageVersionsJsonPresenter.new(
-                packages, group_or_project, package_name: params[:package_name]
-              )
-              present_simple_json(presenter.body)
-            else
-              presenter = ::Packages::Pypi::SimplePackageVersionsPresenter.new(packages, group_or_project)
-              present_pypi_html_with_vary(presenter.body)
-            end
+          if json_format_requested?
+            presenter = ::Packages::Pypi::SimplePackageVersionsJsonPresenter.new(
+              packages, group_or_project, package_name: params[:package_name]
+            )
+            present_simple_json(presenter.body)
           else
             presenter = ::Packages::Pypi::SimplePackageVersionsPresenter.new(packages, group_or_project)
-            present_html(presenter.body)
+            present_pypi_html_with_vary(presenter.body)
           end
         end
       end
@@ -157,25 +136,10 @@ module API
 
         true
       end
-
-      # Overridden in EE to enforce the Dependency Firewall before a locally
-      # hosted package file is served. CE intentionally does nothing.
-      def enforce_dependency_firewall_on_download!(_package); end
-
-      # Overridden in EE to enforce the Dependency Firewall before a package is
-      # persisted on upload. CE intentionally does nothing.
-      def enforce_dependency_firewall_on_upload!(_project, _name, _version); end
-
-      # Overridden in EE to enforce the Dependency Firewall on a forwarded package
-      # download and 302 to the upstream artifact. CE returns false so the forward
-      # route 404s (CE never rewrites simple-index URLs to this route).
-      def handle_pypi_forwarded_download!(_project, _package_name, _upstream_path)
-        false
-      end
     end
 
     params do
-      requires :id, types: [Integer, String], desc: 'The ID or full path of the group.'
+      requires :id, types: [Integer, String], desc: 'ID or URL-encoded path of the group.'
     end
     resource :groups, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       after_validation do
@@ -184,7 +148,8 @@ module API
 
       namespace ':id/-/packages/pypi' do
         desc 'Download a package file from a group' do
-          detail 'This feature was introduced in GitLab 13.12'
+          detail 'Downloads a specified PyPI package file for a group. The package descriptor endpoint usually ' \
+            'supplies this URL. This feature was introduced in GitLab 13.12'
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -229,12 +194,14 @@ module API
         route_setting :authentication, deploy_token_allowed: true, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
         route_setting :authorization, permissions: :read_pypi_package, boundary_type: :group,
           skip_job_token_policies: true
-        get 'simple', format: :txt do
+        get 'simple', format: :txt, requirements: ::API::TXT_FORMAT_SUFFIX_REQUIREMENT do
           present_simple_index(find_authorized_group!)
         end
 
         desc 'The PyPi Simple Group Package Endpoint' do
-          detail 'This feature was introduced in GitLab 12.10'
+          detail 'Retrieves the package descriptor as an HTML file for a specified package in a group. ' \
+            'The HTML lists a link to each package file, with its SHA256 checksum and its `data-requires-python` ' \
+            'value. This feature was introduced in GitLab 12.10'
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -253,20 +220,21 @@ module API
         route_setting :authentication, deploy_token_allowed: true, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
         route_setting :authorization, permissions: :read_pypi_package, boundary_type: :group,
           skip_job_token_policies: true
-        get 'simple/*package_name', format: :txt do
+        get 'simple/*package_name', format: :txt, requirements: ::API::TXT_FORMAT_SUFFIX_REQUIREMENT do
           present_simple_package(find_authorized_group!)
         end
       end
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
 
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       namespace ':id/packages/pypi' do
         desc 'The PyPi package download endpoint' do
-          detail 'This feature was introduced in GitLab 12.10'
+          detail 'Downloads a specified PyPI package file for a project. The package descriptor endpoint usually ' \
+            'supplies this URL. This feature was introduced in GitLab 12.10'
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -289,52 +257,12 @@ module API
           authorize_job_token_policies!(project)
 
           filename = "#{params[:file_identifier]}.#{params[:format]}"
+          package = Packages::Pypi::PackageFinder.new(current_user, project, { filename: filename, sha256: params[:sha256] }).execute
+          package_file = ::Packages::PackageFileFinder.new(package, filename, with_file_name_like: false).execute
 
-          package =
-            begin
-              Packages::Pypi::PackageFinder.new(current_user, project, { filename: filename, sha256: params[:sha256] }).execute
-            rescue ActiveRecord::RecordNotFound
-              nil
-            end
+          track_package_event('pull_package', :pypi, project: project, namespace: project.namespace)
 
-          if package
-            package_file = ::Packages::PackageFileFinder.new(package, filename, with_file_name_like: false).execute
-
-            enforce_dependency_firewall_on_download!(package)
-
-            track_package_event('pull_package', :pypi, project: project, namespace: project.namespace)
-
-            present_package_file!(package_file, supports_direct_download: true)
-          else
-            not_found!('Package')
-          end
-        end
-
-        desc 'Download a forwarded (proxied) PyPI package file' do
-          detail 'Enforces the Dependency Firewall then redirects to the upstream artifact.'
-          success code: 302
-          failure [
-            { code: 401, message: 'Unauthorized' },
-            { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not Found' }
-          ]
-          tags %w[packages_pypi]
-        end
-        params do
-          requires :package_name, type: String, file_path: true, desc: 'The normalized PyPI package name',
-            documentation: { example: 'my.pypi.package' }
-          requires :upstream_path, type: String, file_path: true,
-            desc: 'The upstream artifact host and path, as emitted by the Simple index rewrite'
-        end
-        route_setting :authentication, deploy_token_allowed: true, basic_auth_personal_access_token: true, job_token_allowed: :basic_auth
-        route_setting :authorization, permissions: :download_pypi_package, boundary_type: :project,
-          job_token_policies: :read_packages,
-          allow_public_access_for_enabled_project_features: :package_registry
-        get 'forward/:package_name/*upstream_path', requirements: ::API::NO_FORMAT_SUFFIX_REQUIREMENT do
-          project = project!
-          authorize_job_token_policies!(project)
-
-          handle_pypi_forwarded_download!(project, params[:package_name], params[:upstream_path]) || not_found!('Package')
+          present_package_file!(package_file, supports_direct_download: true)
         end
 
         desc 'List all packages for a project' do
@@ -354,14 +282,16 @@ module API
         route_setting :authorization, permissions: :read_pypi_package, boundary_type: :project,
           job_token_policies: :read_packages,
           allow_public_access_for_enabled_project_features: :package_registry
-        get 'simple', format: :txt do
+        get 'simple', format: :txt, requirements: ::API::TXT_FORMAT_SUFFIX_REQUIREMENT do
           project = project!
           authorize_job_token_policies!(project)
           present_simple_index(project)
         end
 
         desc 'The PyPi Simple Project Package Endpoint' do
-          detail 'This feature was introduced in GitLab 12.10'
+          detail 'Retrieves the package descriptor as an HTML file for a specified package in a project. ' \
+            'The HTML lists a link to each package file, with its SHA256 checksum and its `data-requires-python` ' \
+            'value. This feature was introduced in GitLab 12.10'
           success code: 200
           failure [
             { code: 401, message: 'Unauthorized' },
@@ -382,7 +312,7 @@ module API
           job_token_policies: :read_packages,
           allow_public_access_for_enabled_project_features: :package_registry
 
-        get 'simple/*package_name', format: :txt do
+        get 'simple/*package_name', format: :txt, requirements: ::API::TXT_FORMAT_SUFFIX_REQUIREMENT do
           project = project!
           authorize_job_token_policies!(project)
           present_simple_package(project)
@@ -407,7 +337,7 @@ module API
           requires :version, type: String, desc: 'Version of the package', documentation: { example: '1.3.7' }
           optional :requires_python, type: String, desc: 'PyPI version required for the package', documentation: { example: '>=3.7' }
           optional :md5_digest, type: String, desc: 'MD5 checksum of the package', documentation: { example: '900150983cd24fb0d6963f7d28e17f72' }
-          optional :sha256_digest, type: String, desc: 'SHA256 checksum of the package', regexp: Gitlab::Regex.sha256_regex, documentation: { example: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' }
+          optional :sha256_digest, type: String, desc: 'SHA256 checksum of the package. Not required for uploads, but without it, `pip install` fails because package index URLs lack required checksums.', regexp: Gitlab::Regex.sha256_regex, documentation: { example: 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad' }
           optional :metadata_version, type: String, desc: 'Metadata version of the package', documentation: { example: '2.3' }
           optional :author_email, type: String, desc: 'Email address for the package author', documentation: { example: 'cschultz@example.com, snoopy@peanuts.com' }
           optional :description, type: String, desc: 'Description of the package'
@@ -428,8 +358,6 @@ module API
           if project.actual_limits.exceeded?(:pypi_max_file_size, params[:content].size)
             bad_request!('File is too large')
           end
-
-          enforce_dependency_firewall_on_upload!(project, params[:name], params[:version])
 
           track_package_event('push_package', :pypi, project: project, namespace: project.namespace)
 
@@ -479,5 +407,3 @@ module API
     end
   end
 end
-
-API::PypiPackages.prepend_mod

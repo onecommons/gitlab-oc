@@ -24,11 +24,39 @@ import {
 import {
   removeLinkedWorkItemResponse,
   workItemLinkedItemsResponse,
-  workItemLinkedItemsFeaturesResponse,
   workItemEmptyLinkedItemsResponse,
   workItemSingleLinkedItemResponse,
   mockLinkedItems,
+  mockLinkedItemChildFeatures,
 } from '../../mock_data';
+
+// Each linked work item needs the `features` the query selects.
+const withLinkedItemsFeatures = (response) => {
+  const workItem = response?.data?.namespace?.workItem;
+  const widget = workItem?.features?.linkedItems;
+  if (!widget) return response;
+
+  const linkedItems = {
+    ...widget,
+    linkedItems: {
+      ...widget.linkedItems,
+      nodes: widget.linkedItems.nodes.map((node) => ({
+        ...node,
+        workItem: { features: mockLinkedItemChildFeatures, ...node.workItem },
+      })),
+    },
+  };
+
+  return {
+    data: {
+      ...response.data,
+      namespace: {
+        ...response.data.namespace,
+        workItem: { ...workItem, features: { ...workItem.features, linkedItems } },
+      },
+    },
+  };
+};
 
 describe('WorkItemRelationships', () => {
   Vue.use(VueApollo);
@@ -54,18 +82,16 @@ describe('WorkItemRelationships', () => {
     removeLinkedWorkItemMutationHandler = removeLinkedWorkItemSuccessMutationHandler,
     canAdminWorkItemLink = true,
     hasBlockedWorkItemsFeature = true,
-    glFeatures = {},
   } = {}) => {
+    const linkedItemsQueryHandler = async (variables) =>
+      withLinkedItemsFeatures(await workItemLinkedItemsHandler(variables));
     const mockApollo = createMockApollo([
-      [workItemLinkedItemsQuery, workItemLinkedItemsHandler],
+      [workItemLinkedItemsQuery, linkedItemsQueryHandler],
       [removeLinkedItemsMutation, removeLinkedWorkItemMutationHandler],
     ]);
 
     wrapper = shallowMountExtended(WorkItemRelationships, {
       apolloProvider: mockApollo,
-      provide: {
-        glFeatures,
-      },
       propsData: {
         workItemId: 'gid://gitlab/WorkItem/1',
         workItemIid: '1',
@@ -109,36 +135,12 @@ describe('WorkItemRelationships', () => {
     expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalled();
   });
 
-  it.each`
-    workItemFeaturesField | useWorkItemFeatures
-    ${true}               | ${true}
-    ${false}              | ${false}
-  `(
-    'requests query with useWorkItemFeatures=$useWorkItemFeatures when workItemFeaturesField flag is $workItemFeaturesField',
-    async ({ workItemFeaturesField, useWorkItemFeatures }) => {
-      await createComponent({ glFeatures: { workItemFeaturesField } });
+  it('requests the query with the work item path and iid', async () => {
+    await createComponent();
 
-      expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
-        fullPath: 'gitlab-org/gitlab-test',
-        iid: '1',
-        useWorkItemFeatures,
-      });
-    },
-  );
-
-  describe('when workItemFeaturesField flag is enabled', () => {
-    beforeEach(async () => {
-      await createComponent({
-        workItemLinkedItemsHandler: jest
-          .fn()
-          .mockResolvedValue(workItemLinkedItemsFeaturesResponse),
-        glFeatures: { workItemFeaturesField: true },
-      });
-    });
-
-    it('renders linked items list from features.linkedItems data', () => {
-      expect(findAllWorkItemRelationshipListComponents()).toHaveLength(3);
-      expect(findLinkedItemsCountBadge().text()).toBe('3');
+    expect(workItemLinkedItemsSuccessHandler).toHaveBeenCalledWith({
+      fullPath: 'gitlab-org/gitlab-test',
+      iid: '1',
     });
   });
 

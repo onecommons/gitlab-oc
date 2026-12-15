@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project topics
 description: Project organization, subscribe, and view.
 ---
@@ -18,7 +18,7 @@ Topics are labels that you can assign to projects to help you organize and find 
 A topic is typically a short name that describes the content or purpose of a project.
 You can assign a topic to several projects.
 
-For example, you can create and assign the topics `python` and `hackathon` to all projects that use Python and are intended for Hackathon contributions.
+For example, you can create and assign the topics `python` and `hackathon` to all projects that use Python and are intended for hackathon contributions.
 
 Topics assigned to a project are displayed in the **Project overview** and [**Projects**](working_with_projects.md#view-projects) lists, below the project information description.
 

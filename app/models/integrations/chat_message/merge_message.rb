@@ -3,12 +3,7 @@
 module Integrations
   module ChatMessage
     class MergeMessage < BaseMessage
-      attr_reader :merge_request_iid
-      attr_reader :source_branch
-      attr_reader :target_branch
-      attr_reader :action
-      attr_reader :state
-      attr_reader :title
+      attr_reader :merge_request_iid, :source_branch, :target_branch, :action, :state, :title
 
       def initialize(params)
         super
@@ -21,10 +16,16 @@ module Integrations
         @action = obj_attr[:action]
         @state = obj_attr[:state]
         @title = format_title(obj_attr[:title])
+        @reviewers_change = HashWithIndifferentAccess.new(params[:changes] || {})[:reviewers] || {}
       end
 
       def attachments
         []
+      end
+
+      def reviewers_changed?
+        # Ignores other reviewer attributes, like the state change from submitting a review.
+        requested_reviewers.any? || removed_reviewers.any?
       end
 
       def activity
@@ -39,7 +40,7 @@ module Integrations
       private
 
       def format_title(title)
-        "*#{strip_markup(title.lines.first.chomp)}*"
+        bold(title.lines.first.to_s.chomp)
       end
 
       def message
@@ -59,6 +60,9 @@ module Integrations
       end
 
       def merge_request_title
+        # The HTML title is an escaped SafeBuffer containing <b> markup; html_escape leaves it intact.
+        return strip_markup("#{MergeRequest.reference_prefix}#{merge_request_iid} ") + title if html
+
         "#{MergeRequest.reference_prefix}#{merge_request_iid} #{strip_markup(title)}"
       end
 
@@ -74,9 +78,51 @@ module Integrations
           'added their approval to'
         when 'unapproval'
           'removed their approval from'
+        when 'update'
+          reviewers_change_text
         else
           state
         end
+      end
+
+      def reviewers_change_text
+        if !reviewers_changed?
+          state
+        elsif current_reviewers.empty?
+          'removed all reviewers from'
+        elsif requested_reviewers.any?
+          "requested a review from #{reviewer_names(requested_reviewers)} of"
+        else
+          "removed #{reviewer_names(removed_reviewers)} as #{'reviewer'.pluralize(removed_reviewers.size)} from"
+        end
+      end
+
+      def requested_reviewers
+        @requested_reviewers ||= (
+          difference_by_username(current_reviewers, previous_reviewers) |
+          current_reviewers.select { |reviewer| reviewer[:re_requested] }
+        ).reject { |reviewer| reviewer[:username] == user_name }
+      end
+
+      def removed_reviewers
+        @removed_reviewers ||= difference_by_username(previous_reviewers, current_reviewers)
+      end
+
+      def previous_reviewers
+        Array(@reviewers_change[:previous])
+      end
+
+      def current_reviewers
+        Array(@reviewers_change[:current])
+      end
+
+      def difference_by_username(reviewers, other_reviewers)
+        other_usernames = other_reviewers.to_set { |reviewer| reviewer[:username] }
+        reviewers.reject { |reviewer| other_usernames.include?(reviewer[:username]) }
+      end
+
+      def reviewer_names(reviewers)
+        reviewers.map { |reviewer| strip_markup("#{reviewer[:name]} (#{reviewer[:username]})") }.to_sentence
       end
     end
   end

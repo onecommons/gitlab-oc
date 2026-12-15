@@ -14,26 +14,64 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
     end
   end
 
-  describe '#input_schema' do
-    subject(:schema) { service.input_schema }
-
-    it 'requires no arguments up front' do
-      expect(schema[:required]).to eq([])
+  describe 'class configuration' do
+    it 'keeps the tools it replaces working through aliases' do
+      expect(described_class.tool_aliases).to contain_exactly('get_file_contents', 'get_file')
     end
+  end
 
-    it 'rejects unknown arguments' do
-      expect(schema[:additionalProperties]).to be false
+  describe 'input schema' do
+    it 'locks the full input schema for version 0.1.0' do
+      expect(service.input_schema).to eq({
+        type: 'object',
+        required: [],
+        properties: {
+          url: {
+            type: 'string',
+            description: 'GitLab URL of the file, for example ' \
+              'https://gitlab.com/gitlab-org/gitlab/-/blob/master/app/models/user.rb. Provide this, ' \
+              'or project_id, file_path, and ref.'
+          },
+          project_id: {
+            type: 'string',
+            description: 'ID or full path of the project. Required if url is not provided. If url is also ' \
+              'provided, both must refer to the same project.'
+          },
+          file_path: {
+            type: 'string',
+            description: 'Path of the file relative to the repository root, for example app/models/user.rb. ' \
+              'Required if url is not provided.'
+          },
+          ref: {
+            type: 'string',
+            description: 'Branch name, tag name, or commit SHA. Use HEAD for the default branch. Required if url ' \
+              'is not provided.'
+          },
+          offset: {
+            type: 'integer',
+            description: 'Zero-indexed line number to start reading from. Omit to start at the beginning of the ' \
+              'file.',
+            minimum: 0
+          },
+          line_byte_offset: {
+            type: 'integer',
+            description: 'Byte position in the line at offset to start from. ' \
+              'Use the value system_instruction gives after a long line is cut.',
+            minimum: 0
+          },
+          limit: {
+            type: 'integer',
+            description: 'Maximum number of lines to return. The maximum is 2000.',
+            minimum: 1,
+            maximum: 2000
+          }
+        },
+        additionalProperties: false
+      })
     end
+  end
 
-    it 'declares project_id as a string' do
-      expect(schema[:properties][:project_id][:type]).to eq('string')
-    end
-
-    it 'bounds offset and limit' do
-      expect(schema[:properties][:offset]).to include(type: 'integer', minimum: 0)
-      expect(schema[:properties][:limit]).to include(type: 'integer', minimum: 1, maximum: described_class::MAX_LIMIT)
-    end
-
+  describe '#description' do
     it 'tells the model this is not the local filesystem' do
       expect(service.description).to include('not the local filesystem')
       expect(service.description).to include('committed at ref')
@@ -42,7 +80,9 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
 
   describe '#annotations' do
     it 'is read only' do
-      expect(service.annotations).to eq({ readOnlyHint: true })
+      expect(service.annotations).to eq(
+        { title: 'Get repository file', readOnlyHint: true, idempotentHint: true, openWorldHint: false }
+      )
     end
   end
 
@@ -164,11 +204,10 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
     end
 
     context 'when the window exceeds the byte cap' do
-      let(:tool) { ::Mcp::Tools::Repositories::GetRepositoryFileTool }
       let(:content) { "aaaa\nbbbb\ncccc\n" } # 15 bytes across 3 lines
 
       before do
-        stub_const("#{tool}::MAX_WINDOW_BYTES", 8)
+        stub_const('Mcp::Tools::Concerns::LineWindow::MAX_WINDOW_BYTES', 8)
         allow(GitlabSchema).to receive(:execute).and_return(
           'data' => {
             'project' => { 'repository' => { 'blobs' => { 'nodes' => [
@@ -189,12 +228,10 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
       end
     end
 
-    context 'when a single line is larger than the byte cap' do
-      let(:tool) { ::Mcp::Tools::Repositories::GetRepositoryFileTool }
-      let(:content) { "#{'a' * 20}\n" } # one line, larger than the cap
+    context 'with long lines' do
+      let(:content) { "#{'a' * 20}\n" }
 
       before do
-        stub_const("#{tool}::MAX_WINDOW_BYTES", 8)
         allow(GitlabSchema).to receive(:execute).and_return(
           'data' => {
             'project' => { 'repository' => { 'blobs' => { 'nodes' => [
@@ -205,12 +242,119 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
         )
       end
 
-      it 'cuts the line and tells the caller its remainder is unretrievable' do
-        payload = call(base_args)[:structuredContent]
+      context 'when a line is longer than the real cap' do
+        let(:content) { 'a' * 40_000 }
 
-        expect(payload[:content].bytesize).to eq(8)
-        expect(payload[:metadata][:truncated]).to be true
-        expect(payload[:system_instruction]).to include('its remainder is not retrievable due to size')
+        it 'returns at most 32 KiB and gives the next byte position', :aggregate_failures do
+          payload = call(base_args)[:structuredContent]
+
+          expect(payload[:content].bytesize).to eq(32_768)
+          expect(payload[:metadata][:truncated]).to be true
+          expect(payload[:system_instruction]).to include('"line_byte_offset": 32768')
+        end
+      end
+
+      context 'with a small byte cap' do
+        before do
+          stub_const('Mcp::Tools::Concerns::LineWindow::MAX_WINDOW_BYTES', 8)
+        end
+
+        it 'reassembles a long line byte for byte by following each hint' do
+          arguments = base_args
+          accumulated = +''
+
+          10.times do
+            result = call(arguments)
+            expect(result[:isError]).to be_falsey
+            payload = result[:structuredContent]
+            accumulated << payload[:content]
+            break unless payload[:system_instruction]
+
+            continuation = Gitlab::Json::SafeParser.parse(payload[:system_instruction][/\{.*\}/])
+            arguments = arguments.merge(continuation)
+          end
+
+          expect(accumulated).to eq(content)
+        end
+
+        it 'rejects a line_byte_offset past the end of the line', :aggregate_failures do
+          result = call(base_args('line_byte_offset' => 21))
+
+          expect(result[:isError]).to be true
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+          expect(error_text(result)).to eq(
+            'Validation error: line_byte_offset 21 is past the end of line 1, which is 21 bytes. ' \
+              'Use the line_byte_offset that system_instruction gives.'
+          )
+        end
+
+        it 'reports a mid-line read to the end of a one-line file as not truncated', :aggregate_failures do
+          payload = call(base_args('line_byte_offset' => 16))[:structuredContent]
+
+          expect(payload[:content]).to eq("aaaa\n")
+          expect(payload[:metadata][:truncated]).to be false
+          expect(payload[:metadata][:returned_lines]).to eq({ start: 1, end: 1 })
+          expect(payload).not_to have_key(:system_instruction)
+        end
+
+        context 'when the cap falls inside a multi-byte character' do
+          let(:content) { "aaaaaa€bbbb\n" }
+
+          it 'cuts on a character boundary', :aggregate_failures do
+            payload = call(base_args)[:structuredContent]
+
+            expect(payload[:content]).to eq('aaaaaa')
+            expect(payload[:system_instruction]).to include('"line_byte_offset": 6')
+          end
+
+          it 'rejects a line_byte_offset inside a multi-byte character', :aggregate_failures do
+            result = call(base_args('line_byte_offset' => 7))
+
+            expect(result[:isError]).to be true
+            expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
+            expect(error_text(result)).to eq(
+              'Validation error: line_byte_offset 7 is inside a multi-byte character on line 1. ' \
+                'Use the line_byte_offset that system_instruction gives.'
+            )
+          end
+        end
+
+        context 'when more lines follow the cut line' do
+          let(:content) { "#{'a' * 20}\nb\nc\n" }
+
+          it 'after a cut, gives only the continuation hint', :aggregate_failures do
+            payload = call(base_args)[:structuredContent]
+
+            expect(payload[:system_instruction]).to eq(
+              'Line 1 is longer than the 8 byte response limit and was cut. ' \
+                'To read the rest of the line, call again with {"offset": 0, "line_byte_offset": 8}.'
+            )
+            expect(payload[:system_instruction]).not_to include('"offset": 1')
+          end
+
+          it 'resets the byte offset when a finished cut line continues to the next line' do
+            arguments = base_args('line_byte_offset' => 16, 'limit' => 1)
+            result = call(arguments)
+            expect(result[:isError]).to be_falsey
+            payload = result[:structuredContent]
+
+            expect(payload[:content]).to eq("aaaa\n")
+            expect(payload[:system_instruction]).to eq(
+              'File truncated. Remaining lines: 2. To view more, call again with ' \
+                '{"offset": 1, "limit": 1, "line_byte_offset": 0}.'
+            )
+
+            continuation = Gitlab::Json::SafeParser.parse(payload[:system_instruction][/\{.*\}/])
+            result = call(arguments.merge(continuation))
+
+            expect(result[:isError]).to be_falsey
+            expect(result[:structuredContent][:content]).to eq("b\n")
+            expect(result[:structuredContent][:metadata][:returned_lines]).to eq({ start: 2, end: 2 })
+            expect(result[:structuredContent][:system_instruction]).to eq(
+              'File truncated. Remaining lines: 1. To view more, call again with {"offset": 2, "limit": 1}.'
+            )
+          end
+        end
       end
     end
 
@@ -238,6 +382,7 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
         result = call(base_args('file_path' => 'files/images/logo-black.png'))
 
         expect(result[:isError]).to be true
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
         expect(error_text(result)).to include('is binary and cannot be returned as text')
       end
 
@@ -258,6 +403,7 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
                           'file_path' => 'files/lfs/lfs_object.iso' })
 
           expect(result[:isError]).to be true
+          expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:bad_request)
           expect(error_text(result)).to include('stored in LFS')
           expect(error_text(result)).not_to include('git-lfs.github.com')
         end
@@ -265,9 +411,14 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
     end
 
     context 'when the target cannot be resolved' do
-      it 'distinguishes a missing ref from a missing file' do
-        expect(error_text(call(base_args('ref' => 'no-such-ref')))).to include("Ref 'no-such-ref' not found")
-        expect(error_text(call(base_args('file_path' => 'no/such.rb')))).to include('does not exist at ref')
+      it 'distinguishes a missing ref from a missing file', :aggregate_failures do
+        missing_ref = call(base_args('ref' => 'no-such-ref'))
+        missing_file = call(base_args('file_path' => 'no/such.rb'))
+
+        expect(error_text(missing_ref)).to include("Ref 'no-such-ref' not found")
+        expect(Mcp::Tools::Base::Response.error_reason(missing_ref)).to eq(:not_found)
+        expect(error_text(missing_file)).to include('does not exist at ref')
+        expect(Mcp::Tools::Base::Response.error_reason(missing_file)).to eq(:not_found)
       end
 
       it 'tells the caller not to retry a missing path' do
@@ -299,6 +450,13 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
 
         expect(payload[:path]).to eq(text_file)
         expect(payload[:ref]).to eq(ref)
+      end
+
+      it 'governs by the project without reading its refs' do
+        expect(::ExtractsRef::RefExtractor).not_to receive(:new)
+
+        expect(service.governed_containers({ url: blob_url }.with_indifferent_access).containers)
+          .to contain_exactly(project)
       end
 
       it 'passes a url ref_type through to the blobs query so Gitaly can disambiguate' do
@@ -344,11 +502,61 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
           .to include('Project mismatch')
       end
 
+      context 'when a numeric project ID contradicts the url' do
+        let_it_be(:inaccessible_project) { create(:project, :private) }
+
+        it 'rejects the request before reading the repository' do
+          expect(::ExtractsRef::RefExtractor).not_to receive(:new)
+          expect(GitlabSchema).not_to receive(:execute)
+
+          result = call({ 'url' => blob_url, 'project_id' => inaccessible_project.id.to_s })
+
+          expect(result[:isError]).to be(true)
+          expect(error_text(result)).to include(
+            "Project mismatch: project_id is '#{inaccessible_project.id}' but url contains '#{project.full_path}'"
+          )
+        end
+
+        it 'rejects a negative numeric project ID' do
+          result = call({ 'url' => blob_url, 'project_id' => '-5' })
+
+          expect(result[:isError]).to be(true)
+          expect(error_text(result)).to include(
+            "Project mismatch: project_id is '-5' but url contains '#{project.full_path}'"
+          )
+        end
+      end
+
+      context 'when a numeric project ID agrees with the url' do
+        it 'reads the file' do
+          result = call({ 'url' => blob_url, 'project_id' => project.id.to_s })
+
+          expect(result[:isError]).to be_falsey
+          expect(result[:structuredContent][:path]).to eq(text_file)
+          expect(result[:structuredContent][:content]).to eq(project.repository.blob_at(ref, text_file).data)
+        end
+
+        it 'accepts a zero-padded project ID' do
+          result = call({ 'url' => blob_url, 'project_id' => "0#{project.id}" })
+
+          expect(result[:isError]).to be_falsey
+          expect(result[:structuredContent][:content]).to eq(project.repository.blob_at(ref, text_file).data)
+        end
+      end
+
       it 'rejects a url that is not a file url' do
         url = "#{Gitlab.config.gitlab.url}/#{project.full_path}/-/tree/#{ref}/files"
 
         expect(error_text(call({ 'url' => url }))).to include('Invalid file URL format')
       end
+    end
+
+    it 'reads a file with a numeric project ID' do
+      result = call({ 'project_id' => project.id.to_s, 'file_path' => text_file, 'ref' => ref })
+
+      expect(result[:isError]).to be_falsey
+      expect(result[:structuredContent][:path]).to eq(text_file)
+      expect(result[:structuredContent][:content]).to eq(project.repository.blob_at(ref, text_file).data)
     end
 
     context 'when the user cannot read the code' do
@@ -372,6 +580,55 @@ RSpec.describe Mcp::Tools::Repositories::GetRepositoryFileService, feature_categ
         expect(private_msg).to eq("Tool execution failed: Project '#{private_project.full_path}' " \
           "not found or inaccessible")
         expect(missing_msg).to eq("Tool execution failed: Project 'no-group/no-project' not found or inaccessible")
+      end
+
+      it 'separates the two in the log even though the wording matches', :aggregate_failures do
+        private_result = call({ 'project_id' => private_project.full_path,
+                                'file_path' => 'README.md', 'ref' => 'master' })
+        missing_result = call({ 'project_id' => 'no-group/no-project',
+                                'file_path' => 'README.md', 'ref' => 'master' })
+
+        expect(private_result[:reason]).to eq(:unauthorized)
+        expect(missing_result[:reason]).to eq(:not_found)
+      end
+    end
+
+    context 'when the caller can see the project but not its code' do
+      let_it_be(:guest_project) { create(:project, :repository, :private) }
+      let_it_be(:guest) { create(:user, guest_of: guest_project) }
+
+      before do
+        service.set_cred(current_user: guest)
+      end
+
+      it 'governs by nothing, so the tool reports the denial itself' do
+        arguments = { project_id: guest_project.full_path, file_path: 'README.md', ref: 'master' }
+
+        expect(service.governed_containers(arguments.with_indifferent_access).containers).to be_empty
+      end
+
+      it 'reports a denial without reaching error tracking', :aggregate_failures do
+        expect(::Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = call({ 'project_id' => guest_project.full_path, 'file_path' => 'README.md', 'ref' => 'master' })
+
+        expect(result[:isError]).to be true
+        expect(result[:reason]).to eq(:unauthorized)
+        expect(error_text(result))
+          .to eq("Tool execution failed: Project '#{guest_project.full_path}' not found or inaccessible")
+      end
+    end
+
+    context 'when GraphQL returns errors' do
+      before do
+        allow(GitlabSchema).to receive(:execute).and_return({ 'errors' => [{ 'message' => 'Boom' }] })
+      end
+
+      it 'surfaces the message at the default reason', :aggregate_failures do
+        result = call(base_args)
+
+        expect(error_text(result)).to include('Boom')
+        expect(Mcp::Tools::Base::Response.error_reason(result)).to eq(:error)
       end
     end
 

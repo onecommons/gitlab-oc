@@ -3,12 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Projects::Settings::RepositoryController, feature_category: :source_code_management do
-  let(:project) { create(:project_empty_repo, :public) }
-  let(:user) { create(:user) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:project) { create(:project_empty_repo, :public, maintainers: user) }
   let(:base_params) { { namespace_id: project.namespace, project_id: project } }
 
   before do
-    project.add_maintainer(user)
     sign_in(user)
   end
 
@@ -20,8 +19,16 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
       expect(response).to render_template(:show)
     end
 
+    it 'pushes the update_protected_branch ability to the frontend' do
+      allow(controller).to receive(:push_frontend_ability).and_call_original
+      expect(controller).to receive(:push_frontend_ability)
+        .with(ability: :update_protected_branch, resource: project, user: user).and_call_original
+
+      get :show, params: base_params
+    end
+
     context 'with remote mirrors pagination' do
-      let!(:remote_mirrors) { create_list(:remote_mirror, 3, project: project) }
+      let_it_be(:remote_mirrors) { create_list(:remote_mirror, 3, project: project) }
 
       before do
         allow(Kaminari.config).to receive(:default_per_page).and_return(2)
@@ -43,7 +50,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
     end
 
     context 'with protected branches' do
-      let_it_be(:project, freeze: false) { create(:project, :repository) }
+      let_it_be(:project, freeze: false) { create(:project, :small_repo, maintainers: user) }
 
       let_it_be(:branch_a) { create(:protected_branch, project: project, name: 'alpha') }
       let_it_be(:branch_z) { create(:protected_branch, project: project, name: 'zeta') }
@@ -124,7 +131,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
 
     subject { post :create_deploy_token, params: request_params, format: :json }
 
-    context('a good request') do
+    context('with a good request') do
       let(:deploy_token_params) { good_deploy_token_params }
       let(:expected_response) do
         {
@@ -151,7 +158,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
       end
     end
 
-    context('a bad request') do
+    context('with a bad request') do
       let(:deploy_token_params) { good_deploy_token_params.except(:read_repository) }
       let(:expected_response) { { 'message' => "Scopes can't be blank" } }
 
@@ -163,17 +170,128 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
       end
     end
 
-    context('an invalid request') do
+    context('with an invalid request') do
       let(:deploy_token_params) { good_deploy_token_params.except(:name) }
 
       it 'raises a validation error' do
         expect { subject }.to raise_error(ActiveRecord::StatementInvalid)
       end
     end
+
+    context 'when the project is archived' do
+      let_it_be(:project) { create(:project_empty_repo, :public, :archived, maintainers: user) }
+      let(:deploy_token_params) { good_deploy_token_params }
+
+      it 'does not create a deploy token' do
+        expect { subject }.not_to change { DeployToken.count }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe 'PUT update' do
-    let(:project) { create(:project, :repository) }
+    let(:project) { create(:project, :repository, maintainers: user) }
+
+    context 'when updating ignore negated closing keywords' do
+      let(:request_params) do
+        base_params.merge(project: { project_setting_attributes: { ignore_negated_closing_keywords: '1' } })
+      end
+
+      before do
+        project.project_setting.save!
+      end
+
+      it 'updates the setting when the feature flag is enabled' do
+        put :update, params: request_params
+
+        expect(project.reload.project_setting.ignore_negated_closing_keywords).to be(true)
+      end
+
+      it 'turns the setting off when the feature flag is enabled' do
+        project.project_setting.update!(ignore_negated_closing_keywords: true)
+
+        put :update, params: base_params.merge(
+          project: { project_setting_attributes: { ignore_negated_closing_keywords: '0' } }
+        )
+
+        expect(project.reload.project_setting.ignore_negated_closing_keywords).to be(false)
+      end
+
+      it 'ignores the parameter when the feature flag is disabled' do
+        stub_feature_flags(ignore_negated_issue_closing_keywords: false)
+
+        put :update, params: request_params
+
+        expect(project.reload.project_setting.ignore_negated_closing_keywords).to be(false)
+      end
+
+      it 'keeps an enabled setting when the feature flag is disabled' do
+        stub_feature_flags(ignore_negated_issue_closing_keywords: false)
+        project.project_setting.update!(ignore_negated_closing_keywords: true)
+
+        put :update, params: base_params.merge(
+          project: { project_setting_attributes: { ignore_negated_closing_keywords: '0' } }
+        )
+
+        expect(project.reload.project_setting.ignore_negated_closing_keywords).to be(true)
+      end
+    end
+
+    context 'with Git throttle overrides' do
+      let_it_be(:column) { :throttle_authenticated_git_http_requests_per_period }
+
+      let(:owner) { project.first_owner }
+      let(:maintainer) { create(:user, maintainer_of: project) }
+
+      def update_override(user, value)
+        sign_in(user)
+        put :update, params: base_params.merge(project: { project_setting_attributes: { column => value } })
+        project.reload.project_setting&.public_send(column)
+      end
+
+      it 'lets an Owner set the override' do
+        expect(update_override(owner, 42)).to eq(42)
+      end
+
+      # A blank field is the only way back to the instance-wide limit.
+      it 'lets an Owner clear the override' do
+        update_override(owner, 42)
+
+        expect(update_override(owner, '')).to be_nil
+      end
+
+      # The override changes a project's own rate limit, so it must not be reachable by mass
+      # assignment from a role that was never granted it.
+      it 'ignores the parameter from a Maintainer' do
+        expect(update_override(maintainer, 42)).to be_nil
+      end
+
+      using RSpec::Parameterized::TableSyntax
+
+      # The form's min and max are only a hint to the browser.
+      where(:value, :error) do
+        0 | 'must be greater than 0'
+        (ProjectSetting::MAX_GIT_THROTTLE_OVERRIDE_VALUE + 1) | 'must be less than or equal to 1000000'
+      end
+
+      with_them do
+        it 'rejects an out-of-range override from an Owner' do
+          expect(update_override(owner, value)).to be_nil
+          expect(flash[:alert]).to eq("Project setting throttle authenticated git http requests per period #{error}")
+        end
+      end
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(project_git_throttle_overrides: false)
+        end
+
+        it 'ignores the parameter even from an Owner' do
+          expect(update_override(owner, 42)).to be_nil
+        end
+      end
+    end
 
     context 'when updating default branch' do
       let!(:previous_default_branch) { project.default_branch }
@@ -215,6 +333,7 @@ RSpec.describe Projects::Settings::RepositoryController, feature_category: :sour
     end
 
     context 'when updating branch names template from issues' do
+      let_it_be_with_reload(:project) { create(:project, :small_repo, maintainers: user) }
       let(:branch_name_template) { 'feat/GL-%{id}-%{title}' }
 
       let(:request_params) { base_params.merge({ project: project_params_attributes }) }

@@ -18,6 +18,18 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
     context 'when repository does not exist' do
       let!(:project) { create(:project) }
 
+      context 'when the user cannot create a repository' do
+        before do
+          stub_ability(user, project, create_repository: false)
+        end
+
+        it 'responds with 404 and does not create the repository', :aggregate_failures do
+          expect { request }.not_to change { project.repository.raw_repository.exists? }.from(false)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
       it 'creates the repository' do
         expect { request }.to change { project.repository.raw_repository.exists? }.from(false).to(true)
 
@@ -140,6 +152,25 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
         expect(response.header[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with("git-archive:")
       end
 
+      it 'assigns append_sha from the request' do
+        get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master', append_sha: 'true' },
+          format: 'zip'
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(assigns(:append_sha)).to eq('true')
+      end
+
+      it 'passes the path param through to the archive' do
+        expect(Gitlab::Workhorse).to receive(:send_git_archive)
+          .with(anything, a_hash_including(path: 'files'))
+          .and_call_original
+
+        get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master', path: 'files' },
+          format: 'zip'
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
       it 'prioritizes the id param over the ref param when both are specified' do
         get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'feature', ref: 'feature_conflict' }, format: 'zip'
 
@@ -162,10 +193,85 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
       end
 
       describe 'rate limiting' do
-        it 'rate limits user when thresholds hit' do
+        let(:archive_params) { { namespace_id: project.namespace, project_id: project, id: 'master' } }
+
+        context 'when already over the rate limit' do
+          before do
+            allow(controller).to receive(:archive_rate_limit_reached?).and_return(true)
+          end
+
+          it 'returns 429 without calling Gitaly for metadata' do
+            expect(controller).not_to receive(:archive_metadata)
+
+            get :archive, params: archive_params, format: "zip"
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['ETag']).to be_nil
+          end
+
+          it 'does not count against the rate limit' do
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:project_repositories_archive, anything)
+
+            get :archive, params: archive_params, format: "zip"
+          end
+        end
+
+        context 'when the request tips over the rate limit' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+          end
+
+          it 'returns 429 and clears cache headers', :aggregate_failures do
+            get :archive, params: archive_params, format: "zip"
+
+            expect(response).to have_gitlab_http_status(:too_many_requests)
+            expect(response.headers['Cache-Control']).to eq('no-store')
+            expect(response.headers['ETag']).to be_nil
+          end
+        end
+
+        it 'does not rate limit HEAD requests even when over the limit' do
+          expect(controller).not_to receive(:archive_rate_limit_reached?)
+
           allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
 
-          get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master' }, format: "zip"
+          head :archive, params: archive_params, format: 'zip'
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        it 'rate limits by the cross-project per-user limit' do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
+            .with(anything, anything, :repositories_archive, anything)
+            .and_return(true)
+
+          get :archive, params: archive_params, format: "zip"
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not rate limit conditional requests that return 304' do
+          get :archive, params: archive_params, format: 'zip'
+          etag = response.headers['ETag']
+
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+          request.headers['If-None-Match'] = etag
+          get :archive, params: archive_params, format: 'zip'
+
+          expect(response).to have_gitlab_http_status(:not_modified)
+        end
+
+        it 'returns 429 for conditional requests when already over the limit' do
+          get :archive, params: archive_params, format: 'zip'
+          etag = response.headers['ETag']
+
+          allow(controller).to receive(:archive_rate_limit_reached?).and_return(true)
+
+          request.headers['If-None-Match'] = etag
+          get :archive, params: archive_params, format: 'zip'
 
           expect(response).to have_gitlab_http_status(:too_many_requests)
         end
@@ -291,25 +397,6 @@ RSpec.describe Projects::RepositoriesController, feature_category: :source_code_
             get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master', token: 'foobar' }, format: 'zip'
 
             expect(response).to have_gitlab_http_status(:found)
-          end
-        end
-
-        context 'when token is migrated' do
-          let(:user) { create(:user, static_object_token: '') }
-          let(:token) { 'Test' }
-
-          it 'calls the action normally' do
-            user.update_column(:static_object_token, token)
-
-            get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master', token: token }, format: 'zip'
-            expect(user.static_object_token).to eq(token)
-            expect(response).to have_gitlab_http_status(:ok)
-
-            user.update_column(:static_object_token_encrypted, Gitlab::CryptoHelper.aes256_gcm_encrypt(token))
-
-            get :archive, params: { namespace_id: project.namespace, project_id: project, id: 'master', token: token }, format: 'zip'
-            expect(user.static_object_token).to eq(token)
-            expect(response).to have_gitlab_http_status(:ok)
           end
         end
       end

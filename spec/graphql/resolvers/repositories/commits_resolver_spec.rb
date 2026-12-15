@@ -26,6 +26,8 @@ RSpec.describe Resolvers::Repositories::CommitsResolver, feature_category: :sour
     let(:commits) { resolved.items }
     let(:max_page_size) { 100 }
     let(:schema) { GitlabSchema }
+    let(:error_class) { Gitlab::Graphql::Errors::BaseError }
+    let(:error_msg) { 'ListCommits: Gitlab::Git::CommandError' }
 
     let(:arguments) do
       {
@@ -114,6 +116,107 @@ RSpec.describe Resolvers::Repositories::CommitsResolver, feature_category: :sour
         it 'passes literal_pathspec: true to list_commits' do
           expect(repository).to receive(:list_commits)
             .with(hash_including(literal_pathspec: true))
+            .and_call_original
+
+          commits
+        end
+      end
+
+      describe 'follow' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:remove_following, :path, :expected) do
+          false | 'files/ruby/popen.rb' | true
+          true  | 'files/ruby/popen.rb' | false
+          false | nil                   | false
+        end
+
+        with_them do
+          let(:arguments) { { ref: ref, path: path } }
+
+          before do
+            stub_feature_flags(remove_file_commit_history_following: remove_following)
+          end
+
+          it 'passes the expected follow value to list_commits' do
+            expect(repository).to receive(:list_commits)
+              .with(hash_including(follow: expected))
+              .and_call_original
+
+            commits
+          end
+        end
+
+        context 'when the path was renamed in its history' do
+          let(:ref) { 'blame-on-renamed' }
+          let(:path) { 'files/plain_text/renamed' }
+          let(:arguments) { { ref: ref, path: path, first: 100 } }
+
+          before do
+            stub_feature_flags(remove_file_commit_history_following: false)
+          end
+
+          it 'returns commits from before the rename' do
+            followed_ids = commits.map(&:id)
+            literal_ids = repository.list_commits(ref: ref, path: path, follow: false).commits.map(&:id)
+
+            expect(literal_ids).to be_present
+            expect(followed_ids).to include(*literal_ids)
+            expect(followed_ids.size).to be > literal_ids.size
+          end
+
+          context 'when paginating' do
+            # The commit that renamed this path is second in its followed history, so a
+            # two-per-page walk puts every pre-rename commit on page two. Gitaly accepts
+            # only page_token alongside follow, never skip, so this covers the cursor path.
+            let(:page_size) { 2 }
+            let(:arguments) { { ref: ref, path: path, first: page_size } }
+
+            it 'follows the rename onto the second page', :aggregate_failures do
+              followed_ids = repository.list_commits(ref: ref, path: path, follow: true).commits.map(&:id)
+              literal_ids = repository.list_commits(ref: ref, path: path, follow: false).commits.map(&:id)
+              pre_rename_ids = followed_ids - literal_ids
+
+              expect(pre_rename_ids).to be_present
+
+              first_page = resolved
+
+              expect(first_page.items.map(&:id)).to eq(followed_ids.first(page_size))
+              expect(first_page.has_next_page).to be(true)
+
+              second_page = resolve_field(
+                field_instance,
+                repository,
+                args: arguments.merge(after: first_page.end_cursor),
+                object_type: resolver_parent,
+                schema: schema
+              )
+
+              expect(second_page.items.map(&:id)).to eq(followed_ids.drop(page_size))
+              expect(second_page.items.map(&:id)).to include(*pre_rename_ids)
+            end
+          end
+        end
+      end
+
+      describe 'first_parent' do
+        let(:arguments) { { ref: ref, first_parent: true } }
+
+        it 'passes first_parent to list_commits' do
+          expect(repository).to receive(:list_commits)
+            .with(hash_including(first_parent: true))
+            .and_call_original
+
+          commits
+        end
+      end
+
+      describe 'order' do
+        let(:arguments) { { ref: ref, order: 'topo' } }
+
+        it 'passes order to list_commits' do
+          expect(repository).to receive(:list_commits)
+            .with(hash_including(order: 'topo'))
             .and_call_original
 
           commits
@@ -328,10 +431,18 @@ RSpec.describe Resolvers::Repositories::CommitsResolver, feature_category: :sour
 
     context 'when ref is not found' do
       let(:ref) { 'unknown' }
-      let(:error_class) { Gitlab::Graphql::Errors::BaseError }
-      let(:error_msg) { 'ListCommits: Gitlab::Git::CommandError' }
 
       it { expect_graphql_error_to_be_created(error_class, error_msg) { resolved } }
+    end
+
+    context 'when list_commits raises CommitNotFound' do
+      before do
+        allow(repository).to receive(:list_commits).and_raise(Gitlab::Git::Repository::CommitNotFound)
+      end
+
+      it 'creates a GraphQL error' do
+        expect_graphql_error_to_be_created(error_class, error_msg) { resolved }
+      end
     end
 
     context 'when ref is empty' do

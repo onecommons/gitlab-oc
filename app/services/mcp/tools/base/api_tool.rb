@@ -4,6 +4,11 @@ module Mcp
   module Tools
     module Base
       class ApiTool
+        extend ::Gitlab::Utils::Override
+
+        include Mcp::Tools::Concerns::GovernanceContainerResolver
+        include Mcp::Tools::Base::RateLimitedResponse
+
         attr_reader :name, :route, :settings, :version
 
         # Grape types are represented as a string by calling `.to_s` on a type
@@ -12,18 +17,52 @@ module Mcp
         # - Grape::API::Boolean is a boolean
         # - [Integer] is an array of integers
         # - [String] represents a comma-separated string
-        # - DateTime is passed over the wire as an ISO 8601 string
+        # - Date and DateTime are passed over the wire as an ISO 8601 string
         TYPE_CONVERSIONS = {
           '[String, Integer]' => 'string',
           'Grape::API::Boolean' => 'boolean',
           '[Integer]' => { type: 'array', items: { type: 'integer' } },
           '[String]' => 'string',
+          'Date' => 'string',
           'DateTime' => 'string'
         }.freeze
 
         ARRAY_TYPE_PATTERN = /^Array\[(\w+)\]$/
 
         GENERIC_NOT_FOUND_MESSAGE = '404 Not Found'
+
+        ResponseFieldsError = Class.new(StandardError)
+
+        # Marks a route call as dispatched by the MCP server. Rack only puts headers in the
+        # env under `HTTP_` keys, so an external request can't set this one.
+        DISPATCH_ENV_KEY = 'gitlab.mcp.tool_dispatch'
+        # Set around the in-process route call so the request logger skips it.
+        SKIP_REQUEST_LOGGING_ENV_KEY = ::Gitlab::GrapeLogging::Middleware::RequestLogger::SKIP_ENV_KEY
+        # Internal result metadata for the route's HTTP status.
+        ROUTE_STATUS_KEY = :route_status
+        # The inner route authenticates again, so it still needs the caller's token and sudo
+        # from the query string. Every other query param is dropped.
+        AUTH_QUERY_PARAMS = [
+          'access_token',
+          'bearer_token',
+          ::Gitlab::Auth::AuthFinders::PRIVATE_TOKEN_PARAM.to_s,
+          ::Gitlab::Auth::AuthFinders::JOB_TOKEN_PARAM.to_s,
+          ::API::Helpers::SUDO_PARAM.to_s
+        ].freeze
+        # Rack 3.2 and Grape reuse parsed params even after the query string or body changes, so
+        # the outer request's parsed params are set aside while the route runs. Each Rack version
+        # writes only some of the rack.request keys.
+        PARAMS_CACHE_KEYS = %w[
+          rack.request.query_hash
+          rack.request.query_string
+          rack.request.form_input
+          rack.request.form_hash
+          rack.request.form_pairs
+          rack.request.form_vars
+          rack.request.form_error
+          api.request.input
+          api.request.body
+        ].freeze
 
         def initialize(name:, route:)
           @name = name
@@ -32,7 +71,38 @@ module Mcp
           @version = @settings[:version] || "0.1.0"
         end
 
+        override :ungovernable?
+        def ungovernable?
+          return true if settings[:ungovernable]
+
+          super
+        end
+
+        override :container_arguments
+        def container_arguments
+          return {} if ungovernable?
+
+          base = case route_boundary_type
+                 when :project then { project: :id }
+                 when :group then { group: :id }
+                 else super
+                 end
+
+          base.merge(settings.fetch(:container_arguments, {}))
+        end
+
+        override :run_record_resolver
+        def run_record_resolver(resolver, value)
+          value = Mcp::Tools::Concerns::UrlParser.unescape_and_scrub_uri(value) if value.is_a?(String)
+
+          super
+        end
+
         def description
+          route.description
+        end
+
+        def human_description
           route.description
         end
 
@@ -66,19 +136,23 @@ module Mcp
           IconConfig.gitlab_icons
         end
 
-        def execute(request: nil, params: nil)
+        # Aggregated tools pass `reject_unknown_arguments: false`: their arguments cover every
+        # sub-tool, and their own schema already rejects unknown keys.
+        def execute(request: nil, params: nil, reject_unknown_arguments: true)
+          if reject_unknown_arguments
+            error = unknown_arguments_error(params[:arguments])
+            return error if error
+          end
+
           args = params[:arguments]&.slice(*settings[:params]) || {}
+          decode_container_arguments!(args)
+          expose_governed_lookups(request)
           request.env[Grape::Env::GRAPE_ROUTING_ARGS].merge!(args)
-          request.env[Rack::REQUEST_METHOD] = route.request_method
           request.env[::Gitlab::Auth::ScopeValidator::MCP_TOOL_CALL_ENV_KEY] = true
 
-          original_format = request.env['api.format']
-          begin
-            status, _, body = route.exec(request.env)
-          ensure
-            request.env['api.format'] = original_format
-          end
-          process_response(status, Array(body)[0])
+          status, headers, body = execute_route(request)
+
+          process_response(status, Array(body)[0], headers).merge(ROUTE_STATUS_KEY => status)
         end
 
         def tool_aliases
@@ -86,14 +160,109 @@ module Mcp
         end
 
         def annotations
-          return settings[:annotations] if settings[:annotations].present?
+          settings[:annotations] || {}
+        end
 
-          auto_annotations = {}
-          auto_annotations[:readOnlyHint] = true if route.request_method == 'GET'
-          auto_annotations
+        def toolset
+          settings[:toolset] || Toolsets::UNASSIGNED
+        end
+
+        def unlisted?
+          settings[:unlisted].present?
+        end
+
+        def available?(_current_user)
+          true
         end
 
         private
+
+        def execute_route(request)
+          env = request.env
+
+          original_method = env[Rack::REQUEST_METHOD]
+          original_format = env['api.format']
+          original_input = env[Rack::RACK_INPUT]
+          original_query_string = env[Rack::QUERY_STRING]
+          original_dispatch = env[DISPATCH_ENV_KEY]
+          original_params_cache = env.slice(*PARAMS_CACHE_KEYS)
+
+          env[Rack::REQUEST_METHOD] = route.request_method
+
+          begin
+            # The route reads params from the body and the query string too, so hide both: only the
+            # tool arguments in GRAPE_ROUTING_ARGS may reach it.
+            env[Rack::RACK_INPUT] = StringIO.new
+            env[Rack::QUERY_STRING] = auth_query_string(original_query_string)
+            env.except!(*PARAMS_CACHE_KEYS)
+            env[DISPATCH_ENV_KEY] = true
+            env[SKIP_REQUEST_LOGGING_ENV_KEY] = true
+
+            route.app.call(env)
+          ensure
+            env.delete(SKIP_REQUEST_LOGGING_ENV_KEY)
+            env[Rack::REQUEST_METHOD] = original_method
+            env['api.format'] = original_format
+            env[Rack::RACK_INPUT] = original_input
+            restore_env(env, Rack::QUERY_STRING, original_query_string)
+            restore_env(env, DISPATCH_ENV_KEY, original_dispatch)
+            env.except!(*PARAMS_CACHE_KEYS).merge!(original_params_cache)
+          end
+        end
+
+        def auth_query_string(query_string)
+          return '' if query_string.blank?
+
+          Rack::Utils.build_query(Rack::Utils.parse_query(query_string).slice(*AUTH_QUERY_PARAMS))
+        end
+
+        # Matches BaseService#validate_arguments! for unknown keys, including skipping `null` and `""` values.
+        # Types stay with Grape, which coerces them; the schema advertises `[String, Integer]` IDs as strings.
+        def unknown_arguments_error(arguments)
+          return unless arguments.respond_to?(:keys)
+
+          accepted = settings[:params].map(&:to_s)
+          sent = arguments.reject { |_key, value| value.nil? || value == '' }.keys
+          unknown = sent.map(&:to_s) - accepted
+          return if unknown.empty?
+
+          messages = unknown.map { |key| "#{key} is invalid: unknown parameter" }
+          messages << if accepted.empty?
+                        'This tool takes no parameters'
+                      else
+                        "Accepted parameters: #{accepted.join(', ')}"
+                      end
+
+          ::Mcp::Tools::Base::Response.error(
+            "Validation error: #{messages.join('; ')}", reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST
+          )
+        end
+
+        def restore_env(env, key, original)
+          if original.nil?
+            env.delete(key)
+          else
+            env[key] = original
+          end
+        end
+
+        # Rack percent-decodes path segments before Grape sees them; this in-process call
+        # skips Rack, so the URL-encoded path the route docs advertise is decoded here.
+        # A '%' is data in any other argument.
+        def decode_container_arguments!(args)
+          declared_argument_names.each do |name|
+            key = args.key?(name) ? name : name.to_sym
+            value = args[key]
+
+            args[key] = Mcp::Tools::Concerns::UrlParser.unescape_and_scrub_uri(value) if value.is_a?(String)
+          end
+        end
+
+        def route_boundary_type
+          authorization = route.app.route_setting(:authorization)
+
+          authorization[:boundary_type] if authorization.is_a?(Hash)
+        end
 
         def parse_type(type)
           return TYPE_CONVERSIONS[type] if TYPE_CONVERSIONS.key?(type)
@@ -120,7 +289,10 @@ module Mcp
           nil
         end
 
-        def process_response(status, body)
+        def process_response(status, body, headers = nil)
+          return rate_limited_response(body, headers) if status == TOO_MANY_REQUESTS
+          return selected_fields_response(body) if select_fields?(status)
+
           parsed_response = Gitlab::Json.safe_parse(body)
           if status >= 400
             message =
@@ -130,18 +302,70 @@ module Mcp
                 parsed_response['error'] || parsed_response['message'] || "HTTP #{status}"
               end
 
-            ::Mcp::Tools::Base::Response.error(message, parsed_response)
+            ::Mcp::Tools::Base::Response.error(
+              message, parsed_response, reason: ::Mcp::Tools::Base::Response.reason_for_http_status(status)
+            )
           else
-            formatted_content = [{ type: 'text', text: body }]
+            formatted_content = [{ type: 'text', text: body.to_s }]
             ::Mcp::Tools::Base::Response.success(formatted_content, parsed_response)
           end
         rescue JSON::ParserError
           if status >= 400
-            ::Mcp::Tools::Base::Response.error("HTTP #{status}", { body: body })
+            ::Mcp::Tools::Base::Response.error(
+              "HTTP #{status}", { body: body }, reason: ::Mcp::Tools::Base::Response.reason_for_http_status(status)
+            )
           else
             # Plain text response (e.g. job trace); return as-is
             formatted_content = [{ type: 'text', text: body }]
             ::Mcp::Tools::Base::Response.success(formatted_content)
+          end
+        end
+
+        def select_fields?(status)
+          (200..299).cover?(status) && settings.key?(:response_fields)
+        end
+
+        def selected_fields_response(body)
+          response_fields = settings[:response_fields]
+          raise ResponseFieldsError, 'response_fields is not an array' unless response_fields.is_a?(Array)
+          raise ResponseFieldsError, 'response body is empty' if body.nil? || body.empty?
+
+          data = Gitlab::Json::SafeParser.parse(body)
+          unless data.is_a?(Hash) || data.is_a?(Array)
+            raise ResponseFieldsError, "response is a #{data.class}, not a JSON object or array"
+          end
+
+          paths = response_fields.map { |field| field.to_s.split('.') }
+          filtered_data = select_response_fields(data, paths)
+
+          ::Mcp::Tools::Base::Response.success(
+            [{ type: 'text', text: Gitlab::Json.dump(filtered_data) }], filtered_data
+          )
+        rescue ResponseFieldsError, JSON::ParserError, JSON::GeneratorError => e
+          ::Gitlab::ErrorTracking.track_exception(e, mcp_tool: name, response_fields: response_fields)
+          response_projection_error
+        end
+
+        def response_projection_error
+          ::Mcp::Tools::Base::Response.error(
+            'Unable to select fields from the tool response.', reason: ::Mcp::Tools::Base::Response::Reason::ERROR
+          )
+        end
+
+        def select_response_fields(object, paths)
+          return object.map { |item| select_response_fields(item, paths) } if object.is_a?(Array)
+          return {} unless object.is_a?(Hash)
+
+          paths.group_by(&:first).each_with_object({}) do |(key, field_paths), fields|
+            next unless object.key?(key)
+
+            value = object[key]
+            if value.nil? || field_paths.any? { |path| path.size == 1 }
+              fields[key] = value
+            else
+              nested = select_response_fields(value, field_paths.map { |path| path.drop(1) })
+              fields[key] = nested unless nested == {}
+            end
           end
         end
 

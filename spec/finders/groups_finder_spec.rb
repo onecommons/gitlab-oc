@@ -258,6 +258,254 @@ RSpec.describe GroupsFinder, feature_category: :groups_and_projects do
       end
     end
 
+    context 'with a private parent group' do
+      let_it_be(:user) { create(:user) }
+      let_it_be(:root_group) { create(:group, :private) }
+      let_it_be_with_reload(:parent_group) { create(:group, :private, parent: root_group) }
+      let_it_be(:child_group) { create(:group, :private, parent: parent_group) }
+      let_it_be(:grandchild_group) { create(:group, :private, parent: child_group) }
+      let_it_be(:other_child_group) { create(:group, :private, parent: parent_group) }
+      let_it_be(:sharing_group) { create(:group, :private) }
+      let_it_be(:unrelated_group) { create(:group, :private) }
+      let_it_be(:unrelated_subgroup) { create(:group, :private, parent: unrelated_group) }
+
+      let(:params) do
+        { parent: parent_group, all_available: all_available, include_parent_descendants: include_parent_descendants }
+      end
+
+      subject(:groups) { described_class.new(user, params).execute }
+
+      shared_examples 'returns only the descendants the user is authorized to see' do
+        context 'when the user is not a member' do
+          it { is_expected.to be_empty }
+        end
+
+        context 'when the user is a direct member of the parent group' do
+          before do
+            parent_group.add_guest(user)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the user inherits membership from an ancestor' do
+          before do
+            root_group.add_guest(user)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the parent group is shared with a group the user is a member of' do
+          before do
+            sharing_group.add_guest(user)
+            create(:group_group_link, :guest, shared_group: parent_group, shared_with_group: sharing_group)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when an ancestor is shared with a group the user is a member of' do
+          before do
+            sharing_group.add_guest(user)
+            create(:group_group_link, :guest, shared_group: root_group, shared_with_group: sharing_group)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the user is only a member of one child group' do
+          before do
+            child_group.add_guest(user)
+          end
+
+          it { is_expected.to match_array(visible_descendants - [other_child_group]) }
+        end
+
+        context 'when the user has only requested access to the parent group' do
+          before do
+            create(:group_member, :guest, :access_request, source: parent_group, user: user)
+          end
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when the user is invited to the parent group' do
+          before do
+            create(:group_member, :guest, :invited, source: parent_group, invite_email: user.email)
+          end
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when the user membership in the parent group is awaiting' do
+          before do
+            create(:group_member, :guest, :awaiting, source: parent_group, user: user)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the user membership in the sharing group is awaiting' do
+          before do
+            create(:group_member, :guest, :awaiting, source: sharing_group, user: user)
+            create(:group_group_link, :guest, shared_group: parent_group, shared_with_group: sharing_group)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the user is blocked' do
+          let(:user) { create(:user, :blocked) }
+
+          before do
+            parent_group.add_guest(user)
+          end
+
+          it { is_expected.to match_array(visible_descendants) }
+        end
+
+        context 'when the user is an admin who is not a member and all_available is false', :enable_admin_mode do
+          let(:user) { create(:admin) }
+          let(:all_available) { false }
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when the user is an organization owner who is not a member' do
+          let(:user) { create(:user, owner_of: parent_group.organization) }
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when the user is also a member of a group outside the parent' do
+          before do
+            parent_group.add_guest(user)
+            unrelated_group.add_guest(user)
+          end
+
+          it 'returns no groups outside the parent' do
+            expect(groups).to match_array(visible_descendants)
+            expect(groups).not_to include(root_group, parent_group, unrelated_group, unrelated_subgroup)
+          end
+        end
+      end
+
+      where(:all_available, :include_parent_descendants, :visible_descendants) do
+        false | true  | lazy { [child_group, grandchild_group, other_child_group] }
+        false | false | lazy { [child_group, other_child_group] }
+        true  | true  | lazy { [child_group, grandchild_group, other_child_group] }
+        true  | false | lazy { [child_group, other_child_group] }
+      end
+
+      with_them do
+        it_behaves_like 'returns only the descendants the user is authorized to see'
+      end
+
+      context 'when groups_finder_parent_member_fast_path is disabled' do
+        let(:all_available) { true }
+        let(:include_parent_descendants) { true }
+        let(:visible_descendants) { [child_group, grandchild_group, other_child_group] }
+
+        before do
+          stub_feature_flags(groups_finder_parent_member_fast_path: false)
+        end
+
+        it_behaves_like 'returns only the descendants the user is authorized to see'
+      end
+
+      context 'when the user is not a member of the parent group' do
+        let(:all_available) { true }
+        let(:include_parent_descendants) { true }
+
+        before do
+          allow(user).to receive(:authorized_groups).and_call_original
+        end
+
+        it 'falls back to the authorized groups query' do
+          groups.to_a
+
+          expect(user).to have_received(:authorized_groups)
+        end
+      end
+
+      context 'when the user membership in the parent group is awaiting' do
+        let(:all_available) { true }
+        let(:include_parent_descendants) { true }
+
+        before do
+          create(:group_member, :guest, :awaiting, source: parent_group, user: user)
+          allow(user).to receive(:authorized_groups).and_call_original
+        end
+
+        it 'falls back to the authorized groups query' do
+          groups.to_a
+
+          expect(user).to have_received(:authorized_groups)
+        end
+      end
+
+      context 'when the user inherits membership from an ancestor' do
+        let(:all_available) { true }
+        let(:include_parent_descendants) { true }
+
+        before do
+          root_group.add_guest(user)
+          allow(user).to receive(:authorized_groups).and_call_original
+        end
+
+        it 'skips the authorized groups query' do
+          groups.to_a
+
+          expect(user).not_to have_received(:authorized_groups)
+        end
+      end
+
+      context 'when the user is a member of the parent group' do
+        let(:all_available) { true }
+        let(:include_parent_descendants) { true }
+
+        before do
+          parent_group.add_guest(user)
+          allow(user).to receive(:authorized_groups).and_call_original
+        end
+
+        it 'skips the authorized groups query' do
+          groups.to_a
+
+          expect(user).not_to have_received(:authorized_groups)
+        end
+
+        context 'when groups_finder_parent_member_fast_path is disabled' do
+          before do
+            stub_feature_flags(groups_finder_parent_member_fast_path: false)
+          end
+
+          it 'falls back to the authorized groups query' do
+            groups.to_a
+
+            expect(user).to have_received(:authorized_groups)
+          end
+        end
+
+        context 'when include_parent_shared_groups is true' do
+          let_it_be(:public_invited_group) { create(:group, :public) }
+          let_it_be(:private_invited_group) { create(:group, :private) }
+
+          let(:params) { super().merge(include_parent_shared_groups: true) }
+
+          before do
+            create(:group_group_link, shared_group: parent_group, shared_with_group: public_invited_group)
+            create(:group_group_link, shared_group: parent_group, shared_with_group: private_invited_group)
+          end
+
+          it 'returns the descendants and only the shared groups the user can see' do
+            expect(groups).to contain_exactly(child_group, grandchild_group, other_child_group, public_invited_group)
+          end
+        end
+      end
+    end
+
     context 'with search' do
       let_it_be(:parent_group) { create(:group, :public, name: 'Parent Group') }
       let_it_be(:test_group) { create(:group, :public, path: 'test-path') }
@@ -621,6 +869,86 @@ RSpec.describe GroupsFinder, feature_category: :groups_and_projects do
         let(:params) { { sort: sort } }
 
         it { is_expected.to eq(sorted_groups) }
+      end
+    end
+
+    describe 'sorting by similarity' do
+      # Named so the closest match is the older record, which makes similarity
+      # ordering distinguishable from the `id_desc` fallback.
+      let_it_be(:member) { create(:user) }
+      let_it_be(:closest_match) { create(:group, :private, name: 'alpha', path: 'alpha', developers: member) }
+      let_it_be(:weaker_match) do
+        create(:group, :private, name: 'alpha beta gamma', path: 'alpha-beta-gamma', developers: member)
+      end
+
+      let(:base_params) { { sort: 'similarity', search: 'alpha', allow_similarity_sort: true } }
+      let(:params) { base_params.merge(all_available: false) }
+
+      subject(:result) { described_class.new(member, params).execute.to_a }
+
+      it 'ranks the closest match first' do
+        expect(result).to eq([closest_match, weaker_match])
+      end
+
+      context 'when scoped to owned groups' do
+        let_it_be(:owned_closest_match) do
+          create(:group, :private, name: 'alpha owned', path: 'alpha-owned', owners: member)
+        end
+
+        let_it_be(:owned_weaker_match) do
+          create(:group, :private, name: 'alpha owned beta gamma', path: 'alpha-owned-beta-gamma', owners: member)
+        end
+
+        let(:params) { base_params.merge(owned: true) }
+
+        it 'ranks the closest match first' do
+          expect(result).to eq([owned_closest_match, owned_weaker_match])
+        end
+      end
+
+      context 'when scoped by minimum access level' do
+        let(:params) { base_params.merge(min_access_level: Gitlab::Access::DEVELOPER) }
+
+        it 'ranks the closest match first' do
+          expect(result).to eq([closest_match, weaker_match])
+        end
+      end
+
+      context 'when all available groups are requested' do
+        let(:params) { base_params.merge(all_available: true) }
+
+        it 'falls back to id_desc' do
+          expect(result).to eq([weaker_match, closest_match])
+        end
+      end
+
+      context 'when the user can read all groups' do
+        let_it_be(:admin) { create(:admin) }
+
+        let(:params) { base_params.merge(all_available: true) }
+
+        subject(:result) { described_class.new(admin, params).execute.to_a }
+
+        before do
+          enable_admin_mode!(admin)
+        end
+
+        it 'falls back to id_desc' do
+          expect(result).to eq([weaker_match, closest_match])
+        end
+      end
+
+      context 'when filtered to public groups only' do
+        let_it_be(:public_closest_match) { create(:group, :public, name: 'alpha public', path: 'alpha-public') }
+        let_it_be(:public_weaker_match) do
+          create(:group, :public, name: 'alpha public beta gamma', path: 'alpha-public-beta-gamma')
+        end
+
+        let(:params) { base_params.merge(all_available: false, visibility: 'public') }
+
+        it 'falls back to id_desc' do
+          expect(result).to eq([public_weaker_match, public_closest_match])
+        end
       end
     end
 

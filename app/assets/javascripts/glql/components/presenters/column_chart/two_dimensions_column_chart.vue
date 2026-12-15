@@ -1,8 +1,10 @@
 <script>
 import { GlStackedColumnChart } from '@gitlab/ui/src/charts';
+import { foldSeries } from '../bar_list/fold_tail';
 import {
   buildStackedByDimension,
   dimensionLabelFormatter,
+  pageOfStacked,
   tooltipContentFromParams,
   tooltipTitleFromParams,
   baseFieldKeyOf,
@@ -11,9 +13,15 @@ import {
 import { formatterFor, axisFormatterFor, dimensionAxisTitleFor } from '../../../utils/value_format';
 import FormattedTooltipContent from '../chart/formatted_tooltip_content.vue';
 
+const EMPTY_VALUE = '-';
+
 export default {
   name: 'TwoDimensionsColumnChart',
   components: { GlStackedColumnChart, FormattedTooltipContent },
+  inject: {
+    getVisualizationTitle: { default: () => () => '' },
+    fitChartToPanel: { default: false },
+  },
   props: {
     data: {
       required: true,
@@ -31,15 +39,57 @@ export default {
       required: true,
       type: Object,
     },
+    maxSeries: {
+      required: false,
+      type: Number,
+      default: null,
+    },
+    page: {
+      required: false,
+      type: Number,
+      default: 0,
+    },
+    // How many groups each page shows. Null shows them all.
+    pageSize: {
+      required: false,
+      type: Number,
+      default: null,
+    },
   },
   computed: {
+    visualizationTitle() {
+      return this.getVisualizationTitle();
+    },
+    chartHeight() {
+      return this.fitChartToPanel ? 'auto' : null;
+    },
     chart() {
       return buildStackedByDimension({
         nodes: this.data.nodes,
         primaryDim: this.primaryDimension,
         secondaryDim: this.secondaryDimension,
         metric: this.metric,
+        // ECharts' empty marker; gitlab-ui's tooltip formatter throws on a bare null.
+        missingValue: EMPTY_VALUE,
       });
+    },
+    // The biggest series by total keep their own segment; the rest fold into Other. Ranked over
+    // every page, so a series keeps its segment and color from one page to the next.
+    folded() {
+      if (!this.maxSeries) return this.chart;
+
+      return {
+        groups: this.chart.groups,
+        bars: foldSeries({
+          bars: this.chart.bars,
+          groups: this.chart.groups,
+          max: this.maxSeries,
+          missingValue: EMPTY_VALUE,
+        }),
+      };
+    },
+    shown() {
+      return pageOfStacked(this.folded, this.page, this.pageSize);
     },
     metricFormatter() {
       return formatterFor(baseFieldKeyOf(this.metric));
@@ -76,7 +126,10 @@ export default {
         axisName: this.xAxisTitle,
       });
     },
-    contentFromParams: tooltipContentFromParams,
+    contentFromParams(params) {
+      const seriesData = params?.seriesData?.filter(({ value }) => value !== EMPTY_VALUE);
+      return tooltipContentFromParams({ ...params, seriesData });
+    },
   },
 };
 </script>
@@ -86,9 +139,11 @@ export default {
     x-axis-type="category"
     :x-axis-title="xAxisTitle"
     :y-axis-title="yAxisTitle"
-    :group-by="chart.groups"
-    :bars="chart.bars"
+    :group-by="shown.groups"
+    :bars="shown.bars"
     :option="chartOptions"
+    :accessible-title="visualizationTitle"
+    :height="chartHeight"
     presentation="stacked"
     :include-legend-avg-max="false"
   >

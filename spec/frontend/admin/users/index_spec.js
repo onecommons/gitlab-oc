@@ -12,22 +12,37 @@ describe('initAdminUsersApp', () => {
 
   beforeEach(() => {
     el = document.createElement('div');
+    el.id = 'js-admin-users-app';
     el.dataset.users = JSON.stringify(users);
     el.dataset.paths = JSON.stringify(paths);
     document.body.appendChild(el);
-
-    wrapper = createWrapper(initAdminUsersApp(el));
   });
 
   afterEach(() => {
+    document.body.innerHTML = '';
     el = null;
   });
 
   it('parses and passes props', () => {
+    wrapper = createWrapper(initAdminUsersApp());
+
     expect(findApp().props()).toMatchObject({
       users,
       paths,
+      organizationId: null,
     });
+  });
+
+  it('passes organizationId when given', () => {
+    wrapper = createWrapper(initAdminUsersApp(1));
+
+    expect(findApp().props('organizationId')).toBe(1);
+  });
+
+  it('does not mount when the element is missing', () => {
+    el.remove();
+
+    expect(initAdminUsersApp()).toBe(false);
   });
 });
 

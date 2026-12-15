@@ -5,6 +5,10 @@ require 'spec_helper'
 RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_category: :code_review_workflow do
   include FilterSpecHelper
 
+  before do
+    stub_read_new_commits_table
+  end
+
   let(:project) { create(:project, :public) }
   let(:merge)   { create(:merge_request, source_project: project) }
 
@@ -310,6 +314,26 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
     end
   end
 
+  context 'URL reference with a diff line anchor' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:anchor) do
+      %w[line_461c8d07f_A603 line_461c8d07f_603]
+    end
+
+    with_them do
+      let(:reference) { urls.project_merge_request_url(project, merge) + "/diffs##{anchor}" }
+
+      it 'links to the full URL without leaking the anchor into the text', :aggregate_failures do
+        doc = reference_filter("See #{reference}")
+
+        expect(doc.css('a').first.attr('href')).to eq(reference)
+        expect(doc.css('a').first.text).to eq("#{merge.to_reference} (diffs)")
+        expect(doc.text).to eq("See #{merge.to_reference} (diffs)")
+      end
+    end
+  end
+
   context 'group context' do
     it 'links to a valid reference' do
       reference = "#{project.full_path}!#{merge.iid}"
@@ -389,9 +413,9 @@ RSpec.describe Banzai::Filter::References::MergeRequestReferenceFilter, feature_
       expect(metadata&.association(:committer)).to be_loaded
     end
 
-    context 'when mr_diff_commits_read_new_table is disabled' do
+    context 'when reading from the legacy commits table' do
       before do
-        stub_feature_flags(mr_diff_commits_read_new_table: false)
+        stub_read_new_commits_table(false)
       end
 
       it 'preloads commit_author and committer directly on diff commits' do

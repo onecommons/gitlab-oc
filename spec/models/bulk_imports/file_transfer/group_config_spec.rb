@@ -6,11 +6,13 @@ RSpec.describe BulkImports::FileTransfer::GroupConfig, feature_category: :import
   let_it_be(:exportable) { create(:group) }
   let_it_be(:hex) { '123' }
 
+  let(:offline) { false }
+
   before do
     allow(SecureRandom).to receive(:hex).and_return(hex)
   end
 
-  subject { described_class.new(exportable) }
+  subject { described_class.new(exportable, offline: offline) }
 
   describe '#portable_tree' do
     it 'returns portable tree' do
@@ -37,8 +39,24 @@ RSpec.describe BulkImports::FileTransfer::GroupConfig, feature_category: :import
       expect(subject.portable_relations).to include('max_iids')
     end
 
-    it 'does not include skipped relations' do
+    it 'excludes members for direct transfer' do
       expect(subject.portable_relations).not_to include('members')
+    end
+
+    it 'excludes wiki for direct transfer' do
+      expect(subject.portable_relations).not_to include('wiki')
+    end
+
+    context 'when exporting for offline transfer' do
+      let(:offline) { true }
+
+      it 'includes members' do
+        expect(subject.portable_relations).to include('members')
+      end
+
+      it 'excludes wiki without a licensed group wikis feature' do
+        expect(subject.portable_relations).not_to include('wiki')
+      end
     end
   end
 
@@ -61,26 +79,26 @@ RSpec.describe BulkImports::FileTransfer::GroupConfig, feature_category: :import
 
   describe '#relation_included_keys' do
     it 'returns included keys for relation' do
-      expect(subject.relation_included_keys('user')).to include('id')
+      expect(subject.relation_included_keys('user')).to include('id', 'name')
     end
   end
 
   describe '#batchable_relation?' do
     context 'when relation is batchable' do
       it 'returns true' do
-        expect(subject.batchable_relation?('labels')).to eq(true)
+        expect(subject.batchable_relation?('labels')).to be(true)
       end
     end
 
     context 'when relation is not batchable' do
       it 'returns false' do
-        expect(subject.batchable_relation?('namespace_settings')).to eq(false)
+        expect(subject.batchable_relation?('namespace_settings')).to be(false)
       end
     end
 
     context 'when relation is not listed as portable' do
       it 'returns false' do
-        expect(subject.batchable_relation?('foo')).to eq(false)
+        expect(subject.batchable_relation?('foo')).to be(false)
       end
     end
   end
@@ -121,7 +139,7 @@ RSpec.describe BulkImports::FileTransfer::GroupConfig, feature_category: :import
   describe '#commit_notes_export_via_git?' do
     it 'returns false for every group relation (commit_notes is project-only)', :aggregate_failures do
       subject.portable_relations.each do |relation|
-        expect(subject.commit_notes_export_via_git?(relation)).to eq(false)
+        expect(subject.commit_notes_export_via_git?(relation)).to be(false)
       end
     end
   end
@@ -139,11 +157,11 @@ RSpec.describe BulkImports::FileTransfer::GroupConfig, feature_category: :import
         end
       end
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
 
     context 'when the relation does not have user contribitions' do
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
   end
 end

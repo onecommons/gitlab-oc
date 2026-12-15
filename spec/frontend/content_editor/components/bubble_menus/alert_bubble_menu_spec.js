@@ -7,7 +7,7 @@ import { stubComponent } from 'helpers/stub_component';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import Alert from '~/content_editor/extensions/alert';
 import AlertTitle from '~/content_editor/extensions/alert_title';
-import { ALERT_TYPES, DEFAULT_ALERT_TITLES } from '~/content_editor/constants/alert_types';
+import { ALERT_TYPES } from '~/content_editor/constants/alert_types';
 import {
   createTestEditor,
   emitEditorEvent,
@@ -67,6 +67,17 @@ describe('content_editor/components/bubble_menus/alert_bubble_menu', () => {
     expect(findAlertTypeListbox().exists()).toBe(true);
   });
 
+  it('shows alert type labels and keeps alert type values', async () => {
+    await showBubbleMenu();
+    expect(findAlertTypeListbox().props('items')).toEqual([
+      { text: 'Note', value: 'note' },
+      { text: 'Tip', value: 'tip' },
+      { text: 'Important', value: 'important' },
+      { text: 'Caution', value: 'caution' },
+      { text: 'Warning', value: 'warning' },
+    ]);
+  });
+
   it('shows remove alert button', async () => {
     await showBubbleMenu();
     expect(findRemoveButton().exists()).toBe(true);
@@ -117,7 +128,7 @@ describe('content_editor/components/bubble_menus/alert_bubble_menu', () => {
       await wrapper.vm.updateAlertTypeToState();
       expect(wrapper.vm.alertType).toBe(mockAlertType);
       expect(wrapper.vm.selectedAlertType).toEqual({
-        text: DEFAULT_ALERT_TITLES[mockAlertType],
+        text: 'Note',
         value: mockAlertType,
       });
     });

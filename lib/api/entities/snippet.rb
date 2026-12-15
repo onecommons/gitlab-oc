@@ -3,12 +3,15 @@
 module API
   module Entities
     class Snippet < BasicSnippet
-      expose :author, using: ::API::Entities::UserBasic, documentation: { type: '::API::Entities::UserBasic' }
-      expose :file_name, documentation: { type: 'String', example: 'add.rb' } do |snippet|
+      expose :author, using: ::API::Entities::UserBasic,
+        documentation: { type: '::API::Entities::UserBasic', desc: 'Author of the snippet.' }
+      expose :file_name,
+        documentation: { type: 'String', example: 'add.rb', desc: 'Name of the snippet file.' } do |snippet|
         snippet_files.first || snippet.file_name
       end
       expose :files, documentation: {
         type: 'Hash',
+        desc: 'Array of snippet files.',
         is_array: true, example: [{
           path: 'file.txt',
           raw_url: 'https://gitlab.example.com/.../raw'
@@ -21,8 +24,9 @@ module API
           }
         end
       end
-      expose :imported?, as: :imported, documentation: { type: 'Boolean', example: false }
-      expose :imported_from, documentation: { type: 'String', example: 'none' }
+      expose :imported?, as: :imported,
+        documentation: { type: 'Boolean', example: false, desc: 'If `true`, the snippet was imported.' }
+      expose :imported_from, documentation: { type: 'String', example: 'none', desc: 'Source of the import.' }
 
       private
 

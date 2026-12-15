@@ -4,7 +4,9 @@ import { GlButton } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import Table from '~/repository/components/table/index.vue';
 import TableRow from '~/repository/components/table/row.vue';
+import { observeElementsByIds } from '~/lib/utils/lazy_render_utils';
 import refQuery from '~/repository/queries/ref.query.graphql';
+import projectPathQuery from '~/repository/queries/project_path.query.graphql';
 import createMockApollo from 'helpers/mock_apollo_helper';
 
 let itemVisibilityCallback;
@@ -26,6 +28,10 @@ const createMockApolloProvider = (ref) => {
   apolloProver.clients.defaultClient.cache.writeQuery({
     query: refQuery,
     data: { ref, escapedRef: ref },
+  });
+  apolloProver.clients.defaultClient.cache.writeQuery({
+    query: projectPathQuery,
+    data: { projectPath: 'gitlab-org/gitlab' },
   });
 
   return apolloProver;
@@ -108,8 +114,10 @@ function factory({
   entries = {},
   commits = [],
   ref = 'main',
+  listeners = {},
 }) {
   wrapper = shallowMountExtended(Table, {
+    listeners,
     propsData: {
       path,
       isLoading,
@@ -139,6 +147,78 @@ const findLoadingIndicators = () => wrapper.findAllByTestId('loader');
 const findPlaceholderRows = () => wrapper.findAll('tr.tree-item[data-item-id]');
 
 describe('Repository table component', () => {
+  it('signals once after the first real row is in the DOM', async () => {
+    const seen = [];
+    factory({
+      path: '/',
+      entries: { blobs: MOCK_BLOBS },
+      listeners: { 'row-rendered': () => seen.push(findTableRows().length) },
+    });
+    await nextTick();
+
+    expect(seen).toEqual([]);
+    await triggerAllIntersections();
+    await nextTick();
+
+    expect(seen).toEqual([MOCK_BLOBS.length]);
+    await triggerAllIntersections();
+    await nextTick();
+    expect(seen).toHaveLength(1);
+  });
+
+  it.each([false, true])(
+    'signals once per mount when returning to a directory, same entry count: %s',
+    async (sameSize) => {
+      const otherBlobs = MOCK_BLOBS.slice(0, sameSize ? MOCK_BLOBS.length : 1).map((blob) => ({
+        ...blob,
+        flatPath: `other/${blob.flatPath}`,
+      }));
+      await factoryWithVisibleRows({ path: '/', entries: { blobs: MOCK_BLOBS } });
+      expect(wrapper.emitted('row-rendered')).toHaveLength(1);
+
+      const visitDirectory = async (path, blobs) => {
+        wrapper.destroy();
+        observeElementsByIds.mockClear();
+        factory({ path, entries: { blobs } });
+        await nextTick();
+
+        expect(wrapper.emitted('row-rendered')).toBeUndefined();
+        expect(findTableRows()).toHaveLength(0);
+        expect(findPlaceholderRows()).toHaveLength(blobs.length);
+        expect(observeElementsByIds).toHaveBeenCalledWith(
+          wrapper.element,
+          expect.any(Object),
+          blobs.map((blob, index) => `${blob.flatPath}-${blob.id}-${index}`),
+        );
+        await triggerAllIntersections();
+        expect(wrapper.emitted('row-rendered')).toHaveLength(1);
+      };
+      await visitDirectory('other', otherBlobs);
+      await visitDirectory('/', MOCK_BLOBS);
+
+      await triggerAllIntersections();
+      expect(wrapper.emitted('row-rendered')).toHaveLength(1);
+    },
+  );
+
+  it('observes added entries without signaling the first row again', async () => {
+    await factoryWithVisibleRows({ path: '/', entries: { blobs: MOCK_BLOBS.slice(0, 1) } });
+    observeElementsByIds.mockClear();
+
+    await wrapper.setProps({ entries: { blobs: MOCK_BLOBS } });
+    await nextTick();
+
+    expect(observeElementsByIds).toHaveBeenCalledWith(
+      wrapper.element,
+      expect.any(Object),
+      MOCK_BLOBS.slice(1).map((blob, index) => `${blob.flatPath}-${blob.id}-${index + 1}`),
+    );
+    await triggerAllIntersections();
+
+    expect(findTableRows()).toHaveLength(MOCK_BLOBS.length);
+    expect(wrapper.emitted('row-rendered')).toHaveLength(1);
+  });
+
   it.each`
     path            | ref
     ${'/'}          | ${'main'}

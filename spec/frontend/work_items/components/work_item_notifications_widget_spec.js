@@ -12,11 +12,7 @@ import WorkItemNotificationsWidget from '~/work_items/components/work_item_notif
 import updateWorkItemNotificationsMutation from '~/work_items/graphql/update_work_item_notifications.mutation.graphql';
 import namespaceWorkItemTypesQuery from '~/work_items/graphql/namespace_work_item_types.query.graphql';
 import getWorkItemNotificationsByIdQuery from '~/work_items/graphql/get_work_item_notifications_by_id.query.graphql';
-import {
-  namespaceWorkItemTypesQueryResponse,
-  workItemNotificationsResponse,
-  updateWorkItemNotificationsMutationResponse,
-} from '../mock_data';
+import { namespaceWorkItemTypesQueryResponse, workItemNotificationsResponse } from '../mock_data';
 
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/vue_shared/plugins/global_toast');
@@ -34,19 +30,44 @@ describe('WorkItemActions component', () => {
     hide: jest.fn(),
   };
 
+  const notificationsFeatures = (subscribed) => ({
+    __typename: 'WorkItemFeatures',
+    notifications: workItemNotificationsResponse(subscribed).data.workItem.features.notifications,
+  });
+  const notificationsQueryResponse = (subscribed) => ({
+    data: {
+      workItem: {
+        __typename: 'WorkItem',
+        id: 'gid://gitlab/WorkItem/1',
+        iid: 1,
+        features: notificationsFeatures(subscribed),
+      },
+    },
+  });
+  const notificationsMutationResponse = (subscribed) => ({
+    data: {
+      workItemSubscribe: {
+        workItem: {
+          id: 'gid://gitlab/WorkItem/1',
+          iid: 1,
+          features: notificationsFeatures(subscribed),
+        },
+        errors: [],
+      },
+    },
+  });
+
   const typesQuerySuccessHandler = jest.fn().mockResolvedValue(namespaceWorkItemTypesQueryResponse);
   const notificationOffQueryHandler = jest
     .fn()
-    .mockResolvedValue(workItemNotificationsResponse(false));
-  const notificationOnQueryHandler = jest
-    .fn()
-    .mockResolvedValue(workItemNotificationsResponse(true));
+    .mockResolvedValue(notificationsQueryResponse(false));
+  const notificationOnQueryHandler = jest.fn().mockResolvedValue(notificationsQueryResponse(true));
   const toggleNotificationsOffHandler = jest
     .fn()
-    .mockResolvedValue(updateWorkItemNotificationsMutationResponse(false));
+    .mockResolvedValue(notificationsMutationResponse(false));
   const toggleNotificationsOnHandler = jest
     .fn()
-    .mockResolvedValue(updateWorkItemNotificationsMutationResponse(true));
+    .mockResolvedValue(notificationsMutationResponse(true));
   const toggleNotificationsFailureHandler = jest
     .fn()
     .mockRejectedValue(new Error('Failed to subscribe'));
@@ -57,7 +78,6 @@ describe('WorkItemActions component', () => {
     workItemType = 'Task',
     workItemReference = mockWorkItemReference,
     notificationsQueryHandler = notificationOnQueryHandler,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemNotificationsWidget, {
       isLoggedIn: isLoggedIn(),
@@ -73,7 +93,6 @@ describe('WorkItemActions component', () => {
         workItemType,
         workItemReference,
       },
-      provide,
       mocks: {
         $toast,
       },
@@ -99,6 +118,21 @@ describe('WorkItemActions component', () => {
 
     expect(findNotificationsButton().exists()).toBe(false);
   });
+
+  it.each`
+    state    | notificationsQueryHandler      | pressed
+    ${'on'}  | ${notificationOnQueryHandler}  | ${'true'}
+    ${'off'} | ${notificationOffQueryHandler} | ${'false'}
+  `(
+    'keeps the "Notifications" label and sets aria-pressed to $pressed when $state',
+    async ({ notificationsQueryHandler, pressed }) => {
+      createComponent({ notificationsQueryHandler });
+      await waitForPromises();
+
+      expect(findNotificationsButton().attributes('aria-label')).toBe('Notifications');
+      expect(findNotificationsButton().attributes('aria-pressed')).toBe(pressed);
+    },
+  );
 
   describe('notifications action', () => {
     beforeEach(() => {
@@ -131,7 +165,6 @@ describe('WorkItemActions component', () => {
             id: 'gid://gitlab/WorkItem/1',
             subscribed,
           },
-          useWorkItemFeatures: false,
         });
         expect(toast).toHaveBeenCalledWith(toastMessage);
       },
@@ -177,41 +210,11 @@ describe('WorkItemActions component', () => {
     });
   });
 
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the query', () => {
-      const handler = jest.fn().mockResolvedValue(workItemNotificationsResponse(true));
-      createComponent({
-        notificationsQueryHandler: handler,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
+  it('passes the work item id to the query', () => {
+    createComponent();
 
-      expect(handler).toHaveBeenCalledWith({
-        id: 'gid://gitlab/WorkItem/1',
-        useWorkItemFeatures: true,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to the mutation', async () => {
-      const mutationHandler = jest
-        .fn()
-        .mockResolvedValue(updateWorkItemNotificationsMutationResponse(true));
-      createComponent({
-        notificationsQueryHandler: notificationOffQueryHandler,
-        notificationsMutationHandler: mutationHandler,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-
-      findNotificationsButton().vm.$emit('click');
-      await waitForPromises();
-
-      expect(mutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          subscribed: true,
-        },
-        useWorkItemFeatures: true,
-      });
+    expect(notificationOnQueryHandler).toHaveBeenCalledWith({
+      id: 'gid://gitlab/WorkItem/1',
     });
   });
 });

@@ -338,6 +338,9 @@ RSpec.describe Gitlab::Gpg::PacketGuard, feature_category: :source_code_manageme
       where(:fixture, :method) do
         GpgHelpers::User1                  | :signed_commit_signature
         GpgHelpers::User3                  | :signed_commit_signature
+        GpgHelpers::UserWithRevokedUid      | :signed_commit_signature
+        GpgHelpers::UserWithRevokedUid      | :subkey_signed_commit_signature
+        GpgHelpers::UserWithOnlyRevokedUid  | :signed_commit_signature
       end
 
       with_them do
@@ -478,6 +481,8 @@ RSpec.describe Gitlab::Gpg::PacketGuard, feature_category: :source_code_manageme
         GpgHelpers::User2                 | :public_key
         GpgHelpers::User3                 | :public_key
         GpgHelpers::User4                 | :public_key
+        GpgHelpers::UserWithRevokedUid     | :public_key
+        GpgHelpers::UserWithOnlyRevokedUid | :public_key
       end
 
       with_them do

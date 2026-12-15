@@ -74,25 +74,55 @@ RSpec.describe API::ImportGithub, feature_category: :importers do
       expect(json_response['name']).to eq(project.name)
     end
 
-    it 'imports the project into the current organization', :aggregate_failures, :with_current_organization do
-      stub_application_setting(import_sources: ['github'])
+    describe 'request_channel' do
+      before do
+        allow(Gitlab::LegacyGithubImport::ProjectCreator)
+          .to receive(:new).and_return(double(execute: project))
+      end
 
-      group = create(:group)
-      group.add_owner(user)
+      it 'sets :api on the service for a plain API caller' do
+        expect_next_instance_of(Import::GithubService) do |service|
+          expect(service).to receive(:request_channel=).with(:api)
+          allow(service).to receive(:execute).and_return(status: :success, project: project)
+        end
 
-      expect do
         post api("/import/github", user), params: {
-          target_namespace: group.full_path,
+          target_namespace: user.namespace_path,
           personal_access_token: token,
           repo_id: non_existing_record_id
         }
-      end.to change { Project.count }.by(1)
+      end
+
+      it 'sets :congregate when the caller identifies as Congregate' do
+        expect_next_instance_of(Import::GithubService) do |service|
+          expect(service).to receive(:request_channel=).with(:congregate)
+          allow(service).to receive(:execute).and_return(status: :success, project: project)
+        end
+
+        post api("/import/github", user),
+          params: {
+            target_namespace: user.namespace_path,
+            personal_access_token: token,
+            repo_id: non_existing_record_id
+          },
+          headers: { 'User-Agent' => 'GitLabApiClient' }
+      end
+    end
+
+    it 'imports the project into the organization of the target namespace', :aggregate_failures do
+      stub_application_setting(import_sources: ['github'])
+
+      other_organization = create(:organization)
+      group = create(:group, organization: other_organization, owners: user)
+
+      post api("/import/github", user), params: {
+        target_namespace: group.full_path,
+        personal_access_token: token,
+        repo_id: non_existing_record_id
+      }
 
       expect(response).to have_gitlab_http_status(:created)
-
-      imported_project = group.projects.last
-      expect(imported_project.namespace).to eq(group)
-      expect(imported_project.organization_id).to eq(current_organization.id)
+      expect(group.projects.last.organization_id).to eq(other_organization.id)
     end
 
     it 'returns 201 response when the project is imported successfully from GHE' do
@@ -110,6 +140,25 @@ RSpec.describe API::ImportGithub, feature_category: :importers do
       expect(response).to have_gitlab_http_status(:created)
       expect(json_response).to be_a Hash
       expect(json_response['name']).to eq(project.name)
+    end
+
+    it 'removes the continuous_sync optional stage without EE', unless: Gitlab.ee? do
+      expect(Import::GithubService).to receive(:new).with(
+        client, user, a_hash_including('optional_stages' => { 'attachments_import' => 'true' })
+      ).and_return(
+        instance_double(
+          Import::GithubService,
+          execute: { status: :error, http_status: :unprocessable_entity },
+          :request_channel= => nil
+        )
+      )
+
+      post api("/import/github", user), params: {
+        target_namespace: user.namespace_path,
+        personal_access_token: token,
+        repo_id: non_existing_record_id,
+        optional_stages: { attachments_import: true, continuous_sync: true }
+      }
     end
 
     it 'returns 422 response when user can not create projects in the chosen namespace' do
@@ -268,18 +317,46 @@ RSpec.describe API::ImportGithub, feature_category: :importers do
       end
     end
 
-    context 'when request exceeds rate limits' do
-      it 'throttles the endpoint' do
+    context 'when the project import rate limit is reached', :clean_gitlab_redis_rate_limiting do
+      let_it_be(:other_user) { create(:user) }
+      let(:params) do
+        { target_namespace: user.namespace_path, personal_access_token: token, repo_id: non_existing_record_id }
+      end
+
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::LegacyGithubImport::ProjectCreator).to receive(:new).and_return(double(execute: project))
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :project_import do
+        let(:current_user) { user }
+
+        def request
+          post api("/import/github", user), params: params
+        end
+
+        def request_with_second_scope
+          post api("/import/github", other_user), params: params
+        end
+      end
+
+      it 'does not call the import service' do
         allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
 
-        post api("/import/github", user), params: {
-          target_namespace: user.namespace_path,
-          personal_access_token: token,
-          repo_id: non_existing_record_id
-        }
+        expect(Import::GithubService).not_to receive(:new)
+
+        post api("/import/github", user), params: params
 
         expect(response).to have_gitlab_http_status(:too_many_requests)
-        expect(json_response['errors']).to eq('This endpoint has been requested too many times. Try again later.')
+      end
+
+      it 'returns 429 once the project import limit is reached', :freeze_time do
+        stub_application_setting(project_import_limit: 2)
+
+        2.times { post api("/import/github", user), params: params }
+        post api("/import/github", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
 
@@ -422,7 +499,7 @@ RSpec.describe API::ImportGithub, feature_category: :importers do
     end
   end
 
-  describe 'POST /import/github/gists' do
+  describe 'POST /import/github/gists', :clean_gitlab_redis_rate_limiting do
     let_it_be(:user) { create(:user) }
     let(:params) { { personal_access_token: token } }
 
@@ -480,6 +557,53 @@ RSpec.describe API::ImportGithub, feature_category: :importers do
         post api('/import/github/gists', user), params: params
 
         expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+    end
+
+    context 'when the endpoint rate limit is reached' do
+      let_it_be(:other_user) { create(:user) }
+
+      before do
+        allow(Import::Github::GistsImportService).to receive(:new).and_return(double(execute: { status: :success }))
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :github_gists_import do
+        let(:current_user) { user }
+
+        def request
+          post api('/import/github/gists', user), params: params
+        end
+
+        def request_with_second_scope
+          post api('/import/github/gists', other_user), params: params
+        end
+      end
+
+      it 'does not call the import service' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect(Import::Github::GistsImportService).not_to receive(:new)
+
+        post api('/import/github/gists', user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'returns 429 once the github_gists_import_limit is reached', :freeze_time do
+        stub_application_setting(github_gists_import_limit: 2)
+
+        2.times { post api('/import/github/gists', user), params: params }
+        post api('/import/github/gists', user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'does not limit requests when github_gists_import_limit is 0', :freeze_time do
+        stub_application_setting(github_gists_import_limit: 0)
+
+        3.times { post api('/import/github/gists', user), params: params }
+
+        expect(response).to have_gitlab_http_status(:accepted)
       end
     end
   end

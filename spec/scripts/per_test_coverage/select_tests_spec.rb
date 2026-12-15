@@ -15,6 +15,8 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
   let(:foss_queue_path) { File.join(output_dir, 'per-test-coverage-queue-foss.txt') }
   let(:ee_queue_path) { File.join(output_dir, 'per-test-coverage-queue-ee.txt') }
   let(:jest_queue_path) { File.join(output_dir, 'per-test-coverage-queue-jest.txt') }
+  let(:foss_clickhouse_queue_path) { File.join(output_dir, 'per-test-coverage-queue-foss-clickhouse.txt') }
+  let(:ee_clickhouse_queue_path) { File.join(output_dir, 'per-test-coverage-queue-ee-clickhouse.txt') }
   let(:all_test_files) do
     %w[
       spec/models/user_spec.rb
@@ -27,6 +29,9 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
     ]
   end
 
+  let(:file_exists) { ->(_path) { true } }
+  let(:read_file) { ->(_path) { '' } }
+
   subject(:select_tests) do
     described_class.new(
       clickhouse_client: clickhouse_client,
@@ -35,7 +40,9 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
       git: git,
       project_path: project_path,
       output_dir: output_dir,
-      test_file_glob: -> { all_test_files }
+      test_file_glob: -> { all_test_files },
+      file_exists: file_exists,
+      read_file: read_file
     )
   end
 
@@ -71,7 +78,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
       let(:stale_tests) { %w[spec/services/foo_spec.rb] }
 
       before do
-        allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/,
+        allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/,
           anything).and_return([{ 'sha' => last_capture_sha }])
         allow(git).to receive(:diff_files).with(last_capture_sha,
           described_class::SOURCE_FILE_PATHS).and_return(changed_source_files)
@@ -94,9 +101,16 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
       it 'queries ClickHouse for last_capture_sha, delta tests, and stale-rescue tests' do
         select_tests.run!
 
-        expect(clickhouse_client).to have_received(:query).with(/max\(captured_sha\)/, anything).once
+        expect(clickhouse_client).to have_received(:query).with(/argMax\(captured_sha, captured_at\)/, anything).once
         expect(clickhouse_client).to have_received(:query).with(/test_files_by_source_file/, anything).once
         expect(clickhouse_client).to have_received(:query).with(/INTERVAL 14 DAY/, anything).once
+      end
+
+      it 'excludes qa/ rows from the base-SHA query so an E2E export cannot move the base' do
+        select_tests.run!
+
+        expect(clickhouse_client).to have_received(:query)
+          .with(%r{argMax\(captured_sha, captured_at\).*code_coverage\.coverage_captures.*NOT is_qa}m, anything).once
       end
 
       it_behaves_like 'writes the expected queues',
@@ -116,6 +130,34 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         end
       end
 
+      context 'when the base commit cannot be diffed against' do
+        let(:stale_tests) { %w[spec/services/foo_spec.rb] }
+
+        before do
+          allow(git).to receive(:diff_files).and_raise(
+            PerTestCoverage::SelectTests::Git::Error,
+            "git diff --name-only #{last_capture_sha}..HEAD failed: bad object"
+          )
+        end
+
+        it 'still writes the stale-rescue queue instead of raising' do
+          expect { select_tests.run! }.not_to raise_error
+          expect(File.read(foss_queue_path).split("\n")).to match_array(stale_tests)
+        end
+
+        it 'logs the degraded delta with a greppable prefix' do
+          expect { select_tests.run! }.to output(
+            /DEGRADED: delta diff against #{last_capture_sha} failed/
+          ).to_stdout
+        end
+
+        it 'still queries stale-rescue so the capture writes a fresh base SHA' do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query).with(/INTERVAL 14 DAY/, anything).once
+        end
+      end
+
       context 'when the delta covers tests that are also in the stale-rescue result' do
         let(:tests_covering_changed) { %w[spec/services/foo_spec.rb spec/models/user_spec.rb] }
         let(:stale_tests) { %w[spec/services/foo_spec.rb spec/other_spec.rb] }
@@ -123,6 +165,51 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         it_behaves_like 'writes the expected queues',
           foss: %w[spec/services/foo_spec.rb spec/models/user_spec.rb spec/other_spec.rb spec/models/new_thing_spec.rb],
           ee: []
+      end
+
+      context 'when more source files changed than fit in one ClickHouse query' do
+        let(:changed_source_files) { Array.new(1001) { |i| "app/models/model_#{i}.rb" } }
+
+        before do
+          allow(clickhouse_client).to receive(:query).with(/test_files_by_source_file/, anything)
+            .and_return(
+              [{ 'test_file' => 'spec/models/user_spec.rb' }],
+              [{ 'test_file' => 'spec/models/other_spec.rb' }]
+            )
+        end
+
+        it 'splits the source files across batched queries', :aggregate_failures do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query).with(/test_files_by_source_file/, anything).twice
+          expect(clickhouse_client).to have_received(:query)
+            .with(%r{'app/models/model_999\.rb'\)}, anything).once
+          expect(clickhouse_client).to have_received(:query)
+            .with(%r{IN \('app/models/model_1000\.rb'\)}, anything).once
+        end
+
+        it_behaves_like 'writes the expected queues',
+          foss: %w[spec/models/user_spec.rb spec/models/other_spec.rb spec/models/new_thing_spec.rb
+            spec/services/foo_spec.rb],
+          ee: []
+      end
+
+      context 'when a spec helper or factory changes' do
+        let(:changed_source_files) { [] }
+        let(:new_spec_files) do
+          %w[spec/models/new_thing_spec.rb spec/support/helpers/foo_helpers.rb ee/spec/factories/bars.rb]
+        end
+
+        it 'looks the helper and factory up in the map' do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query)
+            .with(%r{IN \('spec/support/helpers/foo_helpers\.rb', 'ee/spec/factories/bars\.rb'\)}, anything).once
+        end
+
+        it_behaves_like 'writes the expected queues',
+          foss: %w[spec/models/user_spec.rb spec/models/new_thing_spec.rb spec/services/foo_spec.rb],
+          ee: %w[ee/spec/services/user_service_spec.rb]
       end
 
       context 'when no source files have changed but new spec files exist' do
@@ -227,7 +314,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         before do
           allow(gitlab_api).to receive(:count_schedule_pipelines_since).and_return(2)
           # Falls through to weekday queries.
-          allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/, anything)
+          allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
             .and_return([{ 'sha' => last_capture_sha }])
           allow(git).to receive(:diff_files).and_return([])
           allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
@@ -238,7 +325,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         it 'runs the weekday delta path instead of the bucket sweep' do
           select_tests.run!
 
-          expect(clickhouse_client).to have_received(:query).with(/max\(captured_sha\)/, anything)
+          expect(clickhouse_client).to have_received(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
           expect(clickhouse_client).to have_received(:query).with(/INTERVAL 14 DAY/, anything)
           expect(File.read(foss_queue_path).split("\n")).to eq(%w[spec/models/user_spec.rb])
         end
@@ -251,7 +338,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         before do
           allow(gitlab_api).to receive(:count_schedule_pipelines_since)
             .and_raise(RuntimeError, 'GitLab API 401 for .../pipeline_schedules/23503/pipelines')
-          allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/, anything)
+          allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
             .and_return([{ 'sha' => last_capture_sha }])
           allow(git).to receive(:diff_files).and_return([])
           allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
@@ -272,7 +359,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
 
         before do
           allow(gitlab_api).to receive(:count_schedule_pipelines_since).and_return(18)
-          allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/, anything)
+          allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
             .and_return([{ 'sha' => 'sha' }])
           allow(git).to receive(:diff_files).and_return([])
           allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return([])
@@ -335,7 +422,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         allow(gitlab_api).to receive(:count_schedule_pipelines_since)
         # Weekday-path stubs so that, without the feature, run! completes and the
         # bucket assertions fail rather than erroring on a nil ClickHouse result.
-        allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/, anything)
+        allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
           .and_return([{ 'sha' => 'sha' }])
         allow(git).to receive(:diff_files).and_return([])
         allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything)
@@ -374,6 +461,35 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         it_behaves_like 'a forced bucket sweep', bucket: 1
       end
 
+      context 'without an injected test file glob' do
+        let(:test_file_glob) { '{,domains/*/}{spec,ee/spec}/**/*_spec.{rb,js}' }
+
+        subject(:select_tests) do
+          described_class.new(
+            clickhouse_client: clickhouse_client,
+            gitlab_api: gitlab_api,
+            now: now,
+            git: git,
+            project_path: project_path,
+            output_dir: output_dir,
+            file_exists: file_exists,
+            read_file: read_file
+          )
+        end
+
+        before do
+          stub_env('GLCI_PER_TEST_COVERAGE_FORCE_BUCKET', '0')
+          allow(Dir).to receive(:glob).and_call_original
+          allow(Dir).to receive(:glob).with(test_file_glob).and_return(all_test_files)
+        end
+
+        it 'globs spec files in the host tree and in domains' do
+          select_tests.run!
+
+          expect(Dir).to have_received(:glob).with(test_file_glob)
+        end
+      end
+
       context 'when set to an out-of-range value' do
         before do
           stub_env('GLCI_PER_TEST_COVERAGE_FORCE_BUCKET', '5')
@@ -399,7 +515,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
       let(:now) { Time.utc(2026, 5, 12, 10, 0, 0) } # Tuesday
 
       before do
-        allow(clickhouse_client).to receive(:query).with(/max\(captured_sha\)/,
+        allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/,
           anything).and_return([{ 'sha' => 'sha' }])
         allow(git).to receive(:diff_files).and_return([])
         allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
@@ -407,8 +523,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
             { 'test_file' => 'spec/models/user_spec.rb' },         # FOSS rspec
             { 'test_file' => 'spec/frontend/foo_spec.js' },        # jest
             { 'test_file' => 'ee/spec/models/license_spec.rb' },   # EE rspec
-            { 'test_file' => 'ee/spec/frontend/bar_spec.js' },     # jest (ee/ prefix, but jest)
-            { 'test_file' => 'qa/qa/specs/features/foo_spec.rb' }  # FOSS rspec (qa is not ee)
+            { 'test_file' => 'ee/spec/frontend/bar_spec.js' }      # jest (ee/ prefix, but jest)
           ]
         )
       end
@@ -417,7 +532,7 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         select_tests.run!
 
         expect(File.read(foss_queue_path).split("\n")).to match_array(
-          %w[spec/models/user_spec.rb qa/qa/specs/features/foo_spec.rb]
+          %w[spec/models/user_spec.rb]
         )
         expect(File.read(ee_queue_path).split("\n")).to match_array(
           %w[ee/spec/models/license_spec.rb]
@@ -425,6 +540,282 @@ RSpec.describe PerTestCoverage::SelectTests, :silence_stdout, feature_category: 
         expect(File.read(jest_queue_path).split("\n")).to match_array(
           %w[spec/frontend/foo_spec.js ee/spec/frontend/bar_spec.js]
         )
+      end
+    end
+
+    context 'when the queue contains specs tagged :click_house' do
+      let(:now) { Time.utc(2026, 5, 12, 10, 0, 0) } # Tuesday
+      let(:sources) do
+        {
+          'spec/models/user_spec.rb' =>
+            "require 'spec_helper'\nrequire_relative 'helper'\n\nRSpec.describe User, :click_house do\nend\n",
+          'spec/services/foo_spec.rb' =>
+            "RSpec.describe Foo, feature_category: :tooling,\n  click_house: :without_migrations do\nend\n",
+          'ee/spec/models/license_spec.rb' => "RSpec.describe License, click_house: {} do\nend\n",
+          'ee/spec/requests/api/usage_spec.rb' => "describe 'GET /usage', click_house: true do\nend\n",
+          'spec/models/partly_tagged_spec.rb' =>
+            "RSpec.describe Partly do\n  context 'with ClickHouse', :click_house do\n  end\nend\n",
+          'spec/models/two_groups_spec.rb' =>
+            "RSpec.describe A, :click_house do\nend\n\nRSpec.describe B do\nend\n",
+          'spec/models/opted_out_spec.rb' => "RSpec.describe OptedOut, click_house: false do\nend\n",
+          'spec/models/nil_tag_spec.rb' => "RSpec.describe NilTag, click_house: nil do\nend\n",
+          'spec/models/string_key_spec.rb' => "RSpec.describe StringKey, 'click_house' => true do\nend\n",
+          'spec/models/splat_spec.rb' => "RSpec.describe Splat, **opts, click_house: true do\nend\n",
+          'spec/models/nested_opt_out_spec.rb' =>
+            "RSpec.describe Nested, :click_house do\n  context 'without', click_house: false do\n  end\nend\n",
+          'spec/models/with_context_spec.rb' =>
+            "RSpec.describe A, :click_house do\nend\n\nRSpec.context 'untagged' do\nend\n",
+          'spec/models/in_module_spec.rb' => "module Wrapper\n  RSpec.describe X, :click_house do\n  end\nend\n",
+          'spec/models/other_receiver_spec.rb' => "Other.describe X, :click_house do\nend\n",
+          'spec/models/other_method_spec.rb' => "RSpec.shared_examples 'x', :click_house do\nend\n",
+          'spec/models/requires_only_spec.rb' => "require 'click_house/client'\n",
+          'spec/models/no_arguments_spec.rb' => "RSpec.describe do\n  it { use_click_house }\nend\n",
+          'spec/models/helpers_spec.rb' =>
+            "RSpec.describe Helpers do\n  let(:click_house_rows) { [] }\n  it { use_click_house(false) }\nend\n",
+          'spec/migrations/add_thing_spec.rb' => "RSpec.describe AddThing, :click_house do\nend\n",
+          'ee/spec/services/bar_spec.rb' =>
+            "RSpec.describe Bar do\n  before { insert_events_into_click_house(events) }\nend\n",
+          'spec/frontend/foo_spec.js' => ''
+        }
+      end
+
+      let(:read_file) { ->(path) { sources.fetch(path) } }
+
+      before do
+        allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/,
+          anything).and_return([{ 'sha' => 'sha' }])
+        allow(git).to receive(:diff_files).and_return([])
+        allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+          sources.keys.map { |path| { 'test_file' => path } }
+        )
+      end
+
+      it 'moves only specs tagged at the top level into the ClickHouse queues', :aggregate_failures do
+        select_tests.run!
+
+        expect(File.read(foss_clickhouse_queue_path).split("\n")).to match_array(
+          %w[spec/models/user_spec.rb spec/services/foo_spec.rb]
+        )
+        expect(File.read(ee_clickhouse_queue_path).split("\n")).to match_array(
+          %w[ee/spec/models/license_spec.rb ee/spec/requests/api/usage_spec.rb]
+        )
+        expect(File.read(foss_queue_path).split("\n")).to match_array(
+          %w[
+            spec/models/partly_tagged_spec.rb spec/models/two_groups_spec.rb spec/models/opted_out_spec.rb
+            spec/models/nil_tag_spec.rb spec/models/string_key_spec.rb spec/models/nested_opt_out_spec.rb
+            spec/models/with_context_spec.rb spec/models/in_module_spec.rb spec/models/other_receiver_spec.rb
+            spec/models/other_method_spec.rb spec/models/splat_spec.rb spec/models/requires_only_spec.rb
+            spec/models/no_arguments_spec.rb spec/models/helpers_spec.rb spec/migrations/add_thing_spec.rb
+          ]
+        )
+        expect(File.read(ee_queue_path).split("\n")).to match_array(%w[ee/spec/services/bar_spec.rb])
+        expect(File.read(jest_queue_path).split("\n")).to match_array(%w[spec/frontend/foo_spec.js])
+      end
+
+      context 'when only ClickHouse-tagged specs are queued' do
+        let(:sources) { { 'spec/models/user_spec.rb' => "RSpec.describe User, :click_house do\nend\n" } }
+
+        it 'does not report the queue as empty', :aggregate_failures do
+          expect { select_tests.run! }.not_to raise_error
+
+          expect(File.read(foss_queue_path)).to be_empty
+          expect(File.read(foss_clickhouse_queue_path).split("\n")).to eq(%w[spec/models/user_spec.rb])
+        end
+      end
+    end
+
+    context 'when the queue contains deleted files or qa/ paths' do
+      let(:now) { Time.utc(2026, 5, 12, 10, 0, 0) } # Tuesday
+      let(:file_exists) { ->(path) { %w[spec/deleted_spec.rb ee/spec/frontend/deleted_spec.js].exclude?(path) } }
+      let(:changed_source_files) { %w[app/models/user.rb] }
+
+      before do
+        allow(clickhouse_client).to receive(:query).with(/argMax\(captured_sha, captured_at\)/, anything)
+          .and_return([{ 'sha' => 'sha' }])
+        allow(git).to receive(:diff_files).with('sha', described_class::SOURCE_FILE_PATHS)
+          .and_return(changed_source_files)
+        allow(git).to receive(:diff_files).with('sha', described_class::SPEC_FILE_PATHS).and_return([])
+        allow(clickhouse_client).to receive(:query).with(/test_files_by_source_file/, anything).and_return(
+          [
+            { 'test_file' => 'spec/deleted_spec.rb' },
+            { 'test_file' => 'ee/spec/frontend/deleted_spec.js' },
+            { 'test_file' => 'qa/qa/specs/features/foo_spec.rb' }
+          ]
+        )
+        allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+          [{ 'test_file' => 'spec/models/user_spec.rb' }]
+        )
+      end
+
+      it 'drops deleted and qa/ files from the queues', :aggregate_failures do
+        select_tests.run!
+
+        expect(File.read(foss_queue_path).split("\n")).to match_array(%w[spec/models/user_spec.rb])
+        expect(File.read(ee_queue_path).split("\n")).to be_empty
+        expect(File.read(jest_queue_path).split("\n")).to be_empty
+      end
+
+      it 'logs how many files were dropped and why' do
+        expect { select_tests.run! }.to output(
+          %r{Dropped 2 queued file\(s\) that no longer exist on disk.*Dropped 1 qa/ file\(s\)}m
+        ).to_stdout
+      end
+
+      it 'names the dropped paths, not just the counts', :aggregate_failures do
+        expect { select_tests.run! }.to output(
+          %r{no longer exist on disk: ee/spec/frontend/deleted_spec\.js, spec/deleted_spec\.rb}
+        ).to_stdout
+
+        expect { select_tests.run! }.to output(
+          %r{qa/ file\(s\) that no child pipeline can run: qa/qa/specs/features/foo_spec\.rb}
+        ).to_stdout
+      end
+
+      it 'excludes qa/ paths in the stale-rescue query so they cannot consume the LIMIT budget' do
+        select_tests.run!
+
+        expect(clickhouse_client).to have_received(:query)
+          .with(%r{test_file NOT LIKE 'qa/%'.*INTERVAL 14 DAY}m, anything)
+      end
+
+      context 'when deleted specs outnumber the stale-rescue limit' do
+        let(:deleted) { Array.new(described_class::STALE_RESCUE_LIMIT) { |i| "spec/deleted_#{i}_spec.rb" } }
+        let(:live) { Array.new(described_class::STALE_RESCUE_LIMIT + 1) { |i| "spec/live_#{i}_spec.rb" } }
+        let(:file_exists) { ->(path) { !path.start_with?('spec/deleted_') } }
+        let(:changed_source_files) { [] }
+
+        before do
+          allow(clickhouse_client).to receive(:query).with(/INTERVAL 14 DAY/, anything).and_return(
+            (deleted + live).map { |t| { 'test_file' => t } }
+          )
+        end
+
+        it 'fetches the whole stale set instead of limiting it in SQL' do
+          select_tests.run!
+
+          expect(clickhouse_client).to have_received(:query).with(/INTERVAL 14 DAY/, anything) do |sql, _|
+            expect(sql).not_to match(/\bLIMIT\b/)
+          end
+        end
+
+        it 'fills the rescue slots with specs that still exist' do
+          select_tests.run!
+
+          expect(File.read(foss_queue_path).split("\n"))
+            .to eq(live.first(described_class::STALE_RESCUE_LIMIT))
+        end
+
+        it 'logs how many stale specs were skipped because they no longer exist' do
+          expect { select_tests.run! }.to output(
+            /Skipped #{described_class::STALE_RESCUE_LIMIT} stale-rescue file\(s\) that no longer exist on disk/o
+          ).to_stdout
+        end
+      end
+
+      context 'when every queued file is deleted' do
+        let(:file_exists) { ->(_path) { false } }
+
+        it 'exits with sentinel status 2 for an empty queue' do
+          expect { select_tests.run! }.to raise_error(SystemExit) do |error|
+            expect(error.status).to eq(2)
+          end
+        end
+      end
+    end
+  end
+end
+
+RSpec.describe PerTestCoverage::SelectTests::Git, :silence_stdout, feature_category: :tooling do
+  let(:base_sha) { 'abc123def456' }
+  let(:paths) { %w[app lib] }
+  let(:success_status) { instance_double(Process::Status, success?: true) }
+  let(:failure_status) { instance_double(Process::Status, success?: false) }
+
+  subject(:git) { described_class.new }
+
+  def stub_commit_present(present)
+    allow(Open3).to receive(:capture3)
+      .with('git', 'cat-file', '-e', "#{base_sha}^{commit}")
+      .and_return(['', '', present ? success_status : failure_status])
+  end
+
+  def stub_fetch(status:, stderr: '')
+    allow(Open3).to receive(:capture3)
+      .with('git', 'fetch', '--depth=1', 'origin', base_sha)
+      .and_return(['', stderr, status])
+  end
+
+  def stub_diff(status:, stdout: '', stderr: '')
+    allow(Open3).to receive(:capture3)
+      .with('git', 'diff', '--name-only', '--diff-filter=ACMR', "#{base_sha}..HEAD", '--', *paths)
+      .and_return([stdout, stderr, status])
+  end
+
+  describe '#diff_files' do
+    it 'returns an empty list without running git when base_sha is nil' do
+      expect(Open3).not_to receive(:capture3)
+
+      expect(git.diff_files(nil, paths)).to eq([])
+    end
+
+    it 'returns an empty list without running git when base_sha is empty' do
+      expect(Open3).not_to receive(:capture3)
+
+      expect(git.diff_files('', paths)).to eq([])
+    end
+
+    context 'when the base commit is already in the clone' do
+      before do
+        stub_commit_present(true)
+      end
+
+      it 'diffs without fetching', :aggregate_failures do
+        stub_diff(status: success_status, stdout: "app/models/user.rb\nlib/foo.rb\n")
+
+        expect(git.diff_files(base_sha, paths)).to eq(%w[app/models/user.rb lib/foo.rb])
+        expect(Open3).not_to have_received(:capture3).with('git', 'fetch', any_args)
+      end
+
+      it 'returns an empty list when nothing changed' do
+        stub_diff(status: success_status, stdout: "\n")
+
+        expect(git.diff_files(base_sha, paths)).to eq([])
+      end
+
+      it 'raises instead of returning an empty list when the diff fails' do
+        stub_diff(status: failure_status, stderr: "fatal: bad object #{base_sha}")
+
+        expect { git.diff_files(base_sha, paths) }
+          .to raise_error(described_class::Error, /fatal: bad object #{base_sha}/)
+      end
+    end
+
+    context 'when the base commit is missing from the clone' do
+      before do
+        stub_commit_present(false)
+      end
+
+      it 'fetches the commit before diffing', :aggregate_failures do
+        stub_fetch(status: success_status)
+        stub_diff(status: success_status, stdout: "app/models/user.rb\n")
+
+        expect(git.diff_files(base_sha, paths)).to eq(%w[app/models/user.rb])
+        expect(Open3).to have_received(:capture3).with('git', 'fetch', '--depth=1', 'origin', base_sha)
+      end
+
+      it 'logs the fetch so the job log shows the base commit being brought in' do
+        stub_fetch(status: success_status)
+        stub_diff(status: success_status)
+
+        expect { git.diff_files(base_sha, paths) }
+          .to output(/Fetching missing base commit #{base_sha}/).to_stdout
+      end
+
+      it 'raises when the fetch fails' do
+        stub_fetch(status: failure_status, stderr: 'fatal: remote error: upload-pack: not our ref')
+
+        expect { git.diff_files(base_sha, paths) }
+          .to raise_error(described_class::Error, /not our ref/)
       end
     end
   end

@@ -210,7 +210,13 @@ describe('mergeRequestVersions store', () => {
       // against an older source version. Fall back to source-anchored refs instead.
       store.setVersions({
         sourceVersions: [
-          { selected: true, latest: false, base_sha: 'base000', head_sha: 'head222' },
+          {
+            selected: true,
+            latest: false,
+            base_sha: 'base000',
+            start_sha: 'source_start',
+            head_sha: 'head222',
+          },
         ],
         targetVersions: [
           { selected: true, is_merge_head: true, start_sha: 'start111', head_sha: 'target_head' },
@@ -220,7 +226,7 @@ describe('mergeRequestVersions store', () => {
       expect(store.diffRefs).toEqual({
         base_sha: 'base000',
         head_sha: 'head222',
-        start_sha: 'base000',
+        start_sha: 'source_start',
       });
     });
 
@@ -241,9 +247,11 @@ describe('mergeRequestVersions store', () => {
       });
     });
 
-    it('uses source base_sha as start_sha in the default "compare with master" view', () => {
+    it('uses the source version refs in the default "compare with master" view', () => {
       store.setVersions({
-        sourceVersions: [{ selected: true, base_sha: 'base000', head_sha: 'head222' }],
+        sourceVersions: [
+          { selected: true, base_sha: 'base000', start_sha: 'source_start', head_sha: 'head222' },
+        ],
         targetVersions: [
           { selected: true, is_merge_head: false, version_index: null, start_sha: 'master_tip' },
         ],
@@ -252,7 +260,7 @@ describe('mergeRequestVersions store', () => {
       expect(store.diffRefs).toEqual({
         base_sha: 'base000',
         head_sha: 'head222',
-        start_sha: 'base000',
+        start_sha: 'source_start',
       });
     });
 

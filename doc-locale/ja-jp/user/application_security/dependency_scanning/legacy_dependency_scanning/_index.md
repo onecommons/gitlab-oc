@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 依存関係スキャン
 description: 脆弱性、修正、設定、アナライザー、レポート
 ---
@@ -821,9 +821,9 @@ variables:
   PIPENV_PYPI_MIRROR: https://pypi.example.com/simple
 ```
 
-<!-- markdownlint-disable MD044 -->
+<!-- vale gitlab_docs.Capitalization = NO -->
 または、プライベートレジストリを使用できない場合は、必要なパッケージをPipenv仮想環境キャッシュに読み込むことができます。このオプションでは、プロジェクトは`Pipfile.lock`をリポジトリにチェックインし、デフォルトパッケージと開発パッケージの両方をキャッシュに読み込む必要があります。この手順の例については、[python-pipenv](https://gitlab.com/gitlab-org/security-products/tests/python-pipenv/-/blob/41cc017bd1ed302f6edebcfa3bc2922f428e07b6/.gitlab-ci.yml#L20-42)プロジェクトのサンプルを参照してください。
-<!-- markdownlint-enable MD044 -->
+<!-- vale gitlab_docs.Capitalization = YES -->
 
 ## 依存関係の検出 {#dependency-detection}
 

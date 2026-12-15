@@ -202,6 +202,8 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, :clean_gitlab_redis
   end
 
   context 'when relation is namespace_settings' do
+    let(:group) { build_stubbed(:group) }
+    let(:admin) { build_stubbed(:admin) }
     let(:relation_sym) { :namespace_settings }
     let(:relation_hash) do
       {
@@ -211,12 +213,14 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, :clean_gitlab_redis
       }
     end
 
-    it do
-      expect(created_object).to eq(nil)
+    it 'does not create an object' do
+      expect(created_object).to be_nil
     end
   end
 
   context 'when relation is event' do
+    let(:group) { build_stubbed(:group) }
+    let(:admin) { build_stubbed(:admin) }
     let(:relation_sym) { :events }
     let(:relation_hash) do
       {
@@ -252,6 +256,8 @@ RSpec.describe Gitlab::ImportExport::Group::RelationFactory, :clean_gitlab_redis
 
     context 'when the name is a standard (TanukiEmoji) emoji' do
       let(:name) { 'thumbsup' }
+      let(:group) { build_stubbed(:group) }
+      let(:admin) { build_stubbed(:admin) }
 
       it 'creates the award emoji' do
         expect(created_object).to be_a(AwardEmoji)

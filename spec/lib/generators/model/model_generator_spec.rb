@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Model::ModelGenerator do
+RSpec.describe Model::ModelGenerator, feature_category: :database do
   let(:args) { ['ModelGeneratorTestFoo'] }
   let(:options) { { 'migration' => true, 'timestamps' => true, 'indexes' => true, 'test_framework' => :rspec } }
   let(:temp_dir) { Dir.mktmpdir }

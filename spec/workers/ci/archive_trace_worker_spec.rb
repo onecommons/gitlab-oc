@@ -8,6 +8,14 @@ RSpec.describe Ci::ArchiveTraceWorker, feature_category: :continuous_integration
     let(:job_args) { [job.id] }
   end
 
+  it 'has a concurrency limit' do
+    expect(described_class.get_max_concurrency_limit_percentage).to eq(0.6)
+  end
+
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.15,
+    feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_three
+
   describe '#perform' do
     subject { described_class.new.perform(job&.id) }
 

@@ -13,7 +13,7 @@ class Namespace::PackageSetting < ApplicationRecord
 
   PackageSettingNotImplemented = Class.new(StandardError)
 
-  PACKAGES_WITH_SETTINGS = %w[maven generic nuget terraform_module].freeze
+  PACKAGES_WITH_SETTINGS = %w[maven generic nuget rubygems terraform_module].freeze
 
   belongs_to :namespace, inverse_of: :package_setting_relation
 
@@ -25,6 +25,8 @@ class Namespace::PackageSetting < ApplicationRecord
   validates :nuget_duplicates_allowed, inclusion: { in: [true, false] }
   validates :nuget_duplicate_exception_regex, untrusted_regexp: true, length: { maximum: 255 }
   validates :nuget_symbol_server_enabled, inclusion: { in: [true, false] }
+  validates :rubygems_duplicates_allowed, inclusion: { in: [true, false] }
+  validates :rubygems_duplicate_exception_regex, untrusted_regexp: true, length: { maximum: 255 }
   validates :terraform_module_duplicates_allowed, inclusion: { in: [true, false] }
   validates :terraform_module_duplicate_exception_regex, untrusted_regexp: true, length: { maximum: 255 }
 
@@ -42,10 +44,10 @@ class Namespace::PackageSetting < ApplicationRecord
       duplicates_allowed = package.package_settings["#{package.package_type}_duplicates_allowed"]
 
       regex = ::Gitlab::UntrustedRegexp.new(
-        "\\A#{package.package_settings["#{package.package_type}_duplicate_exception_regex"]}\\z"
+        package.package_settings["#{package.package_type}_duplicate_exception_regex"]
       )
 
-      regex_match = regex.match?(package.name) || regex.match?(package.version)
+      regex_match = regex.full_match?(package.name) || regex.full_match?(package.version)
 
       duplicates_allowed ? !regex_match : regex_match
     end

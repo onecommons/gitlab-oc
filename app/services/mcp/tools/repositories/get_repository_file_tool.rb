@@ -4,25 +4,30 @@ module Mcp
   module Tools
     module Repositories
       class GetRepositoryFileTool < Mcp::Tools::Base::GraphqlTool
+        extend ::Gitlab::Utils::Override
         include Gitlab::Utils::StrongMemoize
         include ::Mcp::Tools::Concerns::UrlParser
         include ::Mcp::Tools::Concerns::ResourceFinder
+        include ::Mcp::Tools::Concerns::LineWindow
 
-        DEFAULT_LIMIT = 500
-        MAX_LIMIT = 2000
-        MAX_WINDOW_BYTES = 1.megabyte
+        FETCH_TRUNCATED_NOTE = 'This file is larger than the read limit, so total_lines counts only the portion ' \
+          'that was retrieved. size_bytes is the full size.'
 
         def self.build_query
           load_graphql('repositories/get_repository_file.query.graphql')
         end
 
         register_version VERSIONS[:v0_1_0], {
-          operation_name: 'project',
           graphql_operation: build_query
         }
 
+        def governed_containers
+          [project]
+        end
+
         # Authorize read_code before the query, since ref/path extraction and the
         # exclusion check read the repository before the GraphQL fetch runs.
+        override :execute
         def execute
           return excluded_response if file_excluded?(target[:project], target[:path])
 
@@ -40,10 +45,6 @@ module Mcp
 
         protected
 
-        def build_variables_v0_1_0
-          build_variables
-        end
-
         # CE has no context exclusions. Overridden in EE.
         def file_excluded?(_project, _path)
           false
@@ -51,12 +52,19 @@ module Mcp
 
         private
 
-        def target
+        def project
           args = normalize(params)
           identifier = project_identifier(args)
-          project = find_project!(identifier)
-          authorize_read_code!(project, identifier)
-          ref, path, ref_type = resolve_ref_and_path(project, args)
+
+          find_project!(identifier).tap do |project|
+            authorize_read_code!(project, identifier)
+            validate_numeric_project_id_consistency!(project, identifier, args[:project_id]) if args[:url].present?
+          end
+        end
+        strong_memoize_attr :project
+
+        def target
+          ref, path, ref_type = resolve_ref_and_path(project, normalize(params))
 
           { project: project, ref: ref, path: path, ref_type: ref_type }
         end
@@ -101,6 +109,15 @@ module Mcp
           end
 
           [args[:ref], normalize_path(args[:file_path]), nil]
+        end
+
+        def validate_numeric_project_id_consistency!(project, url_path, raw_project_id)
+          project_id = raw_project_id.to_s
+          return unless ::Gitlab::ResourceLookup::INTEGER_ID_REGEX.match?(project_id)
+          return if project.id == project_id.to_i
+
+          raise ArgumentError,
+            "Project mismatch: project_id is '#{project_id}' but url contains '#{url_path}'"
         end
 
         def validate_url_consistency!(args, parsed, url_ref, url_path)
@@ -152,84 +169,24 @@ module Mcp
           size = node['rawSize'].to_i
           fetch_truncated = size > data.bytesize
 
-          lines = data.lines
-          total = lines.size
-          offset = [args[:offset].to_i, 0].max
-          limit = args[:limit] || DEFAULT_LIMIT
-          window, cap_reason = cap_window_bytes(lines[offset, limit] || [])
-          last = offset + window.size
-          remaining = [total - last, 0].max
+          window = line_window(
+            data,
+            offset: args[:offset], limit: args[:limit], line_byte_offset: args[:line_byte_offset], subject: 'file'
+          )
+          instruction = [window[:system_instruction], (FETCH_TRUNCATED_NOTE if fetch_truncated)].compact.join(' ')
 
           payload = {
             path: target[:path],
             ref: target[:ref],
-            metadata: {
-              total_lines: total,
-              returned_lines: window.empty? ? nil : { start: offset + 1, end: last },
-              truncated: window.size < total || fetch_truncated || cap_reason.present?,
+            metadata: window[:metadata].merge(
+              truncated: window[:metadata][:truncated] || fetch_truncated,
               size_bytes: size
-            },
-            content: window.join
+            ),
+            content: window[:content]
           }
-
-          instruction = system_instruction(
-            offset: offset, limit: limit, total: total, next_offset: last,
-            remaining: remaining, empty: window.empty?, file_truncated: fetch_truncated,
-            cap_reason: cap_reason
-          )
           payload[:system_instruction] = instruction if instruction.present?
 
           success(payload)
-        end
-
-        # Bound the returned window by bytes so a few very long (e.g. minified) lines cannot
-        # produce an unbounded response. Returns [capped_lines, cap_reason] where cap_reason is
-        # nil, :dropped_lines (whole trailing lines omitted) or :line_cut (a single oversized
-        # line was sliced mid-line and its remainder is lost).
-        def cap_window_bytes(window)
-          capped = []
-          bytes = 0
-
-          window.each do |line|
-            break if capped.any? && bytes + line.bytesize > MAX_WINDOW_BYTES
-
-            capped << line
-            bytes += line.bytesize
-            break if bytes >= MAX_WINDOW_BYTES
-          end
-
-          if capped.size == 1 && bytes > MAX_WINDOW_BYTES
-            return [[capped.first.byteslice(0, MAX_WINDOW_BYTES).scrub], :line_cut]
-          end
-
-          [capped, capped.size < window.size ? :dropped_lines : nil]
-        end
-
-        def system_instruction(offset:, limit:, total:, next_offset:, remaining:, empty:, file_truncated:, cap_reason:)
-          notes = []
-
-          if empty && total > 0
-            notes << "Offset #{offset} is past the end of the file (#{total} lines). " \
-              "Call again with an offset below #{total}."
-          elsif remaining > 0
-            notes << "File truncated. Remaining lines: #{remaining}. To view more, call again with " \
-              "{\"offset\": #{next_offset}, \"limit\": #{limit}}."
-          end
-
-          case cap_reason
-          when :line_cut
-            notes << "A line exceeded the #{MAX_WINDOW_BYTES} byte response limit and was cut; " \
-              "its remainder is not retrievable due to size."
-          when :dropped_lines
-            notes << "The window was shortened to stay within the #{MAX_WINDOW_BYTES} byte response limit."
-          end
-
-          if file_truncated
-            notes << "This file is larger than the read limit, so total_lines counts only the portion that " \
-              "was retrieved. size_bytes is the full size."
-          end
-
-          notes.join(' ')
         end
 
         def success(payload)
@@ -240,7 +197,8 @@ module Mcp
 
         def excluded_response
           ::Mcp::Tools::Base::Response.error(
-            "File '#{target[:path]}' is excluded from AI context by this project's settings and cannot be read."
+            "File '#{target[:path]}' is excluded from AI context by this project's settings and cannot be read.",
+            reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
           )
         end
 
@@ -260,27 +218,31 @@ module Mcp
         def ref_not_found_response
           ::Mcp::Tools::Base::Response.error(
             "Ref '#{target[:ref]}' not found. Provide an existing branch name, tag name, or commit SHA, " \
-              "or use HEAD for the default branch."
+              "or use HEAD for the default branch.",
+            reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
           )
         end
 
         def file_not_found_response
           ::Mcp::Tools::Base::Response.error(
             "File '#{target[:path]}' does not exist at ref '#{target[:ref]}'. The path must be relative to the " \
-              "repository root. Do not retry the same path; use the search tool with scope 'blobs' to locate the file."
+              "repository root. Do not retry the same path; use the search tool with scope 'blobs' to locate the file.",
+            reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
           )
         end
 
         def lfs_response(node)
           ::Mcp::Tools::Base::Response.error(
             "File '#{target[:path]}' is stored in LFS (#{node['externalStorage']}) and its content cannot be read " \
-              "with this tool. Size: #{node['rawSize']} bytes."
+              "with this tool. Size: #{node['rawSize']} bytes.",
+            reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST
           )
         end
 
         def binary_response(node)
           ::Mcp::Tools::Base::Response.error(
-            "File '#{target[:path]}' is binary and cannot be returned as text. Size: #{node['rawSize']} bytes."
+            "File '#{target[:path]}' is binary and cannot be returned as text. Size: #{node['rawSize']} bytes.",
+            reason: ::Mcp::Tools::Base::Response::Reason::BAD_REQUEST
           )
         end
       end

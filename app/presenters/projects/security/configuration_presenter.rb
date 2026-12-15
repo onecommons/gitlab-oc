@@ -65,7 +65,7 @@ module Projects
       def can_enable_auto_devops?
         feature_available?(:builds, current_user) &&
           user_is_project_admin? &&
-          !archived?
+          !self_or_ancestors_archived?
       end
 
       def user_is_project_admin?
@@ -120,7 +120,9 @@ module Projects
       end
 
       def scan_types
-        Enums::Security.analyzer_types.keys + ::Security::LicenseComplianceJobsFinder.allowed_job_types
+        # Flow-backed scanners are enabled through scan profiles, so they get no analyzer card.
+        Enums::Security.analyzer_types.keys + ::Security::LicenseComplianceJobsFinder.allowed_job_types -
+          Enums::Security::FLOW_BACKED_SCAN_TYPES.map(&:to_sym)
       end
 
       def project_settings
@@ -151,13 +153,13 @@ module Projects
       def can_read_attributes?
         return false unless root_group
 
-        can?(current_user, :read_security_attribute, root_group)
+        can?(current_user, :read_security_attribute, project)
       end
 
       def can_manage_attributes?
         return false unless root_group
 
-        can?(current_user, :admin_security_attributes, root_group)
+        can?(current_user, :admin_security_attributes, project)
       end
 
       def root_group

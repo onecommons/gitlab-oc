@@ -36,6 +36,24 @@ describe('Diffs list store', () => {
     });
   };
 
+  const itKeepsNewerRequestCancellable = (action) => {
+    it('keeps the newer request cancellable once the cancelled one settles', async () => {
+      global.fetch.mockImplementation(
+        (url, { signal }) =>
+          new Promise((resolve, reject) => {
+            signal.addEventListener('abort', () =>
+              reject(new DOMException('Aborted', 'AbortError')),
+            );
+          }),
+      );
+      action();
+      action();
+      const newer = store.loadingController;
+      await waitForPromises();
+      expect(store.loadingController).toBe(newer);
+    });
+  };
+
   const itSetsStatuses = (action) => {
     it('sets statuses', async () => {
       let resolveRequest;
@@ -132,9 +150,10 @@ describe('Diffs list store', () => {
 
     it('uses preload request', async () => {
       const body = {};
-      const signal = {};
+      const controller = new AbortController();
+      const { signal } = controller;
       const streamRequest = Promise.resolve({ body });
-      const preload = { controller: { signal }, streamRequest };
+      const preload = { controller, streamRequest };
       const url = '/stream';
       store.streamRemainingDiffs(url, findStreamContainer(), preload);
       await waitForPromises();
@@ -142,6 +161,15 @@ describe('Diffs list store', () => {
       expect(renderHtmlStreams).toHaveBeenCalledWith([body], findStreamContainer(), {
         signal,
       });
+    });
+
+    it('cancels the preload request when a newer request starts', async () => {
+      const controller = new AbortController();
+      const preload = { controller, streamRequest: new Promise(() => {}) };
+      store.streamRemainingDiffs('/stream', findStreamContainer(), preload);
+      store.reloadDiffs('/stream');
+      await waitForPromises();
+      expect(controller.signal.aborted).toBe(true);
     });
 
     it('measures performance', async () => {
@@ -189,6 +217,7 @@ describe('Diffs list store', () => {
     });
 
     itCancelsRunningRequest(() => store.reloadDiffs('/stream'));
+    itKeepsNewerRequestCancellable(() => store.reloadDiffs('/stream'));
     itSetsStatuses(() => store.reloadDiffs('/stream'));
     itShowsLoadingIndicator(() => store.reloadDiffs('/stream'));
     itHandlesServerErrors(() => store.reloadDiffs('/stream'));
@@ -261,6 +290,7 @@ describe('Diffs list store', () => {
     });
 
     itCancelsRunningRequest(() => store.loadSingleFile(params));
+    itKeepsNewerRequestCancellable(() => store.loadSingleFile(params));
     itSetsStatuses(() => store.loadSingleFile(params));
     itHandlesServerErrors(() => store.loadSingleFile(params));
 
@@ -344,9 +374,18 @@ describe('Diffs list store', () => {
     });
   });
 
-  it('#addLoadedFile', () => {
-    store.addLoadedFile({ target: { id: 'foo' } });
-    expect(store.loadedFiles.foo).toBe(true);
+  describe('#addLoadedFiles', () => {
+    it('marks every given file as loaded', () => {
+      store.addLoadedFiles(['foo']);
+      store.addLoadedFiles(['bar', 'baz']);
+      expect(store.loadedFiles).toEqual({ foo: true, bar: true, baz: true });
+    });
+
+    it('ignores files while fetching', () => {
+      store.status = statuses.fetching;
+      store.addLoadedFiles(['foo']);
+      expect(store.loadedFiles).toEqual({});
+    });
   });
 
   it('#isEmpty', () => {
@@ -402,6 +441,33 @@ describe('Diffs list store', () => {
     `('when status is $status it returns $isLoading', ({ status, isLoading }) => {
       store.status = status;
       expect(store.isLoading).toBe(isLoading);
+    });
+  });
+
+  describe('renderDiffsStream', () => {
+    const render = () =>
+      store.renderDiffsStream(Promise.resolve(streamResponse), findStreamContainer());
+
+    it('shows alert without rethrowing when the stream fails mid-read', async () => {
+      renderHtmlStreams.mockRejectedValue(new TypeError('Error in input stream'));
+      await expect(render()).resolves.toBeUndefined();
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Could not fetch all changes. Try reloading the page.',
+        parent: document.querySelector('[data-rapid-diffs]'),
+        containerSelector: '[data-diffs-list-alert]',
+      });
+      expect(findLoadingIndicator().hidden).toBe(true);
+      expect(store.status).toBe('error');
+    });
+
+    it.each`
+      description            | error
+      ${'unexpected errors'} | ${new Error('unexpected')}
+      ${'abort errors'}      | ${new DOMException('Aborted', 'AbortError')}
+    `('rethrows $description without showing alert', async ({ error }) => {
+      renderHtmlStreams.mockRejectedValue(error);
+      await expect(render()).rejects.toBe(error);
+      expect(createAlert).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: マージリクエスト承認設定で、GitLabの承認ルールと制限を定義します。オプションには、作成者の承認を禁止すること、再認証を要求すること、新しいコミットで承認を削除することなどが含まれます。
 title: マージリクエストの承認設定
 ---

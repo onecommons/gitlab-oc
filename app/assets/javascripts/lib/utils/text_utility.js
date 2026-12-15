@@ -84,7 +84,7 @@ export const slugifyWithUnderscore = (str) => slugify(str, '_');
  * @returns {String}
  */
 export const truncate = (string, maxLength) => {
-  if (string.length - 1 > maxLength) {
+  if (string.length > maxLength) {
     return `${string.substr(0, maxLength - 1)}…`;
   }
 
@@ -142,7 +142,7 @@ const getAverageCharWidth = memoize((options = {}) => {
 export const truncateWidth = (string, options = {}) => {
   const { maxWidth = TRUNCATE_WIDTH_DEFAULT_WIDTH, fontSize = TRUNCATE_WIDTH_DEFAULT_FONT_SIZE } =
     options;
-  const { truncateIndex } = string.split('').reduce(
+  const { width, truncateIndex } = string.split('').reduce(
     (memo, char, index) => {
       let newIndex = index;
       if (memo.width > maxWidth) {
@@ -152,6 +152,10 @@ export const truncateWidth = (string, options = {}) => {
     },
     { width: 0, truncateIndex: 0 },
   );
+
+  if (width <= maxWidth) {
+    return string;
+  }
 
   return truncate(string, truncateIndex);
 };
@@ -175,10 +179,9 @@ export const truncateByWords = (text, maxWords = 7) => {
   if (!text) return text;
 
   const trimmed = text.trim();
-  const words = trimmed.split(/\s+/).slice(0, maxWords);
-  const truncated = words.join(' ');
+  const words = trimmed.split(/\s+/);
 
-  return truncated.length < trimmed.length ? `${truncated}…` : trimmed;
+  return words.length > maxWords ? `${words.slice(0, maxWords).join(' ')}…` : trimmed;
 };
 
 /**
@@ -381,25 +384,15 @@ export const hasContent = (obj) => isString(obj) && obj.trim() !== '';
 
 /**
  * A utility function that validates if a
- * string is valid SHA1 hash format.
+ * string is valid SHA-1 or SHA-256 hash format.
  *
  * @param {String} hash to validate
  *
  * @return {Boolean} true if valid
  */
-export const isValidSha1Hash = (str) => {
-  return /^[0-9a-f]{5,40}$/.test(str);
+export const isValidCommitHash = (str) => {
+  return /^[0-9a-f]{5,64}$/.test(str);
 };
-
-/**
- * Adds a final newline to the content if it doesn't already exist
- *
- * @param {*} content Content
- * @param {*} endOfLine Type of newline: CRLF='\r\n', LF='\n', CR='\r'
- */
-export function insertFinalNewline(content, endOfLine = '\n') {
-  return content.slice(-endOfLine.length) !== endOfLine ? `${content}${endOfLine}` : content;
-}
 
 /**
  * Base Markdown config. Use only when paired with sanitized/GFM
@@ -492,6 +485,15 @@ const allSingleQuotes = /'/g;
  * escaped to `'fix-'\''bug-behavior'\'''`.
  */
 export const escapeShellString = (str) => `'${str.replace(allSingleQuotes, () => "'\\''")}'`;
+
+/**
+ * Escapes the characters a Markdown renderer treats as syntax, so a
+ * user-supplied string renders as literal text rather than formatting.
+ *
+ * @param {String} text
+ * @returns {String}
+ */
+export const escapeMarkdown = (text) => text.replace(/[\\`*_{}[\]()#+\-.!|<>~]/g, '\\$&');
 
 /**
  * Adds plus character as delimiter for count
@@ -592,20 +594,6 @@ export const convertEachWordToTitleCase = (str) => {
     .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
     .join(' ');
 };
-
-/**
- * Creates a unique string in the context of an array of other strings.
- *
- * @param {String} originalStr String to make unique
- * @param {Array} otherStrings to compare to
- * @param {String} modifier to recursively apply to make the string unique
- *
- * @returns {String} Unique string in the context of the array.
- */
-export const uniquifyString = (originalStr, otherStrings, modifier) =>
-  otherStrings.reduce((acc, uniqueString) => {
-    return uniqueString === acc ? acc + modifier : acc;
-  }, originalStr);
 
 export const sha256 = async (str) => {
   const data = new TextEncoder().encode(str);

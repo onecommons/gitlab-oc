@@ -116,6 +116,7 @@ module ActiveRecord
     end
 
     def ignorable?(values)
+      return true if Gitlab::QueryLimiting.counting_skipped?
       return true if skip_schema_queries && values[:name]&.include?("SCHEMA")
       return true if values[:name]&.include?('License Load')
 

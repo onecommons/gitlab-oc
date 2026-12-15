@@ -2,23 +2,23 @@
 
 require 'spec_helper'
 
-RSpec.describe Packages::Conan::Package, type: :model, feature_category: :package_registry do
+RSpec.describe Packages::Conan::Package, feature_category: :package_registry do
   let_it_be_with_reload(:package) { create(:conan_package, without_package_files: true) }
 
   describe 'relationships' do
     it { is_expected.to have_one(:conan_metadatum).inverse_of(:package) }
 
-    it do
+    it 'has many conan_recipe_revisions' do
       is_expected.to have_many(:conan_recipe_revisions).inverse_of(:package)
         .class_name('Packages::Conan::RecipeRevision')
     end
 
-    it do
+    it 'has many conan_package_references' do
       is_expected.to have_many(:conan_package_references).inverse_of(:package)
         .class_name('Packages::Conan::PackageReference')
     end
 
-    it do
+    it 'has many conan_package_revisions' do
       is_expected.to have_many(:conan_package_revisions).inverse_of(:package)
         .class_name('Packages::Conan::PackageRevision')
     end

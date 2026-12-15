@@ -8,7 +8,7 @@ import {
 import JiraConnectNewBranchPage from '~/jira_connect/branches/pages/index.vue';
 import { sprintf } from '~/locale';
 
-describe('NewBranchForm', () => {
+describe('JiraConnectNewBranchPage', () => {
   let wrapper;
 
   const findPageTitle = () => wrapper.find('h1');

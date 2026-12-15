@@ -21,6 +21,7 @@ RSpec.describe GitlabSchema.types['UserMergeRequestInteraction'], feature_catego
       review_state
       reviewed
       approved
+      approved_at
       updated_at
     ]
 
@@ -114,6 +115,27 @@ RSpec.describe GitlabSchema.types['UserMergeRequestInteraction'], feature_catego
     end
   end
 
+  describe '#approved_at' do
+    subject(:approved_at) { resolve(:approved_at) }
+
+    context 'when the user has not approved the MR' do
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the user has approved the MR' do
+      before do
+        merge_request.approved_by_users << user
+      end
+
+      it 'returns the approval record timestamp', :aggregate_failures do
+        approval = merge_request.approvals.find_by(user_id: user.id)
+
+        expect(approval.created_at).not_to be_nil
+        expect(approved_at).to be_like_time(approval.created_at)
+      end
+    end
+  end
+
   describe '#updated_at' do
     subject(:updated_at) { resolve(:updated_at) }
 
@@ -134,14 +156,16 @@ RSpec.describe GitlabSchema.types['UserMergeRequestInteraction'], feature_catego
       end
 
       context 'when reviewer state changes' do
+        let(:reviewed_at) { 1.hour.from_now }
+
         before do
-          travel_to(1.hour.from_now) do
+          travel_to(reviewed_at) do
             merge_request.batch_update_reviewer_state([user.id], :reviewed)
           end
         end
 
         it 'updates the timestamp' do
-          expect(interaction.updated_at).to be_like_time(1.hour.from_now)
+          expect(interaction.updated_at).to be_like_time(reviewed_at)
         end
       end
     end

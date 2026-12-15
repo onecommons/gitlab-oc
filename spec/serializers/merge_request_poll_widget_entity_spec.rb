@@ -147,7 +147,7 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
   end
 
   describe 'pipeline' do
-    let!(:pipeline) { create(:ci_empty_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
+    let!(:pipeline) { create(:ci_pipeline, project: project, ref: resource.source_branch, sha: resource.source_branch_sha, head_pipeline_of: resource) }
 
     before do
       allow_any_instance_of(MergeRequestPresenter).to receive(:can?).and_call_original
@@ -206,54 +206,11 @@ RSpec.describe MergeRequestPollWidgetEntity, feature_category: :merge_trains do
     end
   end
 
-  describe '#mergeable' do
-    it 'shows whether a merge request is mergeable' do
-      expect(subject[:mergeable]).to be(true)
-    end
-
-    context 'when merge request is in checking state' do
-      before do
-        resource.mark_as_unchecked!
-        resource.mark_as_checking!
-      end
-
-      it 'calculates mergeability and returns true' do
-        expect(subject[:mergeable]).to be(true)
-      end
-    end
-  end
-
   describe 'pipeline_coverage_delta' do
     it 'does not compute the coverage delta on every poll' do
       expect(resource).not_to receive(:pipeline_coverage_delta)
 
       subject
-    end
-  end
-
-  describe '#jenkins_integration_active' do
-    let_it_be_with_reload(:project_with_integration) { create :project, :repository }
-    let_it_be_with_reload(:integration) { create(:jenkins_integration, push_events: true, project: project_with_integration) }
-    let_it_be_with_reload(:resource) { create(:merge_request, source_project: project_with_integration, target_project: project_with_integration) }
-
-    subject do
-      described_class.new(resource, { request: request }.merge(options)).as_json
-    end
-
-    before do
-      integration.update!(active: active)
-    end
-
-    context 'with active Jenkins integration' do
-      let(:active) { true }
-
-      it { expect(subject[:jenkins_integration_active]).to be(true) }
-    end
-
-    context 'with inactive Jenkins integration' do
-      let(:active) { false }
-
-      it { expect(subject[:jenkins_integration_active]).to be(false) }
     end
   end
 end

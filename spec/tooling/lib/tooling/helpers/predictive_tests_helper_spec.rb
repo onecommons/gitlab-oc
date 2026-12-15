@@ -17,8 +17,7 @@ RSpec.describe Tooling::Helpers::PredictiveTestsHelper, feature_category: :tooli
 
     context 'when FOSS' do
       before do
-        allow(GitlabEdition).to receive(:ee?).and_return(false)
-        allow(GitlabEdition).to receive(:jh?).and_return(false)
+        allow(GitlabEdition).to receive_messages(ee?: false, jh?: false)
       end
 
       it 'returns the correct paths' do
@@ -28,8 +27,7 @@ RSpec.describe Tooling::Helpers::PredictiveTestsHelper, feature_category: :tooli
 
     context 'when EE' do
       before do
-        allow(GitlabEdition).to receive(:ee?).and_return(true)
-        allow(GitlabEdition).to receive(:jh?).and_return(false)
+        allow(GitlabEdition).to receive_messages(ee?: true, jh?: false)
       end
 
       it 'returns the correct paths' do
@@ -39,13 +37,22 @@ RSpec.describe Tooling::Helpers::PredictiveTestsHelper, feature_category: :tooli
 
     context 'when JiHu' do
       before do
-        allow(GitlabEdition).to receive(:ee?).and_return(true)
-        allow(GitlabEdition).to receive(:jh?).and_return(true)
+        allow(GitlabEdition).to receive_messages(ee?: true, jh?: true)
       end
 
       it 'returns the correct paths' do
         expect(subject).to match_array([base_folder_path, "ee/#{base_folder_path}", "jh/#{base_folder_path}"])
       end
+    end
+  end
+
+  describe '#with_domain_folders' do
+    it 'adds the matching folders that exist inside domains' do
+      allow(Dir).to receive(:[]).with('domains/*/app/views', sort: true).and_return([])
+      allow(Dir).to receive(:[]).with('domains/*/ee/app/views', sort: true).and_return(['domains/cd/ee/app/views'])
+
+      expect(instance.with_domain_folders(['app/views', 'ee/app/views']))
+        .to eq(['app/views', 'ee/app/views', 'domains/cd/ee/app/views'])
     end
   end
 end

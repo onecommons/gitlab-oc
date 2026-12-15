@@ -5,6 +5,8 @@
 # are available in cop rules like `Performance/CollectionLiteralInLoop`.
 require 'active_support/all'
 
+require_relative 'domain_paths'
+
 # Auto-require all cops under `rubocop/cop/**/*.rb`
 Dir[File.join(__dir__, 'cop', '**', '*.rb')].each { |file| require file }
 

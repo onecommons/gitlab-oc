@@ -65,7 +65,7 @@ class ProcessCommitWorker
     closed_issues = find_closing_issues ? issues_to_close(project, commit, user) : []
 
     close_issues(project, user, commit, closed_issues) if closed_issues.any?
-    commit.create_cross_references!(user, closed_issues)
+    commit.create_cross_references!(user, closed_issues, apply_budget: false)
     track_time_from_commit_message(project, commit, user)
   end
 
@@ -118,6 +118,11 @@ class ProcessCommitWorker
   end
 
   def close_issues(project, user, commit, issues)
+    if Feature.enabled?(:rate_limit_issue_closing_from_commits, user)
+      issues = issues.reject { |issue| issue.is_a?(Issue) && issue.closed? }
+      return if issues.empty? || closing_issues_throttled?(user, issues.size)
+    end
+
     Issues::CloseWorker.bulk_perform_async_with_contexts(
       issues,
       arguments_proc: ->(issue) {
@@ -130,6 +135,18 @@ class ProcessCommitWorker
       },
       context_proc: ->(issue) { { project: project } }
     )
+  end
+
+  # Closing an issue counts as an update, the same as closing it from the UI or the API.
+  def closing_issues_throttled?(user, count)
+    scope = { user: user }
+    limit = Gitlab::ApplicationRateLimiter.enforced_limit_for(:work_item_update, scope: scope)
+    throttled = (limit > 0 && count > limit) ||
+      Gitlab::ApplicationRateLimiter.throttled?(:work_item_update, scope: scope, cost: count)
+
+    log_hash_metadata_on_done(closing_issues_skipped_count: count) if throttled
+
+    throttled
   end
 
   def issues_to_close(project, commit, user)

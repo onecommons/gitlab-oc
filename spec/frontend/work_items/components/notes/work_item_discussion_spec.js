@@ -11,16 +11,25 @@ import WorkItemNoteReplying from '~/work_items/components/notes/work_item_note_r
 import WorkItemAddNote from '~/work_items/components/notes/work_item_add_note.vue';
 import toggleWorkItemNoteResolveDiscussion from '~/work_items/graphql/notes/toggle_work_item_note_resolve_discussion.mutation.graphql';
 import {
+  isDuoQuestionNote,
+  resolveDuoQuestionDecision,
+  syncDuoQuestionDecision,
+} from 'ee_else_ce/work_items/utils/duo_question_decision';
+import waitForPromises from 'helpers/wait_for_promises';
+import {
   mockWorkItemDiscussion,
   mockToggleResolveDiscussionResponse,
   mockWorkItemNotesResponseWithComments,
-} from 'jest/work_items/mock_data';
-import { WIDGET_TYPE_NOTES } from '~/work_items/constants';
+} from 'ee_else_ce_jest/work_items/mock_data';
+
+jest.mock('ee_else_ce/work_items/utils/duo_question_decision', () => ({
+  isDuoQuestionNote: jest.fn(() => false),
+  resolveDuoQuestionDecision: jest.fn(),
+  syncDuoQuestionDecision: jest.fn(),
+}));
 
 const mockWorkItemNotesWidgetResponseWithComments =
-  mockWorkItemNotesResponseWithComments().data.namespace.workItem.widgets.find(
-    (widget) => widget.type === WIDGET_TYPE_NOTES,
-  );
+  mockWorkItemNotesResponseWithComments().data.namespace.workItem.features.notes;
 
 describe('Work Item Discussion', () => {
   Vue.use(VueApollo);
@@ -82,9 +91,85 @@ describe('Work Item Discussion', () => {
     it('passes an empty array of replies to the first note when there are none', () => {
       expect(findThreadAtIndex(0).props('replies')).toEqual([]);
     });
+  });
 
-    it('should not show the comment form by default', () => {
+  it('passes the thread participants, most recent first, to the reply form', () => {
+    const [note] = mockWorkItemDiscussion.notes.nodes;
+    createComponent({
+      discussion: {
+        ...mockWorkItemDiscussion,
+        notes: {
+          nodes: [
+            { ...note, author: { ...note.author, username: 'arlie' } },
+            { ...note, id: 'gid://gitlab/Note/2', author: { ...note.author, username: 'deloras' } },
+          ],
+        },
+      },
+    });
+
+    expect(findWorkItemAddNote().props('threadParticipants')).toEqual(['deloras', 'arlie']);
+  });
+
+  describe('when the first note is a Duo question', () => {
+    beforeEach(() => {
+      isDuoQuestionNote.mockReturnValue(true);
+      createComponent({ isExpandedOnLoad: false });
+    });
+
+    afterEach(() => {
+      isDuoQuestionNote.mockReturnValue(false);
+    });
+
+    it('checks the first note', () => {
+      expect(isDuoQuestionNote).toHaveBeenCalledWith(mockWorkItemDiscussion.notes.nodes[0]);
+    });
+
+    it('marks the thread as a Duo question in the reply form', () => {
+      expect(findWorkItemAddNote().props('isDuoQuestionThread')).toBe(true);
+    });
+  });
+
+  describe('when a single-comment discussion is resolvable', () => {
+    beforeEach(() => {
+      createComponent({ isExpandedOnLoad: false });
+    });
+
+    it('shows the reply form so the thread can be replied to or resolved', () => {
+      expect(findWorkItemAddNote().exists()).toBe(true);
+      expect(findWorkItemAddNote().props('isDiscussionResolvable')).toBe(true);
+    });
+
+    it('does not mark the thread as a Duo question', () => {
+      expect(findWorkItemAddNote().props('isDuoQuestionThread')).toBe(false);
+    });
+
+    it('does not mark the first note as the only comment of the thread', () => {
+      expect(findThreadAtIndex(0).props('isOnlyCommentOfAThread')).toBe(false);
+    });
+
+    it('keeps the reply form after cancelling a reply', async () => {
+      findWorkItemAddNote().vm.$emit('cancel-editing');
+      await nextTick();
+
+      expect(findWorkItemAddNote().exists()).toBe(true);
+    });
+  });
+
+  describe.each`
+    description                                       | discussion
+    ${'is not resolvable'}                            | ${{ ...mockWorkItemDiscussion, resolvable: false }}
+    ${'is resolvable without the resolve permission'} | ${{ ...mockWorkItemDiscussion, userPermissions: { resolveNote: false } }}
+  `('when a single-comment discussion $description', ({ discussion }) => {
+    beforeEach(() => {
+      createComponent({ discussion, isExpandedOnLoad: false });
+    });
+
+    it('does not show the reply form', () => {
       expect(findWorkItemAddNote().exists()).toBe(false);
+    });
+
+    it('marks the first note as the only comment of the thread', () => {
+      expect(findThreadAtIndex(0).props('isOnlyCommentOfAThread')).toBe(true);
     });
   });
 
@@ -195,6 +280,13 @@ describe('Work Item Discussion', () => {
     expect(wrapper.emitted('delete-note')).toEqual([[mockWorkItemDiscussion.notes.nodes[0]]]);
   });
 
+  it('emits `duo-question-answered` when the first note emits it', () => {
+    createComponent();
+    findThreadAtIndex(0).vm.$emit('duo-question-answered');
+
+    expect(wrapper.emitted('duo-question-answered')).toEqual([[]]);
+  });
+
   it('emits `error` event when child note emits an `error`', () => {
     const mockErrorText = 'Houston, we have a problem';
 
@@ -220,6 +312,33 @@ describe('Work Item Discussion', () => {
       },
     };
 
+    describe.each([false, true])('when a single-comment discussion is resolved=%s', (resolved) => {
+      beforeEach(() => {
+        createComponent({
+          discussion: { ...mockWorkItemDiscussion, resolved },
+          isExpandedOnLoad: false,
+        });
+      });
+
+      it.each`
+        source              | findSource
+        ${'note menu'}      | ${() => findThreadAtIndex(0)}
+        ${'Resolve button'} | ${() => findWorkItemAddNote()}
+      `('toggles resolution from the $source without adding a reply', ({ findSource }) => {
+        findSource().vm.$emit('resolve');
+
+        expect(toggleWorkItemResolveDiscussionHandler).toHaveBeenCalledWith({
+          id: mockWorkItemDiscussion.id,
+          resolve: !resolved,
+        });
+        expect(findAllThreads()).toHaveLength(1);
+      });
+
+      it('passes the resolved state to the reply form', () => {
+        expect(findWorkItemAddNote().props('isDiscussionResolved')).toBe(resolved);
+      });
+    });
+
     it('Resolved discussion is not expanded on default', () => {
       createComponent({
         discussion: resolvedDiscussion,
@@ -227,6 +346,27 @@ describe('Work Item Discussion', () => {
       });
 
       expect(findToggleRepliesWidget().props('collapsed')).toBe(true);
+    });
+
+    describe('when it becomes the hash target after load', () => {
+      beforeEach(async () => {
+        createComponent({
+          discussion: resolvedDiscussion,
+          isExpandedOnLoad: false,
+        });
+
+        await wrapper.setProps({ isExpandedOnLoad: true });
+      });
+
+      it('expands', () => {
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+      });
+
+      it('stays expanded when it stops being the hash target', async () => {
+        await wrapper.setProps({ isExpandedOnLoad: false });
+
+        expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+      });
     });
 
     it('should pass `isDiscussionResolvable` prop as true when user has resolveNote permission', () => {
@@ -271,6 +411,277 @@ describe('Work Item Discussion', () => {
       await nextTick();
 
       expect(findToggleRepliesWidget().props('collapsed')).toBe(false);
+    });
+  });
+
+  describe('Duo question decision', () => {
+    const discussion = mockWorkItemNotesWidgetResponseWithComments.discussions.nodes[0];
+    const [questionNote, ...replies] = discussion.notes.nodes;
+    const answerNote = { id: 'gid://gitlab/Note/99', body: 'Ship it' };
+    const createdNote = {
+      id: answerNote.id,
+      discussion: { notes: { nodes: [...discussion.notes.nodes, answerNote] } },
+    };
+    // Only `resolved` matters here, and an empty notes list keeps the cache write valid.
+    const resolveResponse = (resolved) => ({
+      data: {
+        discussionToggleResolve: {
+          discussion: {
+            id: discussion.id,
+            resolved,
+            resolvable: true,
+            resolvedBy: null,
+            userPermissions: { resolveNote: true },
+            notes: { nodes: [] },
+          },
+          errors: [],
+        },
+      },
+    });
+
+    const expectDecisionResolvedWith = (answer) =>
+      expect(resolveDuoQuestionDecision).toHaveBeenCalledWith({
+        apolloClient: expect.any(Object),
+        fullPath: 'gitlab-org',
+        workItemIid: '1',
+        discussionId: discussion.id,
+        questionNote,
+        replies,
+        answerNote: answer,
+      });
+
+    beforeEach(() => {
+      // The optimistic response records the current user as the resolver.
+      window.gon.current_user_id = 'gid://gitlab/User/1';
+      window.gon.current_user_fullname = 'Administrator';
+      createComponent({ discussion });
+    });
+
+    describe('when the thread is resolved from its Resolve button', () => {
+      it('resolves the decision once the thread is resolved', async () => {
+        toggleWorkItemResolveDiscussionHandler.mockResolvedValueOnce(resolveResponse(true));
+        findThreadAtIndex(0).vm.$emit('resolve');
+        await waitForPromises();
+
+        expectDecisionResolvedWith(undefined);
+      });
+
+      it.each`
+        scenario                        | mock
+        ${'the thread is unresolved'}   | ${(handler) => handler.mockResolvedValueOnce(resolveResponse(false))}
+        ${'resolving the thread fails'} | ${(handler) => handler.mockRejectedValueOnce(new Error('nope'))}
+      `('leaves the decision alone when $scenario', async ({ mock }) => {
+        mock(toggleWorkItemResolveDiscussionHandler);
+        findThreadAtIndex(0).vm.$emit('resolve');
+        await waitForPromises();
+
+        expect(resolveDuoQuestionDecision).not.toHaveBeenCalled();
+      });
+    });
+
+    it('leaves the decision alone when the thread fails to resolve along with a reply', async () => {
+      toggleWorkItemResolveDiscussionHandler.mockRejectedValueOnce(new Error('nope'));
+      findWorkItemAddNote().vm.$emit('resolve', { withReply: true });
+      findWorkItemAddNote().vm.$emit('replied', createdNote);
+      await waitForPromises();
+
+      expect(resolveDuoQuestionDecision).not.toHaveBeenCalled();
+    });
+
+    describe('when the thread is resolved along with a reply', () => {
+      beforeEach(async () => {
+        toggleWorkItemResolveDiscussionHandler.mockResolvedValueOnce(resolveResponse(true));
+        findWorkItemAddNote().vm.$emit('resolve', { withReply: true });
+        await waitForPromises();
+      });
+
+      it('waits for the reply before resolving the decision', () => {
+        expect(resolveDuoQuestionDecision).not.toHaveBeenCalled();
+      });
+
+      it('resolves the decision with the reply as its answer', async () => {
+        findWorkItemAddNote().vm.$emit('replied', createdNote);
+        await waitForPromises();
+
+        expectDecisionResolvedWith(answerNote);
+      });
+
+      it.each`
+        scenario                                          | note
+        ${'the reply fails to post'}                      | ${undefined}
+        ${'the reply is missing from its own discussion'} | ${{ ...createdNote, discussion }}
+      `('resolves the decision from the thread when $scenario', async ({ note }) => {
+        findWorkItemAddNote().vm.$emit('replied', note);
+        await waitForPromises();
+
+        expectDecisionResolvedWith(undefined);
+      });
+    });
+  });
+
+  describe('Workplan refresh', () => {
+    const duoBody = [
+      '```json:duo-question',
+      JSON.stringify({
+        type: 'closed',
+        question: 'Which identity provider?',
+        multiple: false,
+        options: [
+          { id: 'okta', label: 'Okta', description: 'Hosted', recommended: true },
+          { id: 'entra', label: 'Entra ID', description: '', recommended: false },
+        ],
+      }),
+      '```',
+    ].join('\n');
+    const base = mockWorkItemNotesWidgetResponseWithComments.discussions.nodes[0];
+    const buildDiscussion = ({ body, resolved }) => ({
+      ...base,
+      resolved,
+      resolvable: true,
+      notes: {
+        ...base.notes,
+        nodes: [{ ...base.notes.nodes[0], body }, ...base.notes.nodes.slice(1)],
+      },
+    });
+    const toggleResponse = ({ resolved, errors = [] }) => ({
+      data: {
+        discussionToggleResolve: {
+          discussion: {
+            id: base.id,
+            resolved,
+            resolvable: true,
+            resolvedBy: null,
+            userPermissions: { resolveNote: true },
+            notes: { nodes: [] },
+          },
+          errors,
+        },
+      },
+    });
+    const answerNote = { id: 'gid://gitlab/Note/99', body: 'Okta' };
+    const createdNote = (discussion) => ({
+      id: answerNote.id,
+      discussion: { notes: { nodes: [...discussion.notes.nodes, answerNote] } },
+    });
+
+    beforeEach(() => {
+      window.gon.current_user_id = 'gid://gitlab/User/1';
+      window.gon.current_user_fullname = 'Administrator';
+    });
+
+    describe.each`
+      threadType                         | body
+      ${'a Duo question thread'}         | ${duoBody}
+      ${'an ordinary discussion thread'} | ${'Just a comment'}
+    `('when $threadType is toggled', ({ body }) => {
+      describe.each`
+        action         | resolved
+        ${'resolve'}   | ${false}
+        ${'unresolve'} | ${true}
+      `('and asked to $action', ({ resolved }) => {
+        beforeEach(() => {
+          createComponent({ discussion: buildDiscussion({ body, resolved }) });
+        });
+
+        it('emits `duo-question-answered` once the mutation succeeds', async () => {
+          toggleWorkItemResolveDiscussionHandler.mockResolvedValueOnce(
+            toggleResponse({ resolved: !resolved }),
+          );
+          findThreadAtIndex(0).vm.$emit('resolve');
+          await waitForPromises();
+
+          expect(wrapper.emitted('duo-question-answered')).toHaveLength(1);
+        });
+
+        it.each`
+          scenario                      | mock
+          ${'the mutation is rejected'} | ${(handler) => handler.mockRejectedValueOnce(new Error('nope'))}
+          ${'the mutation has errors'}  | ${(handler) => handler.mockResolvedValueOnce(toggleResponse({ resolved, errors: ['nope'] }))}
+        `('does not emit `duo-question-answered` when $scenario', async ({ mock }) => {
+          mock(toggleWorkItemResolveDiscussionHandler);
+          findThreadAtIndex(0).vm.$emit('resolve');
+          await waitForPromises();
+
+          expect(wrapper.emitted('duo-question-answered')).toBeUndefined();
+        });
+      });
+    });
+
+    describe.each`
+      threadType                         | body
+      ${'a Duo question thread'}         | ${duoBody}
+      ${'an ordinary discussion thread'} | ${'Just a comment'}
+    `('when $threadType is resolved along with a reply', ({ body }) => {
+      const discussion = buildDiscussion({ body, resolved: false });
+
+      describe('and the mutation succeeds', () => {
+        beforeEach(async () => {
+          createComponent({ discussion });
+          toggleWorkItemResolveDiscussionHandler.mockResolvedValueOnce(
+            toggleResponse({ resolved: true }),
+          );
+          findWorkItemAddNote().vm.$emit('resolve', { withReply: true });
+          await waitForPromises();
+        });
+
+        it('does not emit `duo-question-answered` before the reply settles', () => {
+          expect(wrapper.emitted('duo-question-answered')).toBeUndefined();
+        });
+
+        it('emits `duo-question-answered` exactly once when the reply posts', async () => {
+          findWorkItemAddNote().vm.$emit('replied', createdNote(discussion));
+          await waitForPromises();
+
+          expect(wrapper.emitted('duo-question-answered')).toHaveLength(1);
+        });
+
+        it('emits `duo-question-answered` exactly once when the reply fails', async () => {
+          findWorkItemAddNote().vm.$emit('replied', undefined);
+          await waitForPromises();
+
+          expect(wrapper.emitted('duo-question-answered')).toHaveLength(1);
+        });
+      });
+
+      it.each`
+        scenario                      | mock
+        ${'the mutation is rejected'} | ${(handler) => handler.mockRejectedValueOnce(new Error('nope'))}
+        ${'the mutation has errors'}  | ${(handler) => handler.mockResolvedValueOnce(toggleResponse({ resolved: true, errors: ['nope'] }))}
+      `('does not emit `duo-question-answered` when $scenario', async ({ mock }) => {
+        createComponent({ discussion });
+        mock(toggleWorkItemResolveDiscussionHandler);
+        findWorkItemAddNote().vm.$emit('resolve', { withReply: true });
+        findWorkItemAddNote().vm.$emit('replied', createdNote(discussion));
+        await waitForPromises();
+
+        expect(wrapper.emitted('duo-question-answered')).toBeUndefined();
+      });
+    });
+  });
+
+  describe('when a reply is edited', () => {
+    const discussion = mockWorkItemNotesWidgetResponseWithComments.discussions.nodes[0];
+    const [questionNote, reply] = discussion.notes.nodes;
+    const editedNote = { id: reply.id, body: 'Ship both, as separate series' };
+
+    beforeEach(() => {
+      createComponent({ discussion, isExpandedOnLoad: true });
+      findThreadAtIndex(1).vm.$emit('note-updated', {
+        note: editedNote,
+        previousBody: reply.body,
+      });
+    });
+
+    it('syncs the Duo question decision with the edited reply', () => {
+      expect(syncDuoQuestionDecision).toHaveBeenCalledWith({
+        apolloClient: expect.any(Object),
+        fullPath: 'gitlab-org',
+        workItemIid: '1',
+        discussionId: discussion.id,
+        questionNote,
+        answerNote: editedNote,
+        previousBody: reply.body,
+      });
     });
   });
 

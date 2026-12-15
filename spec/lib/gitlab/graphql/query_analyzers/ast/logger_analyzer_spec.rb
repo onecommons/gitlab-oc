@@ -35,9 +35,11 @@ RSpec.describe Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer, feature_cat
       expect(result[:duration_s]).to eq monotonic_time_duration
       expect(result[:depth]).to eq 3
       expect(result[:complexity]).to eq 3
+      expect(result[Labkit::Fields::GRAPHQL_COMPLEXITY_RAW]).to be_a(Float).and eq(3)
       expect(result[:used_fields]).to eq ['Note.id', 'CreateNotePayload.note', 'Mutation.createNote']
       expect(result[:used_deprecated_fields]).to eq []
       expect(result[:used_deprecated_arguments]).to eq []
+      expect(result).to include(described_class::ROOT_FIELD_FEATURE_CATEGORIES_FIELD => nil)
 
       request = result.except(:duration_s).merge({
         operation_name: 'createNote',
@@ -45,6 +47,35 @@ RSpec.describe Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer, feature_cat
       })
 
       expect(RequestStore.store[:graphql_logs]).to match([request])
+    end
+
+    context 'when a root field declares a feature category' do
+      before do
+        allow(Mutations::Notes::Create::Note).to receive(:feature_category).and_return('team_planning')
+      end
+
+      it 'logs the category in the results and the request log', :aggregate_failures do
+        results = GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])
+
+        expect(results.first[described_class::ROOT_FIELD_FEATURE_CATEGORIES_FIELD]).to eq('team_planning')
+        expect(RequestStore.store[:graphql_logs].first)
+          .to include(described_class::ROOT_FIELD_FEATURE_CATEGORIES_FIELD => 'team_planning')
+      end
+    end
+
+    context 'when the complexity score is fractional' do
+      let(:document) do
+        # Query.currentUser has no resolver, so nothing truncates the 0.2 that __typename costs
+        GraphQL.parse('{ currentUser { id __typename } }')
+      end
+
+      it 'logs the exact score and the score rounded down to an integer', :aggregate_failures do
+        results = GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])
+
+        # 1 for currentUser, 1 for id, 0.2 for __typename
+        expect(results.first[Labkit::Fields::GRAPHQL_COMPLEXITY_RAW]).to eq 2.2
+        expect(results.first[:complexity]).to eq 2
+      end
     end
 
     context 'when variables contain pipeline schedule inputs' do
@@ -90,6 +121,26 @@ RSpec.describe Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer, feature_cat
       end
     end
 
+    context 'when variables carry camelCase keys' do
+      let(:query) do
+        GraphQL::Query.new(
+          GitlabSchema,
+          document: document,
+          context: {},
+          variables: { 'input' => { 'apiKey' => 'a', 'privateKey' => 'b', 'clientKey' => 'c' } },
+          operation_name: 'createNote'
+        )
+      end
+
+      it 'redacts their values' do
+        GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])
+
+        expect(RequestStore.store[:graphql_logs].first[:variables]).to eq(
+          { 'input' => { 'apiKey' => '[FILTERED]', 'privateKey' => '[FILTERED]', 'clientKey' => '[FILTERED]' } }.to_s
+        )
+      end
+    end
+
     it 'does not crash when #analyze_query returns []' do
       stub_const('Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer::ALL_ANALYZERS', [])
       results = GraphQL::Analysis::AST.analyze_query(query, [described_class], multiplex_analyzers: [])
@@ -111,6 +162,7 @@ RSpec.describe Gitlab::Graphql::QueryAnalyzers::AST::LoggerAnalyzer, feature_cat
       expect(result[:duration_s]).to eq monotonic_time_duration
       expect(RequestStore.store[:graphql_logs]).to match([hash_including(operation_name: 'createNote')])
       expect(result[:complexity]).to be_nil
+      expect(result[Labkit::Fields::GRAPHQL_COMPLEXITY_RAW]).to be_nil
       expect(result[:analysis_error]).to eq "Timeout on validation of query"
     end
   end

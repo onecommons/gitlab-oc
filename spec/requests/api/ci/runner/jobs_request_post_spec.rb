@@ -15,8 +15,20 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
     stub_application_setting(ci_job_live_trace_enabled: true)
     stub_gitlab_calls
     allow_any_instance_of(::Ci::Runner).to receive(:cache_attributes)
-    allow(Ci::Build).to receive(:find_by!).and_call_original
-    allow(Ci::Build).to receive(:find_by!).with(partition_id: instance_of(Integer), id: job.id).and_return(job)
+    # Mirror production's preload: preload it here (outside the request's query
+    # budget) so the stubbed find_by! below returns a `job` double that already has
+    # the association loaded, same as a real preloaded find would.
+    job.job_runtime_environment&.runtime_environment
+
+    allow(Ci::Build).to receive(:preload).and_call_original
+    allow(Ci::Build).to receive(:preload).with(job_runtime_environment: :runtime_environment).and_wrap_original do |method, *args|
+      relation = method.call(*args)
+
+      allow(relation).to receive(:find_by!).and_call_original
+      allow(relation).to receive(:find_by!).with(partition_id: instance_of(Integer), id: job.id).and_return(job)
+
+      relation
+    end
     allow(Gitlab::GlobalAnonymousId).to receive_messages(instance_id: instance_id, instance_uuid: instance_uuid)
   end
 
@@ -42,7 +54,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         :extended_options,
         pipeline: pipeline,
         name: 'spinach',
-        stage: 'test',
         stage_idx: 0,
         user: user,
         scoped_user_id: scoped_user.id
@@ -50,8 +61,8 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
     end
 
     describe 'POST /api/v4/jobs/request' do
-      let!(:last_update) {}
-      let!(:new_update) {}
+      let!(:last_update) { nil }
+      let!(:new_update) { nil }
       let(:user_agent) { 'gitlab-runner 9.0.0 (9-0-stable; go1.7.4; linux/amd64)' }
 
       before do
@@ -127,6 +138,27 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
       end
 
+      context 'when the runner already created runner_manager_creation_limit managers',
+        :clean_gitlab_redis_rate_limiting, feature_category: :runner_core do
+        before do
+          stub_application_setting(runner_manager_creation_limit: 1)
+
+          request_job(system_id: 's_first_system_id')
+        end
+
+        it 'responds with 429 for a new system_id without creating a runner manager' do
+          expect { request_job(system_id: 's_second_system_id') }.not_to change { Ci::RunnerManager.count }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'still serves an existing system_id' do
+          request_job(system_id: 's_first_system_id')
+
+          expect(response).to have_gitlab_http_status(:no_content)
+        end
+      end
+
       context 'when no token is provided' do
         it 'returns 400 error' do
           post api('/jobs/request')
@@ -144,6 +176,8 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
       end
 
       context 'when valid token is provided' do
+        let(:deploy_stage) { create(:ci_stage, pipeline: pipeline, name: 'deploy', position: 1) }
+
         context 'when authenticated with legacy private_token' do
           # Pre-17.11 GitLab runners send PRIVATE-TOKEN value instead of token parameter
           # These tests document the current behavior and ensure we handle this authentication method correctly
@@ -200,7 +234,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           context 'when ci_runner_machines with same system_xid already exists', :freeze_time do
             let(:args) { { system_id: 's_existing_system_id' } }
             let!(:runner_manager) do
-              create(:ci_runner_machine, runner: runner, system_xid: args[:system_id], contacted_at: 1.hour.ago)
+              create(:ci_runner_manager, runner: runner, system_xid: args[:system_id], contacted_at: 1.hour.ago)
             end
 
             it 'does not create new ci_runner_machines record' do
@@ -243,7 +277,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
         end
 
         context 'when shared runner requests job for project without shared_runners_enabled' do
-          let(:runner) { create(:ci_runner, :instance) }
+          let_it_be(:runner) { create(:ci_runner, :instance) }
 
           it_behaves_like 'no jobs available'
         end
@@ -253,6 +287,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
             { 'id' => job.id,
               'name' => job.name,
               'stage' => job.stage_name,
+              'tag_list' => [],
               'project_id' => job.project.id,
               'project_name' => job.project.name,
               'project_full_path' => job.project.full_path,
@@ -387,7 +422,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           context 'when job is made for tag' do
-            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage: 'test', stage_idx: 0) }
+            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage_idx: 0) }
 
             it 'sets branch as ref_type' do
               request_job
@@ -530,7 +565,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           context 'when job is made for merge request' do
             let(:project_traits) { :repository }
             let(:pipeline) { create(:ci_pipeline, source: :merge_request_event, project: project, ref: 'feature', merge_request: merge_request) }
-            let!(:job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'spinach', ref: 'feature', stage: 'test', stage_idx: 0) }
+            let!(:job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'spinach', ref: 'feature', stage_idx: 0) }
 
             let_it_be(:merge_request) { create(:merge_request) }
 
@@ -583,7 +618,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           context 'with run keyword' do
-            let(:job_definition) { create(:ci_job_definition, :with_step_and_script) }
+            let_it_be(:job_definition) { create(:ci_job_definition, :with_step_and_script) }
 
             context 'when job has run_steps' do
               let(:job) do
@@ -593,7 +628,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                   :queued,
                   pipeline: pipeline,
                   name: 'spinach',
-                  stage: 'test',
                   stage_idx: 0,
                   temp_job_definition: job_definition
                 )
@@ -622,7 +656,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                   :queued,
                   pipeline: pipeline,
                   name: 'spinach',
-                  stage: 'test',
                   stage_idx: 0
                 )
               end
@@ -649,6 +682,8 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           describe 'updates runner info' do
+            let(:project_traits) { :repository }
+
             it { expect { request_job }.to change { runner.reload.contacted_at } }
 
             %w[version revision platform architecture].each do |param|
@@ -742,9 +777,9 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           context 'when project and pipeline have multiple jobs' do
-            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage: 'test', stage_idx: 0) }
-            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage: 'test', stage_idx: 0) }
-            let!(:test_job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'deploy', stage: 'deploy', stage_idx: 1) }
+            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage_idx: 0) }
+            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage_idx: 0) }
+            let!(:test_job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'deploy', ci_stage: deploy_stage) }
 
             before do
               job.success
@@ -775,9 +810,19 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
             end
           end
 
+          describe 'sharing the project instance between the job and its pipeline' do
+            it 'loads the project features once' do
+              expect { request_job }.not_to exceed_all_query_limit(1).for_model(::ProjectFeature)
+            end
+
+            it 'loads the project and namespace routes once each' do
+              expect { request_job }.not_to exceed_all_query_limit(3).for_model(::Route)
+            end
+          end
+
           context 'when pipeline have jobs with artifacts' do
-            let!(:job) { create(:ci_build, :pending, :queued, :tag, :artifacts, pipeline: pipeline, name: 'spinach', stage: 'test', stage_idx: 0) }
-            let!(:test_job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'deploy', stage: 'deploy', stage_idx: 1) }
+            let!(:job) { create(:ci_build, :pending, :queued, :tag, :artifacts, pipeline: pipeline, name: 'spinach', stage_idx: 0) }
+            let!(:test_job) { create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'deploy', ci_stage: deploy_stage) }
 
             before do
               job.success
@@ -796,14 +841,13 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           context 'when explicit dependencies are defined' do
-            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage: 'test', stage_idx: 0) }
-            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage: 'test', stage_idx: 0) }
+            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage_idx: 0) }
+            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage_idx: 0) }
             let!(:test_job) do
               create(:ci_build, :pending, :queued,
                 pipeline: pipeline,
                 name: 'deploy',
-                stage: 'deploy',
-                stage_idx: 1,
+                ci_stage: deploy_stage,
                 options: { script: ['bash'], dependencies: [job2.name] })
             end
 
@@ -823,14 +867,13 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
 
           context 'when dependencies is an empty array' do
-            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage: 'test', stage_idx: 0) }
-            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage: 'test', stage_idx: 0) }
+            let!(:job) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'spinach', stage_idx: 0) }
+            let!(:job2) { create(:ci_build, :pending, :queued, :tag, pipeline: pipeline, name: 'rubocop', stage_idx: 0) }
             let!(:empty_dependencies_job) do
               create(:ci_build, :pending, :queued,
                 pipeline: pipeline,
                 name: 'empty_dependencies_job',
-                stage: 'deploy',
-                stage_idx: 1,
+                ci_stage: deploy_stage,
                 options: { script: ['bash'], dependencies: [] })
             end
 
@@ -845,6 +888,20 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
               expect(response).to have_gitlab_http_status(:created)
               expect(json_response['id']).to eq(empty_dependencies_job.id)
               expect(json_response['dependencies'].count).to eq(0)
+            end
+          end
+
+          context 'when job has tags' do
+            let(:runner) { create(:ci_runner, :project, projects: [project], tag_list: %w[ruby docker]) }
+            let(:job) do
+              create(:ci_build, :pending, :queued, pipeline: pipeline, name: 'spinach', stage_idx: 0, tag_list: %w[ruby docker])
+            end
+
+            it 'returns the sorted tag list in job_info' do
+              request_job
+
+              expect(response).to have_gitlab_http_status(:created)
+              expect(json_response['job_info']['tag_list']).to eq(%w[docker ruby])
             end
           end
 
@@ -879,7 +936,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                 :coverage_report_cobertura,
                 pipeline: pipeline,
                 name: 'spinach',
-                stage: 'test',
                 stage_idx: 0,
                 user: user,
                 scoped_user_id: scoped_user.id
@@ -1030,7 +1086,6 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
                 :queued,
                 pipeline: pipeline,
                 name: 'spinach',
-                stage: 'test',
                 stage_idx: 0,
                 queued_at: 60.seconds.ago
               )
@@ -1302,8 +1357,7 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
               create(:ci_build, :pending, :queued,
                 pipeline: pipeline,
                 name: 'test',
-                stage: 'deploy',
-                stage_idx: 1,
+                ci_stage: deploy_stage,
                 options: { artifacts: { paths: ['abc'], exclude: ['cde'] } })
             end
 
@@ -1330,6 +1384,61 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
 
             expect(response).to have_gitlab_http_status(:created)
             expect(json_response['artifacts'].first).not_to have_key('exclude')
+          end
+        end
+
+        describe 'job-scoped runner token' do
+          context 'when the runner supports job-scoped runner tokens' do
+            it 'issues a token for the job', :aggregate_failures do
+              request_job info: { features: { job_scoped_runner_token: true } }
+
+              expect(response).to have_gitlab_http_status(:created)
+              expect(::Ci::JobScopedRunnerToken.decode(json_response['job_scoped_runner_token']).job).to eq(job)
+            end
+
+            it_behaves_like 'storing arguments in the application context for the API' do
+              subject { request_job info: { features: { job_scoped_runner_token: true } } }
+
+              let(:expected_params) { { job_id: job.id, job_scoped_runner_token_issued: true } }
+            end
+
+            context 'when ci_job_scoped_runner_token is disabled' do
+              before do
+                stub_feature_flags(ci_job_scoped_runner_token: false)
+              end
+
+              it 'issues no token' do
+                request_job info: { features: { job_scoped_runner_token: true } }
+
+                expect(json_response).not_to have_key('job_scoped_runner_token')
+              end
+
+              it 'does not log a token as issued' do
+                expect_no_token_issued_logged
+
+                request_job info: { features: { job_scoped_runner_token: true } }
+              end
+            end
+          end
+
+          context 'when the runner does not support job-scoped runner tokens' do
+            it 'issues no token' do
+              request_job
+
+              expect(json_response).not_to have_key('job_scoped_runner_token')
+            end
+
+            it 'does not log a token as issued' do
+              expect_no_token_issued_logged
+
+              request_job
+            end
+          end
+
+          def expect_no_token_issued_logged
+            expect(::API::API::LOG_FORMATTER).to receive(:call) do
+              expect(Gitlab::ApplicationContext.current).not_to have_key('meta.job_scoped_runner_token_issued')
+            end
           end
         end
 
@@ -1424,29 +1533,67 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           end
         end
 
+        context 'with the request timeout for job assignment phases' do
+          # Rack::Timeout does not run in tests, so stand in for what it leaves
+          # in the Rack env.
+          def request_job_under_rack_timeout
+            post api('/jobs/request'),
+              params: { token: runner.token }.to_json,
+              headers: {
+                'User-Agent' => user_agent,
+                'Content-Type' => 'application/json',
+                ::Rack::Timeout::ENV_INFO_KEY => ::Rack::Timeout::RequestDetails.new(nil, nil, nil, 60)
+              }
+          end
+
+          it 'passes the timeout Rack::Timeout computed for the request' do
+            expect(::Ci::RegisterJobService).to receive(:new)
+              .with(anything, anything, request_timeout_at: a_kind_of(Float))
+              .and_call_original
+
+            request_job_under_rack_timeout
+          end
+
+          it 'leaves job assignment untimed when Rack::Timeout enforces no timeout' do
+            expect(::Ci::RegisterJobService).to receive(:new)
+              .with(anything, anything, request_timeout_at: nil)
+              .and_call_original
+
+            request_job
+          end
+        end
+
         def request_job(token = runner.token, **params)
           new_params = params.merge(token: token, last_update: last_update)
           post api('/jobs/request'), params: new_params.to_json, headers: { 'User-Agent' => user_agent, 'Content-Type': 'application/json' }
         end
       end
 
-      describe 'routing via environment_key', feature_category: :runner_core do
+      describe 'routing via ci_pending_builds.runner_machine_id', feature_category: :runner_core do
         let_it_be(:resume_project) { create(:project, :repository, shared_runners_enabled: false) }
-        let(:resume_pipeline) { create(:ci_pipeline, project: resume_project) }
-        let(:correct_runner)  { create(:ci_runner, :project, projects: [resume_project]) }
-        let(:wrong_runner)    { create(:ci_runner, :project, projects: [resume_project]) }
+        let_it_be(:resume_pipeline) { create(:ci_pipeline, project: resume_project) }
+        let_it_be(:correct_runner)  { create(:ci_runner, :project, projects: [resume_project]) }
+        let_it_be(:wrong_runner)    { create(:ci_runner, :project, projects: [resume_project]) }
 
         let(:system_xid) { 's_testmachine01' }
         let(:env_key)    { "#{correct_runner.id}/#{system_xid}/executor-specific-data" }
 
-        let!(:resume_job) do
-          create(:ci_build, :pending, :queued, pipeline: resume_pipeline,
-            options: { suspend_options: { environment_key: env_key } })
+        let!(:correct_runner_machine) { create(:ci_runner_manager, runner: correct_runner, system_xid: system_xid) }
+        let!(:wrong_runner_machine) { create(:ci_runner_manager, runner: wrong_runner, system_xid: 's_othermachine') }
+
+        let!(:suspending_job_runtime_environment) do
+          suspending_build = create(:ci_build, pipeline: resume_pipeline)
+          runtime_environment = create(:ci_runtime_environment, project: resume_project, environment_key: env_key)
+          create(:ci_job_runtime_environment, build: suspending_build, runtime_environment: runtime_environment,
+            runner_machine_id: correct_runner_machine.id)
         end
 
-        before do
-          create(:ci_runner_machine, runner: correct_runner, system_xid: system_xid)
-          create(:ci_runner_machine, runner: wrong_runner,   system_xid: 's_othermachine')
+        let!(:resume_job) do
+          build = create(:ci_build, :pending, pipeline: resume_pipeline)
+          create(:ci_job_runtime_environment, build: build,
+            runtime_environment: suspending_job_runtime_environment.runtime_environment)
+          build.create_queuing_entry!
+          build
         end
 
         context 'when the correct runner requests the job' do

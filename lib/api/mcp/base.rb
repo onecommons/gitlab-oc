@@ -6,40 +6,22 @@ module API
       include ::API::Helpers::HeadersHelpers
       include APIGuard
       include ::Mcp::Tools::Base::VersionHelper
+      include ::API::Helpers::Mcp::JsonRpc::Constants
 
       helpers ::API::Helpers::Mcp::AuthChallenge
-
-      # JSON-RPC Specification
-      # See: https://www.jsonrpc.org/specification
-      JSONRPC_VERSION = '2.0'
-
-      # JSON-RPC Error Codes
-      # See: https://www.jsonrpc.org/specification#error_object
-      JSONRPC_ERRORS = {
-        invalid_request: {
-          code: -32600,
-          message: 'Invalid Request'
-        },
-        method_not_found: {
-          code: -32601,
-          message: 'Method not found'
-        },
-        invalid_params: {
-          code: -32602,
-          message: 'Invalid params'
-        },
-        version_mismatch: {
-          code: -32001,
-          message: 'Version not supported'
-        }
-        # NOTE: Parse error	code -32700	is unsupported due to 400 Bad Request returned by Workhorse
-      }.freeze
+      helpers ::API::Helpers::Mcp::JsonRpc
 
       # JSON-RPC Supported Requests
       # See: https://modelcontextprotocol.io/specification/2025-06-18/schema#common-types
       JSONRPC_METHOD_HANDLERS = {
         'initialize' => Handlers::InitializeRequest,
-        'notifications/initialized' => Handlers::InitializedNotificationRequest
+        'notifications/initialized' => Handlers::InitializedNotificationRequest,
+        'ping' => Handlers::PingRequest
+      }.freeze
+
+      # Only registered while the mcp_server_stateless_protocol flag is on.
+      STATELESS_JSONRPC_METHOD_HANDLERS = {
+        'server/discover' => Handlers::ServerDiscoverRequest
       }.freeze
 
       feature_category :mcp_server
@@ -47,6 +29,9 @@ module API
       urgency :low
 
       before do
+        # MCP clients' User-Agents vary too much for ClientIdentity to recognise.
+        Gitlab::ApplicationContext.push(client_type: 'integration', client_name: 'mcp')
+
         authenticate!
 
         unless feature_available?
@@ -57,15 +42,25 @@ module API
             denial_reason: mcp_denial_reason,
             Labkit::Fields::GL_USER_ID => current_user.id
           )
+          track_mcp_access_denied
 
-          not_found!
+          forbidden!(mcp_denial_message)
         end
 
-        forbidden! unless AccessTokenValidationService.new(access_token)
+        # API::API registers `api` for every route, so the API guard lets a token without `mcp` through.
+        unless AccessTokenValidationService.new(access_token)
           .include_any_scope?([Gitlab::Auth::MCP_SCOPE, Gitlab::Auth::GRANULAR_SCOPE])
+
+          if access_token
+            save_auth_failure_in_application_context(access_token, :insufficient_scope, [Gitlab::Auth::MCP_SCOPE])
+          end
+
+          raise Gitlab::Auth::InsufficientScopeError, [Gitlab::Auth::MCP_SCOPE]
+        end
       end
 
       helpers do
+        extend ::Gitlab::Utils::Override
         include ::Gitlab::Utils::StrongMemoize
 
         def logger
@@ -85,14 +80,58 @@ module API
         end
         strong_memoize_attr :mcp_denial_reason
 
-        # Returns the allowed MCP tool names for this request, as set by the Duo Workflow
-        # executor via the `x-gitlab-enabled-mcp-server-tools` header.
-        # Returns nil when the header is absent or blank (no restriction -- all tools allowed).
+        def mcp_denial_message
+          'MCP server disabled for this instance'
+        end
+
+        # Of the guard's scopes, only `mcp` gets past the check in `before`; a list without it, such as sudo's, is kept.
+        override :bearer_challenge_scopes
+        def bearer_challenge_scopes(scopes)
+          scopes.include?(Gitlab::Auth::MCP_SCOPE) ? [Gitlab::Auth::MCP_SCOPE] : scopes
+        end
+
+        def track_mcp_access_denied
+          track_event(
+            'deny_mcp_server_access',
+            user: current_user,
+            additional_properties: {
+              denial_reason: mcp_denial_reason.to_s,
+              oauth_application_id: access_token.try(:application_id),
+              **mcp_client_info.to_h
+            }.compact
+          )
+        end
+
+        def mcp_server_read_only?
+          header_value = headers['X-Gitlab-Mcp-Server-Read-Only']
+          return false if header_value.nil?
+
+          case header_value.to_s.strip.downcase
+          when 'true'
+            true
+          when 'false'
+            false
+          else
+            raise ArgumentError, 'X-Gitlab-Mcp-Server-Read-Only must be true or false'
+          end
+        end
+
+        # Allowed MCP tool names, as set by the Duo Workflow executor.
+        #
+        # @return [Array<String>, nil] names from the `X-Gitlab-Enabled-Mcp-Server-Tools` header,
+        #   or nil when the header is absent or lists no names
         def enabled_mcp_server_tools
           header_value = headers['X-Gitlab-Enabled-Mcp-Server-Tools']
           return if header_value.blank?
 
-          header_value.split(',').map(&:strip).reject(&:blank?)
+          names = header_value.split(',').map(&:strip).reject(&:blank?)
+          return if names.empty?
+
+          names
+        end
+
+        def ai_workflows_token?
+          Array(access_token.scopes).map(&:to_sym).include?(::Gitlab::Auth::AI_WORKFLOW)
         end
 
         # Returns the prefix for all MCP tool names for this request.
@@ -106,21 +145,69 @@ module API
           header_value[0, 32]
         end
 
+        def mcp_request_container; end
+
         def invoke_basic_handler
           method_name = params[:method]
-          handler_class = JSONRPC_METHOD_HANDLERS[method_name] || method_not_found!(method_name)
-          handler = handler_class.new(params[:params] || {}, oauth_access_token, current_user)
+          handler_class = JSONRPC_METHOD_HANDLERS[method_name]
+          if ::Feature.enabled?(:mcp_server_stateless_protocol, current_user)
+            handler_class ||= STATELESS_JSONRPC_METHOD_HANDLERS[method_name]
+          end
+
+          return if handler_class.nil? && params[:id].nil?
+
+          method_not_found!(method_name) unless handler_class
+
+          handler = handler_class.new(params[:params] || {}, oauth_access_token, current_user,
+            client_info: mcp_client_info)
           handler.invoke
         end
 
-        def method_not_found!(method_name)
-          # render error used to stop request and return early
-          render_structured_api_error!({
-            jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:method_not_found].merge({ data: { method: method_name } }),
-            id: params[:id]
-          }, 404)
+        def track_deferred_initialize
+          header_value = headers['X-Gitlab-Mcp-Deferred-Initialize']
+          return if header_value.blank?
+
+          return log_ignored_deferred_initialize('missing_ai_workflows_scope') unless ai_workflows_token?
+
+          decoded = strict_decode64(header_value)
+          return log_ignored_deferred_initialize('invalid_base64') unless decoded
+
+          initialize_params = Gitlab::Json::SafeParser.parse(decoded)
+          return log_ignored_deferred_initialize('not_a_json_object') unless initialize_params.is_a?(Hash)
+
+          Handlers::InitializeRequest.new(initialize_params.with_indifferent_access, nil, current_user,
+            client_info: mcp_client_info).track_deferred
+        rescue JSON::ParserError
+          log_ignored_deferred_initialize('invalid_json')
+        rescue ArgumentError
+          log_ignored_deferred_initialize('invalid_protocol_version')
         end
+
+        def strict_decode64(value)
+          Base64.strict_decode64(value)
+        rescue ArgumentError
+          nil
+        end
+
+        def log_ignored_deferred_initialize(reason)
+          logger.warn(
+            message: 'MCP deferred initialize ignored',
+            event_name: 'deferred_initialize_ignored',
+            ai_component: 'mcp_server',
+            reason: reason,
+            Labkit::Fields::GL_USER_ID => current_user.id
+          )
+        end
+
+        def mcp_client_info
+          ::Gitlab::Mcp::ClientInfo.from_request(params[:params], user_agent: headers['User-Agent'])
+        end
+        strong_memoize_attr :mcp_client_info
+
+        def mcp_request_context
+          ::Mcp::Tools::RequestContext.new(current_user: current_user, access_token: access_token, request: request)
+        end
+        strong_memoize_attr :mcp_request_context
 
         def oauth_access_token
           token = Doorkeeper::OAuth::Token.from_request(
@@ -131,23 +218,8 @@ module API
           token
         end
 
-        def format_jsonrpc_response(result)
-          if params[:id].nil? || result.nil?
-            # MCP spec requires 202 Accepted with no body for JSON-RPC notifications
-            # See: https://modelcontextprotocol.io/specification/2025-03-26/basic/transports
-            # "If the input consists solely of JSON-RPC responses or notifications:
-            #  If the server accepts the input, the server MUST return HTTP status code 202 Accepted with no body."
-            # NOTE: `body false` forces status 204, and a plain '' body would still be JSON-dumped
-            # to the string `""`. `Gitlab::Json::Precompiled` skips that dumping so the body stays empty.
-            status :accepted
-            body Gitlab::Json::Precompiled.new('')
-          else
-            {
-              jsonrpc: JSONRPC_VERSION,
-              result: result,
-              id: params[:id]
-            }
-          end
+        def render_mcp_result(result)
+          format_jsonrpc_response(result)
         end
       end
 
@@ -167,64 +239,80 @@ module API
           optional :id, types: [Integer, String], coerce_with: ->(value) { value },
             desc: 'ID of the JSON-RPC request returned in the response.',
             allow_blank: false
-          optional :params, desc: 'Object or array that contains parameters passed to the specified JSON-RPC method',
+          optional :params, desc: 'Parameters for the JSON-RPC method specified in `method`.',
             types: [Hash, Array]
         end
 
         rescue_from Grape::Exceptions::ValidationErrors do |e|
-          render_structured_api_error!({
-            jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:invalid_request].merge({ data: { validations: e.full_messages } }),
-            id: nil
-          }, 400)
+          render_invalid_jsonrpc_request!(e.full_messages)
         end
 
         rescue_from ArgumentError do |e|
-          render_structured_api_error!({
-            jsonrpc: JSONRPC_VERSION,
-            error: JSONRPC_ERRORS[:invalid_params].merge({ data: { params: e.message } }),
-            id: nil
-          }, 400)
+          render_invalid_jsonrpc_params!(e.message)
         end
 
         # See: https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#sending-messages-to-the-server
         desc 'Create MCP request handler' do
           detail 'Handles Model Context Protocol requests'
+          success [
+            { code: 200 },
+            { code: 202, message: 'Accepted (JSON-RPC notification)' }
+          ]
           failure [
             { code: 400, message: 'Bad request' },
             { code: 401, message: 'Unauthorized' },
             { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' }
+            { code: 404, message: 'Method not found' }
           ]
           tags ['mcp']
         end
         route_setting :authorization, permissions: :execute_mcp_tool, boundary_type: :user
         post do
+          # Reject a missing request id before any tool is dispatched.
+          reject_missing_jsonrpc_request_id!
+          validate_jsonrpc_request_meta!
+          track_deferred_initialize
+
           status :ok
 
           result =
             case params[:method]
             when 'tools/call'
+              validate_tools_call_params!
+
+              # Route-backed tools such as start_duo_session rerun a route on this env, where `params`
+              # are the tool arguments, so they read the client from here.
+              request.env[::Gitlab::Mcp::ClientInfo::RACK_ENV_KEY] = mcp_client_info
+
               Handlers::CallTool.new(namespace_setting(:mcp_manager)).invoke(request, params[:params], current_user,
-                tool_name_prefix: mcp_server_tool_name_prefix)
+                context: mcp_request_context, tool_name_prefix: mcp_server_tool_name_prefix,
+                client_info: mcp_client_info, read_only: mcp_server_read_only?)
             when 'tools/list'
-              Handlers::ListTools.new(namespace_setting(:mcp_manager)).invoke(current_user,
-                allowed_tools: enabled_mcp_server_tools, tool_name_prefix: mcp_server_tool_name_prefix)
+              allowed_tools = enabled_mcp_server_tools
+              toolsets_header = headers['X-Gitlab-Enabled-Mcp-Server-Toolsets']
+              allowed_toolsets = ::Mcp::Tools::Toolsets.parse(toolsets_header)
+              allowed_toolsets = ::Mcp::Tools::Toolsets.defaults if allowed_toolsets.blank? && allowed_tools.blank?
+
+              handler = Handlers::ListTools.new(namespace_setting(:mcp_manager), container: mcp_request_container)
+              handler.invoke(current_user,
+                context: mcp_request_context, allowed_tools: allowed_tools, allowed_toolsets: allowed_toolsets,
+                read_only: mcp_server_read_only?,
+                tool_name_prefix: mcp_server_tool_name_prefix, include_named_unlisted: ai_workflows_token?,
+                toolset_selection: ::Mcp::Tools::Toolsets.selection(toolsets_header))
             else
               invoke_basic_handler
             end
 
-          format_jsonrpc_response(result)
+          render_mcp_result(result)
         end
 
         # See: https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#listening-for-messages-from-the-server
         desc 'Get MCP response listener' do
           detail 'Listens for Model Context Protocol responses'
+          success code: 405, message: 'Method not allowed'
           failure [
             { code: 401, message: 'Unauthorized' },
-            { code: 403, message: 'Forbidden' },
-            { code: 404, message: 'Not found' },
-            { code: 405, message: 'Method not allowed' }
+            { code: 403, message: 'Forbidden' }
           ]
           tags ['mcp']
         end

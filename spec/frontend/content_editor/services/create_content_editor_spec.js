@@ -1,10 +1,17 @@
+import * as Y from 'yjs';
+import { DOMSerializer } from '@tiptap/pm/model';
+import { Awareness } from 'y-protocols/awareness';
+import { iframeProviders } from 'helpers/iframe_providers';
 import { PROVIDE_SERIALIZER_OR_RENDERER_ERROR } from '~/content_editor/constants';
 import { createContentEditor } from '~/content_editor/services/create_content_editor';
 import AssetResolver from '~/content_editor/services/asset_resolver';
+import createGlApiMarkdownDeserializer from '~/content_editor/services/gl_api_markdown_deserializer';
 import { createTestContentEditorExtension } from '../test_utils';
 
 jest.mock('~/emoji');
 jest.mock('~/content_editor/services/gl_api_markdown_deserializer');
+// The automocked ~/emoji already loads ~/lib/graphql, which can't load twice.
+jest.mock('~/sidebar/sidebar_mediator', () => ({ singleton: null }));
 jest.mock('~/graphql_shared/issuable_client_state', () => ({
   currentAssignees: jest.fn().mockReturnValue({}),
   linkedItems: jest.fn().mockReturnValue({}),
@@ -35,6 +42,23 @@ describe('content_editor/services/create_content_editor', () => {
     );
 
     expect(editor.getSerializedContent()).toBe(labelReference);
+  });
+
+  it('gives the thread participants to the suggestions and updates them', () => {
+    editor = createContentEditor({
+      renderMarkdown,
+      enableAutocomplete: true,
+      threadParticipants: ['arlie'],
+    });
+    const { autocompleteHelper } = editor.tiptapEditor.extensionManager.extensions.find(
+      (e) => e.name === 'suggestions',
+    ).options;
+
+    expect(autocompleteHelper.threadParticipants).toEqual(['arlie']);
+
+    editor.updateThreadParticipants(['deloras']);
+
+    expect(autocompleteHelper.threadParticipants).toEqual(['deloras']);
   });
 
   it('throws an error when a renderMarkdown fn is not provided', () => {
@@ -71,44 +95,170 @@ describe('content_editor/services/create_content_editor', () => {
     ).toBe(true);
   });
 
+  describe('collaborative editing', () => {
+    let collaborationProvider;
+
+    beforeEach(() => {
+      const doc = new Y.Doc();
+      const awareness = new Awareness(doc);
+      awareness.setLocalStateField('user', { name: 'Aardvark', color: '#1f75cb' });
+
+      collaborationProvider = { doc, awareness };
+    });
+
+    const extensionNames = (contentEditor) =>
+      contentEditor.tiptapEditor.extensionManager.extensions.map((e) => e.name);
+
+    it('is off by default', () => {
+      expect(editor.isCollaborative).toBe(false);
+    });
+
+    it('loads the local history extension when not collaborating', () => {
+      expect(extensionNames(editor)).toContain('history');
+    });
+
+    describe('with a collaboration provider', () => {
+      let collaborativeEditor;
+
+      beforeEach(() => {
+        collaborativeEditor = createContentEditor({
+          renderMarkdown,
+          uploadsPath,
+          collaborationProvider,
+        });
+      });
+
+      it('reports itself as collaborative', () => {
+        expect(collaborativeEditor.isCollaborative).toBe(true);
+      });
+
+      it('swaps the local history extension for the collaborative one', () => {
+        const names = extensionNames(collaborativeEditor);
+
+        expect(names).not.toContain('history');
+        expect(names).toContain('collaboration');
+      });
+
+      it('loads the collaboration cursor extension', () => {
+        expect(extensionNames(collaborativeEditor)).toContain('collaborationCursor');
+      });
+
+      it('shares the provider document with the collaboration extension', () => {
+        const collaboration = collaborativeEditor.tiptapEditor.extensionManager.extensions.find(
+          (e) => e.name === 'collaboration',
+        );
+
+        expect(collaboration.options.document).toBe(collaborationProvider.doc);
+      });
+
+      it('leaves the provider intact when disposed', () => {
+        collaborativeEditor.dispose();
+
+        expect(collaborationProvider.doc.isDestroyed).toBe(false);
+      });
+    });
+  });
+
   describe('#security: iframe extension', () => {
+    const buildEditor = () => createContentEditor({ renderMarkdown, uploadsPath });
     const hasIframeExtension = () =>
-      createContentEditor({
+      buildEditor().tiptapEditor.extensionManager.extensions.some(
+        (extension) => extension.name === 'iframe',
+      );
+
+    describe('when iframe rendering is enabled', () => {
+      beforeEach(() => {
+        window.gon = {
+          iframe_rendering_providers: iframeProviders(),
+        };
+      });
+
+      it('is loaded', () => {
+        expect(hasIframeExtension()).toBe(true);
+      });
+
+      it('enables iframe insertion', () => {
+        expect(buildEditor().iframeEnabled).toBe(true);
+      });
+    });
+
+    describe('when iframe rendering is disabled', () => {
+      beforeEach(() => {
+        window.gon = {
+          iframe_rendering_providers: null,
+        };
+      });
+
+      it('is not loaded', () => {
+        expect(hasIframeExtension()).toBe(false);
+      });
+    });
+
+    describe('when no embed providers are enabled', () => {
+      beforeEach(() => {
+        window.gon = {
+          iframe_rendering_providers: {},
+        };
+      });
+
+      it('is not loaded', () => {
+        expect(hasIframeExtension()).toBe(false);
+      });
+
+      it('disables iframe insertion', () => {
+        expect(buildEditor().iframeEnabled).toBe(false);
+      });
+    });
+  });
+
+  describe('schema', () => {
+    let schema;
+
+    beforeEach(() => {
+      ({ schema } = createContentEditor({
         renderMarkdown,
-        uploadsPath,
-      }).tiptapEditor.extensionManager.extensions.some((extension) => extension.name === 'iframe');
-
-    it('is loaded when iframe rendering is enabled and the feature flag is on', () => {
-      window.gon = {
-        iframe_rendering_enabled: true,
-        features: { allowIframesInMarkdown: true },
-      };
-
-      expect(hasIframeExtension()).toBe(true);
+        drawioEnabled: true,
+        supportsTableOfContents: true,
+        enableAutocomplete: true,
+      }).tiptapEditor);
     });
 
-    it('is not loaded when iframe rendering is disabled', () => {
-      window.gon = {
-        iframe_rendering_enabled: false,
-        features: { allowIframesInMarkdown: true },
-      };
+    it('gives every node type a DOM representation, which the clipboard serializer requires', () => {
+      const { nodes } = DOMSerializer.fromSchema(schema);
+      const contentNodes = Object.keys(schema.nodes).filter(
+        (name) => name !== schema.topNodeType.name,
+      );
 
-      expect(hasIframeExtension()).toBe(false);
+      expect(contentNodes.filter((name) => !nodes[name])).toEqual([]);
     });
 
-    it('is not loaded when the feature flag is off', () => {
-      window.gon = {
-        iframe_rendering_enabled: true,
-        features: { allowIframesInMarkdown: false },
-      };
+    it('gives every mark type a DOM representation, which the clipboard serializer requires', () => {
+      const { marks } = DOMSerializer.fromSchema(schema);
 
-      expect(hasIframeExtension()).toBe(false);
+      expect(Object.keys(schema.marks).filter((name) => !marks[name])).toEqual([]);
+    });
+  });
+  describe('when Rouge highlighting is enabled', () => {
+    beforeEach(() => {
+      window.gon.features = { richTextEditorRougeHighlighting: true };
     });
 
-    it('is not loaded on a page that pushes no feature flags', () => {
-      window.gon = { iframe_rendering_enabled: true };
+    it('caches the Rouge tokens of the code blocks it deserializes for the code block highlighter', async () => {
+      renderMarkdown.mockResolvedValue({
+        body: '<pre class="code highlight" data-canonical-lang="ruby"><code><span class="line"><span class="nb">puts</span> 1</span></code></pre>',
+      });
+      editor = createContentEditor({ renderMarkdown });
+      const [{ render }] = createGlApiMarkdownDeserializer.mock.calls.at(-1);
 
-      expect(hasIframeExtension()).toBe(false);
+      await render('```ruby\nputs 1\n```');
+
+      const { rougeHighlightCache } = editor.tiptapEditor.extensionManager.extensions.find(
+        (e) => e.name === 'codeBlock',
+      ).options;
+
+      expect([...rougeHighlightCache]).toEqual([
+        ['ruby\nputs 1', [{ from: 0, to: 4, className: 'nb' }]],
+      ]);
     });
   });
 });

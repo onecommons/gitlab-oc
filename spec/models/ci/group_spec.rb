@@ -69,7 +69,7 @@ RSpec.describe Ci::Group do
   end
 
   describe '.fabricate' do
-    let(:pipeline) { create(:ci_empty_pipeline) }
+    let(:pipeline) { create(:ci_pipeline) }
     let(:stage) { create(:ci_stage, pipeline: pipeline) }
 
     before do
@@ -113,7 +113,6 @@ RSpec.describe Ci::Group do
     def create_build(type, status: 'success', **opts)
       create(
         type, pipeline: pipeline,
-        stage: stage.name,
         status: status,
         stage_id: stage.id,
         **opts

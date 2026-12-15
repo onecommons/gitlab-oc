@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::Git::Conflict::Parser do
+RSpec.describe Gitlab::Git::Conflict::Parser, feature_category: :source_code_management do
   describe '.parse' do
     def parse_text(text)
       described_class.parse(text, our_path: 'README.md', their_path: 'README.md')
@@ -92,14 +92,14 @@ RSpec.describe Gitlab::Git::Conflict::Parser do
         end
 
         let(:old_line_numbers) do
-          lines.select { |line| line[:type] != 'new' }.map { |line| line[:line_old] }
+          lines.select { |line| line[:type] != 'new' }.pluck(:line_old)
         end
 
         let(:new_line_numbers) do
-          lines.select { |line| line[:type] != 'old' }.map { |line| line[:line_new] }
+          lines.select { |line| line[:type] != 'old' }.pluck(:line_new)
         end
 
-        let(:line_indexes) { lines.map { |line| line[:line_obj_index] } }
+        let(:line_indexes) { lines.pluck(:line_obj_index) }
 
         it 'sets our lines as new lines' do
           expect(lines[8..13]).to all(include(type: 'new'))
@@ -174,17 +174,17 @@ RSpec.describe Gitlab::Git::Conflict::Parser do
         let(:end_text) { "\n=======\n>>>>>>> README.md" }
 
         it 'raises UnexpectedDelimiter when it is followed by an end delimiter' do
-          expect { parse_text(start_text + '>>>>>>> README.md' + end_text) }
+          expect { parse_text("#{start_text}>>>>>>> README.md#{end_text}") }
             .to raise_error(Gitlab::Git::Conflict::Parser::UnexpectedDelimiter)
         end
 
         it 'raises UnexpectedDelimiter when it is followed by another start delimiter' do
-          expect { parse_text(start_text + start_text + end_text) }
+          expect { parse_text("#{start_text}#{start_text}#{end_text}") }
             .to raise_error(Gitlab::Git::Conflict::Parser::UnexpectedDelimiter)
         end
 
         it 'does not raise when it is followed by a start delimiter for a different path' do
-          expect { parse_text(start_text + '>>>>>>> some-other-path.md' + end_text) }
+          expect { parse_text("#{start_text}>>>>>>> some-other-path.md#{end_text}") }
             .not_to raise_error
         end
       end
@@ -194,17 +194,17 @@ RSpec.describe Gitlab::Git::Conflict::Parser do
         let(:end_text) { "\n>>>>>>> README.md" }
 
         it 'raises UnexpectedDelimiter when it is followed by another middle delimiter' do
-          expect { parse_text(start_text + '=======' + end_text) }
+          expect { parse_text("#{start_text}=======#{end_text}") }
             .to raise_error(Gitlab::Git::Conflict::Parser::UnexpectedDelimiter)
         end
 
         it 'raises UnexpectedDelimiter when it is followed by a start delimiter' do
-          expect { parse_text(start_text + start_text + end_text) }
+          expect { parse_text("#{start_text}#{start_text}#{end_text}") }
             .to raise_error(Gitlab::Git::Conflict::Parser::UnexpectedDelimiter)
         end
 
         it 'does not raise when it is followed by a start delimiter for another path' do
-          expect { parse_text(start_text + '<<<<<<< some-other-path.md' + end_text) }
+          expect { parse_text("#{start_text}<<<<<<< some-other-path.md#{end_text}") }
             .not_to raise_error
         end
       end
@@ -215,7 +215,7 @@ RSpec.describe Gitlab::Git::Conflict::Parser do
         expect { parse_text(start_text) }
           .to raise_error(Gitlab::Git::Conflict::Parser::MissingEndDelimiter)
 
-        expect { parse_text(start_text + '>>>>>>> some-other-path.md') }
+        expect { parse_text("#{start_text}>>>>>>> some-other-path.md") }
           .to raise_error(Gitlab::Git::Conflict::Parser::MissingEndDelimiter)
       end
     end

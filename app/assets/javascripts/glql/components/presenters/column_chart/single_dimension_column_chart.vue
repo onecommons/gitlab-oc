@@ -22,6 +22,10 @@ import FormattedTooltipContent from '../chart/formatted_tooltip_content.vue';
 export default {
   name: 'SingleDimensionColumnChart',
   components: { GlColumnChart, GlStackedColumnChart, FormattedTooltipContent },
+  inject: {
+    getVisualizationTitle: { default: () => () => '' },
+    fitChartToPanel: { default: false },
+  },
   props: {
     data: {
       required: true,
@@ -42,10 +46,17 @@ export default {
     },
   },
   computed: {
+    visualizationTitle() {
+      return this.getVisualizationTitle();
+    },
+    chartHeight() {
+      return this.fitChartToPanel ? 'auto' : null;
+    },
     // GlColumnChart renders 1 metric (single series) or 2 metrics on a dual y-axis.
-    // 3+ metrics, or stacking, go through GlStackedColumnChart on a single axis.
+    // 3+ metrics, or stacking 2+, go through GlStackedColumnChart on a single axis.
+    // One metric has nothing to stack against, and would gain an unwanted legend.
     useSingleAxisChart() {
-      return this.stacked || this.metrics.length > 2;
+      return (this.stacked && this.metrics.length > 1) || this.metrics.length > 2;
     },
     primaryBars() {
       return buildSeries(this.data.nodes, this.dimension, this.metrics[0]);
@@ -129,6 +140,8 @@ export default {
     :group-by="multiMetricData.groups"
     :bars="multiMetricData.bars"
     :option="chartOptions"
+    :accessible-title="visualizationTitle"
+    :height="chartHeight"
     :presentation="presentation"
     :include-legend-avg-max="false"
   >
@@ -144,6 +157,8 @@ export default {
     v-else
     :bars="primaryBars"
     :option="chartOptions"
+    :accessible-title="visualizationTitle"
+    :height="chartHeight"
     x-axis-type="category"
     :x-axis-title="dimensionLabel"
     :y-axis-title="yAxisTitle"

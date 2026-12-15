@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Bulk move work items', feature_category: :team_planning do
+RSpec.describe 'Bulk move work items', :clean_gitlab_redis_rate_limiting, feature_category: :team_planning do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group) }
@@ -41,6 +41,24 @@ RSpec.describe 'Bulk move work items', feature_category: :team_planning do
 
       expect(mutation_response['movedWorkItemCount']).to eq(moveable_work_items.count)
       expect(mutation_response['errors']).to be_empty
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+
+      let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when the source namespace is a group' do
+      let(:source_full_path) { group.full_path }
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL', :update_work_item do
+        let(:user) { current_user }
+        let(:boundary_object) { group }
+
+        let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+      end
     end
   end
 
@@ -164,6 +182,19 @@ RSpec.describe 'Bulk move work items', feature_category: :team_planning do
       post_graphql_mutation(mutation, current_user: current_user)
 
       expect(graphql_data.dig('workItemBulkMove', 'errors')).to contain_exactly('move error')
+    end
+  end
+
+  context 'when the batch has more items than the work item move limit' do
+    before do
+      stub_application_setting(work_item_move_limit: 1)
+    end
+
+    it 'returns an error and does not move any work item' do
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(mutation_response['errors']).to include('No more than 1 item can be moved at the same time')
+      expect(mutation_response['movedWorkItemCount']).to be_nil
     end
   end
 

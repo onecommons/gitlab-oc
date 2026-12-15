@@ -11,16 +11,13 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     create(:release, project: project, sha: git_tag.target_commit.sha, tag: 'v1.1.0')
   end
 
-  let(:pipeline) { create(:ci_pipeline, :success, project: project, ref: git_tag.name, sha: release.sha) }
-
   before do
     assign(:project, project)
     assign(:repository, project.repository)
     assign(:releases, project.releases)
     assign(:tags, Kaminari.paginate_array(tags).page(0))
 
-    allow(view).to receive(:current_ref).and_return('master')
-    allow(view).to receive(:current_user).and_return(project.namespace.owner)
+    allow(view).to receive_messages(current_ref: 'master', current_user: project.namespace.owner)
   end
 
   context 'when project has no tags' do
@@ -81,7 +78,7 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
     it 'shows no build status or placeholder when no pipelines present' do
       render
 
-      expect(page.find('.content-list li', text: tag)).not_to have_css '[data-testid="status_success_borderless-icon"]'
+      expect(page.find('.content-list li', text: tag)).to have_no_testid('status_success_borderless-icon')
     end
 
     it 'shows no build status or placeholder when pipelines are private' do
@@ -90,7 +87,7 @@ RSpec.describe 'projects/tags/index.html.haml', feature_category: :source_code_m
 
       render
 
-      expect(page.find('.content-list li', text: tag)).not_to have_css '[data-testid="status_success_borderless-icon"]'
+      expect(page.find('.content-list li', text: tag)).to have_no_testid('status_success_borderless-icon')
     end
   end
 

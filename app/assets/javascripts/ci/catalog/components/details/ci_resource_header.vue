@@ -27,9 +27,6 @@ export default {
   name: 'CiResourceHeader',
   i18n: {
     moreActionsLabel: __('More actions'),
-    reportAbuse: __('Report abuse'),
-    lastRelease: s__('CiCatalog|Released %{date}'),
-    lastReleaseMissing: s__('CiCatalog|No release available'),
   },
   components: {
     AbuseCategorySelector,
@@ -112,10 +109,10 @@ export default {
     lastReleaseText() {
       if (this.currentVersion?.releasedAt) {
         const date = formatDate(this.currentVersion.releasedAt);
-        return sprintf(this.$options.i18n.lastRelease, { date });
+        return sprintf(s__('CiCatalog|Released %{date}'), { date });
       }
 
-      return this.$options.i18n.lastReleaseMissing;
+      return s__('CiCatalog|No release available');
     },
     currentVersion() {
       return this.resource?.versions?.nodes[0] || {};
@@ -289,7 +286,7 @@ export default {
             @action="onAbuseButtonClicked"
           >
             <template #list-item>
-              {{ $options.i18n.reportAbuse }}
+              {{ __('Report abuse') }}
             </template>
           </gl-disclosure-dropdown-item>
         </gl-disclosure-dropdown>

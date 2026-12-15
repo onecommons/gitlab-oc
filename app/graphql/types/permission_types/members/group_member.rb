@@ -6,6 +6,8 @@ module Types
       class GroupMember < BasePermissionType
         graphql_name 'GroupMemberPermissions'
 
+        authorize_granular_token parent_authorizes: :read_member
+
         abilities :read_group, :create_projects, :create_custom_emoji, :remove_group, :view_edit_page
       end
     end

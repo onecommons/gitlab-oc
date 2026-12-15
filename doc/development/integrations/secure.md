@@ -1,6 +1,6 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
+group: Code Scanning
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Security scanner integration
 ---
@@ -146,8 +146,7 @@ regardless of the individual machine the scanner runs on.
 Depending on the CI/CD infrastructure,
 the CI/CD may have to fetch the Docker image every time the job runs.
 For the scanning job to run fast and avoid wasting bandwidth, Docker images should be as small as
-possible. You should aim for 50 MB or smaller. If that isn't possible, try to keep it below 1.46 GB,
-which is the size of a DVD-ROM.
+possible. You should aim for 50 MB or smaller. If that isn't possible, try to keep it below 1.46 GB.
 
 If the scanner requires a fully functional Linux environment,
 it is recommended to use a [Debian](https://www.debian.org/intro/about) "slim" distribution or [Alpine Linux](https://www.alpinelinux.org/).
@@ -513,7 +512,7 @@ The `details` field is an object that supports many different content elements t
 The `location` indicates where the vulnerability has been detected.
 The format of the location depends on the type of scanning.
 
-Internally GitLab extracts some attributes of the `location` to generate the **location fingerprint**,
+Internally GitLab extracts some attributes of the `location` to generate the location fingerprint,
 which is used to track vulnerabilities
 as new commits are pushed to the repository.
 The attributes used to generate the location fingerprint also depend on the type of scanning.
@@ -562,7 +561,7 @@ version `2.50.3-2+deb9u1` of Debian package `glib2.0`:
     "dependency": {
         "package": {
             "name": "glib2.0"
-        },
+        }
     },
     "version": "2.50.3-2+deb9u1",
     "operating_system": "debian:9",

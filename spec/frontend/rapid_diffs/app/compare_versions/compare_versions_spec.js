@@ -333,4 +333,31 @@ describe('CompareVersions', () => {
       expect(button.attributes('href')).toBe('/project/-/merge_requests/1/diffs?diff_head=true');
     });
   });
+
+  describe('when the merge request has no diffable versions', () => {
+    it('renders nothing', () => {
+      createComponent({ sourceVersions: [], targetVersions: [] });
+
+      expect(wrapper.find('*').exists()).toBe(false);
+    });
+
+    it('renders context commits against the target branch when they are the only source', () => {
+      createComponent({
+        sourceVersions: [],
+        targetVersions: [
+          { id: 1, branch: 'main', selected: true, href: '/project/-/merge_requests/1/diffs' },
+        ],
+        contextCommits: {
+          href: '/project/-/merge_requests/1/diffs?only_context_commits=true',
+          commits_count: 4,
+          selected: false,
+        },
+      });
+
+      expect(findTargetDropdown().props('versions')).toMatchObject([{ versionName: 'main' }]);
+      expect(findSourceDropdown().props('versions')).toMatchObject([
+        { id: 'context-commits', versionName: 'previously merged commits' },
+      ]);
+    });
+  });
 });

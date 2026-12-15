@@ -73,6 +73,7 @@ dotenv-vars:
   artifacts:
     paths:
       - qa/performance_test/
+      - qa/caproni/
       - variables.env
     expire_in: 5d
     reports:
@@ -105,12 +106,12 @@ run-performance-tests:
     COMPONENT_MR_CI_COMMIT_SHA: $CI_COMMIT_SHA
     COMPONENT_SERVICE_NAME: "gitlab"
     TEST_FILE_LOCATION: "qa/performance_test/k6_test"
+    CAPRONI_CONFIG_LOCATION: "qa/caproni/caproni.yaml"
     GITLAB_HELM_CHART_REF: $GITLAB_HELM_CHART_REF
     COLLECT_ENV_METRICS: true
     RUN_ON_CNG: true
     COMMENT_ON_MR: true
     DATA_SEEDER_FILE_NAME: mr_seed.rb
-    CPT_PACKAGE_REGISTRY_API_TOKEN: $CPT_PACKAGE_REGISTRY_API_TOKEN
     CPT_BASELINE_PACKAGE_NAME: "gitlab-org-gitlab"
     GENERATE_REPORT_FROM_DUO: true
     USE_TELEGRAF_METRICS: false

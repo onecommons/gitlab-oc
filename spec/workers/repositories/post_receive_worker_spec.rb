@@ -61,6 +61,27 @@ RSpec.describe Repositories::PostReceiveWorker, :clean_gitlab_redis_shared_state
   end
 
   describe '#process_project_changes' do
+    it 'logs the number of branch and tag refs in the push' do
+      expect(worker).to receive(:log_extra_metadata_on_done).with(:branch_tag_ref_count, 2)
+
+      perform
+    end
+
+    context 'when the push includes a ref that is neither a branch nor a tag' do
+      let(:changes) do
+        <<~CHANGES
+          #{SeedRepo::Commit::PARENT_ID} #{SeedRepo::Commit::ID} refs/heads/test
+          #{SeedRepo::Commit::PARENT_ID} #{SeedRepo::Commit::ID} refs/notes/commits
+        CHANGES
+      end
+
+      it 'does not count that ref' do
+        expect(worker).to receive(:log_extra_metadata_on_done).with(:branch_tag_ref_count, 1)
+
+        perform
+      end
+    end
+
     context 'with an empty project' do
       let(:empty_project) { create(:project, :empty_repo) }
 
@@ -100,6 +121,7 @@ RSpec.describe Repositories::PostReceiveWorker, :clean_gitlab_redis_shared_state
       it 'does not call any PushService but runs after project hooks' do
         expect(Git::ProcessRefChangesService).not_to receive(:new)
         expect_next(SystemHooksService).to receive(:execute_hooks)
+          .with(anything, :repository_update_hooks, organization: project.organization)
 
         perform(changes: "")
       end
@@ -144,6 +166,27 @@ RSpec.describe Repositories::PostReceiveWorker, :clean_gitlab_redis_shared_state
           expect(project).to receive(:update_remote_mirrors)
 
           perform
+        end
+      end
+
+      context 'with pipeline_creation_requests param' do
+        let(:changes) do
+          <<~CHANGES
+            #{SeedRepo::Commit::PARENT_ID} #{SeedRepo::Commit::ID} refs/heads/test1
+          CHANGES
+        end
+
+        let(:fake_request) { { 'key' => 'test-key', 'id' => 'test-id' } }
+        let(:pipeline_creation_requests) { { 'refs/heads/test1' => fake_request } }
+
+        it 'passes pipeline_creation_requests to process_ref_changes' do
+          expect(Git::ProcessRefChangesService).to receive(:new).with(
+            project, project.first_owner,
+            hash_including(pipeline_creation_requests: pipeline_creation_requests)
+          ).and_call_original
+
+          worker.perform(gl_repository, key_id, Base64.encode64(changes), {},
+            { 'pipeline_creation_requests' => pipeline_creation_requests })
         end
       end
 
@@ -306,15 +349,25 @@ RSpec.describe Repositories::PostReceiveWorker, :clean_gitlab_redis_shared_state
 
         it 'calls SystemHooksService' do
           expect_next(SystemHooksService)
-            .to receive(:execute_hooks).with(fake_hook_data, :repository_update_hooks)
+            .to receive(:execute_hooks)
+            .with(fake_hook_data, :repository_update_hooks, organization: project.organization)
             .and_return(true)
 
           perform
         end
 
+        it_behaves_like 'system hook delivery scoped to the organization' do
+          let(:organization) { project.organization }
+
+          def execute_system_hooks
+            perform
+          end
+        end
+
         it_behaves_like 'internal event tracking' do
           let(:event) { 'source_code_pushed' }
           let(:user) { project.first_owner }
+
           subject(:perform_action) { perform }
         end
       end

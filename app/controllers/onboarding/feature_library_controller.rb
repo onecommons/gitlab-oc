@@ -9,9 +9,7 @@ module Onboarding
 
     before_action :check_feature_library_search_rate_limit!, only: :search
 
-    before_action :check_feature_library_ai_search_rate_limit!,
-      only: :ai_search,
-      if: -> { feature_match_service.ai_search_enabled? }
+    before_action :check_feature_library_catalog_rate_limit!, only: :catalog
 
     def search
       return render json: { ids: [] } unless valid_panel?
@@ -19,12 +17,15 @@ module Onboarding
       render json: { ids: feature_match_service.execute }
     end
 
-    def ai_search
-      return not_found unless feature_match_service.ai_search_enabled?
-      return render json: { ids: [], ai_search_available: false } unless valid_panel?
-      return render json: { ids: [], ai_search_available: false } unless feature_match_service.ai_search_available?
+    def catalog
+      return not_found unless explore_pages_available?
+      return render json: { error: 'invalid panel' }, status: :unprocessable_entity unless valid_panel?
 
-      render json: { ids: feature_match_service.ai_execute, ai_search_available: true }
+      render json: Onboarding::FeatureLibrary::ExplorePagesSerializer.new(
+        user: current_user,
+        resource: resource,
+        panel: search_params[:panel]
+      ).as_json
     end
 
     private
@@ -56,6 +57,11 @@ module Onboarding
 
       resource if resource && can?(current_user, ability, resource)
     end
+    strong_memoize_attr :resource
+
+    def explore_pages_available?
+      Onboarding::FeatureLibrary::ExplorePagesSerializer.available?(user: current_user, resource: resource)
+    end
 
     def valid_panel?
       Onboarding::FeatureLibrary::FeatureMatchService::VALID_PANELS.include?(search_params[:panel])
@@ -66,15 +72,15 @@ module Onboarding
     end
 
     def check_feature_library_search_rate_limit!
-      check_rate_limit!(:feature_library_search, scope: current_user) do
-        render json: { error: _('This endpoint has been requested too many times. Try again later.') },
+      check_rate_limit!(:feature_library_search, scope: { user: current_user }) do
+        render json: { error: Gitlab::ApplicationRateLimiter.throttled_error_message },
           status: :too_many_requests
       end
     end
 
-    def check_feature_library_ai_search_rate_limit!
-      check_rate_limit!(:feature_library_ai_search, scope: current_user) do
-        render json: { error: _('This endpoint has been requested too many times. Try again later.') },
+    def check_feature_library_catalog_rate_limit!
+      check_rate_limit!(:feature_library_catalog, scope: { user: current_user }) do
+        render json: { error: Gitlab::ApplicationRateLimiter.throttled_error_message },
           status: :too_many_requests
       end
     end

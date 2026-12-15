@@ -10,6 +10,13 @@ RSpec.describe Ci::RunningBuild, feature_category: :continuous_integration do
   let(:runner) { create(:ci_runner, :instance_type) }
   let(:build) { create(:ci_build, :running, runner: runner, pipeline: pipeline) }
 
+  describe 'associations' do
+    it 'belongs to a build through composite keys' do
+      is_expected.to belong_to(:build).class_name('Ci::Build')
+        .with_query_constraints([:build_id, :partition_id]).with_primary_key([:id, :partition_id])
+    end
+  end
+
   describe '.upsert_build!' do
     subject(:upsert_build) { described_class.upsert_build!(build) }
 
@@ -79,15 +86,6 @@ RSpec.describe Ci::RunningBuild, feature_category: :continuous_integration do
 
       expect(build.reload.runtime_metadata.partition_id).to eq pipeline.partition_id
       expect(new_build.reload.runtime_metadata.partition_id).to eq ci_testing_partition_id
-    end
-  end
-
-  describe 'loose foreign keys' do
-    context 'with loose foreign key on projects.id' do
-      it_behaves_like 'cleanup by a loose foreign key' do
-        let!(:parent) { project }
-        let!(:model) { create(:ci_running_build, project: parent) }
-      end
     end
   end
 end

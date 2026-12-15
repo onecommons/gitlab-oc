@@ -28,3 +28,11 @@ WithDateRangeLimit.args = {
   ...defaultArgs,
   dateRangeLimit: 30,
 };
+
+export const CustomRangeWithDateRangeLimit = Template.bind({});
+CustomRangeWithDateRangeLimit.args = {
+  defaultOption: 'custom',
+  startDate: new Date(2026, 0, 1),
+  endDate: new Date(2026, 1, 1),
+  dateRangeLimit: 180,
+};

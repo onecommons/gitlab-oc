@@ -35,11 +35,7 @@ describe('GroupsDropdownFilter component', () => {
   let wrapper;
   let mockHandler;
 
-  const createComponent = async ({
-    mountFn = shallowMountExtended,
-    props = {},
-    stubs = {},
-  } = {}) => {
+  const createComponent = async ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     mockHandler = jest.fn().mockResolvedValue({
       data: { groups: { nodes: mockGroups } },
     });
@@ -54,7 +50,6 @@ describe('GroupsDropdownFilter component', () => {
       stubs: {
         GlButton,
         GlCollapsibleListbox,
-        ...stubs,
       },
     });
 
@@ -110,6 +105,22 @@ describe('GroupsDropdownFilter component', () => {
           search: 'gitlab',
           ...mockQueryParams,
         }),
+      );
+    });
+
+    it('should rank results by relevance while searching', async () => {
+      findDropdown().vm.$emit('search', 'gitlab');
+
+      await waitForPromises();
+
+      expect(mockHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ search: 'gitlab', sort: 'similarity' }),
+      );
+    });
+
+    it('should sort by name when there is no search term', () => {
+      expect(mockHandler).toHaveBeenCalledWith(
+        expect.objectContaining({ search: '', sort: 'name_asc' }),
       );
     });
 
@@ -283,13 +294,6 @@ describe('GroupsDropdownFilter component', () => {
 
       it('renders the highlighted items', () => {
         expect(findSelectedDropdownItems()).toHaveLength(1);
-      });
-
-      it('hides the unhighlighted items that do not match the string', () => {
-        expect(wrapper.find(`[name="Selected"]`).findAllComponents(GlListboxItem)).toHaveLength(1);
-        expect(wrapper.find(`[name="Unselected"]`).findAllComponents(GlListboxItem)).toHaveLength(
-          0,
-        );
       });
     });
 

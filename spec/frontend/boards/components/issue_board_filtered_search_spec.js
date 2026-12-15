@@ -17,7 +17,7 @@ describe('IssueBoardFilter', () => {
 
   const findBoardsFilteredSearch = () => wrapper.findComponent(BoardFilteredSearch);
 
-  const createComponent = ({ isSignedIn = false, workItemTasksOnBoardsEnabled = false } = {}) => {
+  const createComponent = ({ isSignedIn = false } = {}) => {
     wrapper = shallowMount(IssueBoardFilteredSpec, {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
@@ -28,9 +28,6 @@ describe('IssueBoardFilter', () => {
         releasesFetchPath: '/releases',
         fullPath: 'gitlab-org',
         isGroupBoard: true,
-        glFeatures: {
-          workItemTasksOnBoards: workItemTasksOnBoardsEnabled,
-        },
       },
       apolloProvider: createMockApollo([]),
     });
@@ -57,6 +54,11 @@ describe('IssueBoardFilter', () => {
     it('emits set-filters when set-filters is emitted', () => {
       findBoardsFilteredSearch().vm.$emit('set-filters');
       expect(wrapper.emitted('set-filters')).toHaveLength(1);
+    });
+
+    it('emits submit-filters when submit-filters is emitted', () => {
+      findBoardsFilteredSearch().vm.$emit('submit-filters', { milestoneTitle: 'v1' });
+      expect(wrapper.emitted('submit-filters')).toEqual([[{ milestoneTitle: 'v1' }]]);
     });
 
     it.each`

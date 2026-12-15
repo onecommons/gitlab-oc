@@ -61,6 +61,12 @@ RSpec.describe ProtectedBranches::CreateService, feature_category: :compliance_m
           expect { service.execute(skip_authorization: true) }.to change { ProtectedBranch.count }.by(1)
         end
       end
+
+      it_behaves_like 'a rate limited protected branch write' do
+        let(:perform_write) { -> { service.execute } }
+        let(:perform_skipped) { -> { service.execute(skip_rate_limit: true) } }
+        let(:write_delta) { 1 }
+      end
     end
   end
 

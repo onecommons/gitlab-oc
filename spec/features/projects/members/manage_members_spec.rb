@@ -22,7 +22,6 @@ RSpec.describe 'Projects > Members > Manage members', :js, feature_category: :gr
   let(:current_user) { group_owner }
 
   before do
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(current_user)
   end
 
@@ -57,22 +56,29 @@ RSpec.describe 'Projects > Members > Manage members', :js, feature_category: :gr
       it 'can update a non-owner member' do
         visit_members_page
 
-        page.within find_member_row(project_developer) do
-          click_button('Developer')
+        open_role_details_drawer(find_member_row(project_developer), 'Developer')
+
+        page.within(role_details_drawer) do
+          toggle_listbox('Developer')
 
           expect_no_listbox_item('Owner')
-          select_listbox_item('Reporter')
+          # Guest, because a role that uses a seat makes EE ask for the group's
+          # billable users first, which a project maintainer cannot read.
+          select_listbox_item('Guest')
+          click_button('Update role')
 
-          expect(page).to have_button('Reporter')
+          expect(page).to have_content('Role was successfully updated.')
+        end
+
+        page.within find_member_row(project_developer) do
+          expect(page).to have_button('Guest')
         end
       end
 
       it 'cannot update an owner member' do
         visit_members_page
 
-        page.within find_member_row(project_owner) do
-          expect(page).not_to have_button('Owner')
-        end
+        expect_read_only_role_in_drawer(find_member_row(project_owner), 'Owner')
       end
     end
 
@@ -82,9 +88,9 @@ RSpec.describe 'Projects > Members > Manage members', :js, feature_category: :gr
       it 'can update a project Owner member' do
         visit_members_page
 
-        page.within find_member_row(project_owner) do
-          select_from_listbox('Reporter', from: 'Owner')
+        update_role_in_drawer(find_member_row(project_owner), from: 'Owner', to: 'Reporter')
 
+        page.within find_member_row(project_owner) do
           expect(page).to have_button('Reporter')
         end
       end
@@ -254,8 +260,9 @@ RSpec.describe 'Projects > Members > Manage members', :js, feature_category: :gr
     it 'does not show form used to change roles and "Expiration date" or the remove user button', :aggregate_failures do
       visit_members_page
 
+      expect_read_only_role_in_drawer(find_username_row(project_bot), 'Maintainer')
+
       page.within find_username_row(project_bot) do
-        expect(page).not_to have_button('Maintainer')
         expect(page).to have_field('Expiration date', disabled: true)
         expect(page).not_to have_button('Remove member')
       end

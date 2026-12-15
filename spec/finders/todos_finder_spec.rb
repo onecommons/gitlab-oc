@@ -26,6 +26,12 @@ RSpec.describe TodosFinder, feature_category: :notifications do
         end
       end
 
+      context 'when an invalid type is passed' do
+        it 'raises an argument error' do
+          expect { execute(type: %w[Issue MergeRequest NotAValidType]) }.to raise_error(ArgumentError)
+        end
+      end
+
       context 'with filtering' do
         let!(:todo1) { create(:todo, user: user, project: project, target: issue) }
         let!(:todo2) { create(:todo, user: user, group: group, target: merge_request) }
@@ -39,10 +45,6 @@ RSpec.describe TodosFinder, feature_category: :notifications do
 
         it 'returns correct todos when filtered by a project' do
           expect(execute(project_id: project.id)).to match_array([todo1])
-        end
-
-        it 'returns correct todos when filtered by a group' do
-          expect(execute(group_id: group.id)).to match_array([todo1, todo2])
         end
 
         context 'with multiple users sent to the finder' do
@@ -85,10 +87,6 @@ RSpec.describe TodosFinder, feature_category: :notifications do
 
           it 'returns todos of all types when only blanks are in a collection' do
             expect(execute(type: ['', ''])).to contain_exactly(todo1, todo2)
-          end
-
-          it 'raises an argument error when invalid type is passed' do
-            expect { execute(type: %w[Issue MergeRequest NotAValidType]) }.to raise_error(ArgumentError)
           end
         end
 
@@ -138,6 +136,10 @@ RSpec.describe TodosFinder, feature_category: :notifications do
         end
 
         context 'with by groups' do
+          it 'returns correct todos when filtered by a group' do
+            expect(execute(group_id: group.id)).to match_array([todo1, todo2])
+          end
+
           context 'with subgroups' do
             let_it_be(:subgroup) { create(:group, parent: group) }
 
@@ -253,6 +255,46 @@ RSpec.describe TodosFinder, feature_category: :notifications do
       end
     end
 
+    context 'with organization isolation' do
+      include_context 'with to-dos in two organizations'
+
+      let(:all_todos) { organization_a_todos + organization_b_todos }
+
+      context 'when the current Organization is isolated' do
+        before do
+          allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(organization_a)
+        end
+
+        it 'returns only the project, group and parentless to-dos of the Organization' do
+          expect(execute(users: todos_user, organization_id: organization_a.id)).to match_array(organization_a_todos)
+        end
+
+        it 'returns the Organization to-dos of a user whose home is another Organization' do
+          expect(execute(users: todos_user, organization_id: organization_b.id)).to match_array(organization_b_todos)
+        end
+
+        it 'combines with the project filter', :aggregate_failures do
+          expect(execute(users: todos_user, organization_id: organization_a.id, project_id: project_a.id))
+            .to contain_exactly(project_todo_a)
+          expect(execute(users: todos_user, organization_id: organization_a.id, project_id: project_b.id)).to be_empty
+        end
+
+        it 'returns to-dos from all Organizations without an organization_id' do
+          expect(execute(users: todos_user)).to match_array(all_todos)
+        end
+      end
+
+      context 'when the current Organization is not isolated' do
+        before do
+          allow(::Gitlab::Organizations::Isolation).to receive(:isolated_organization).and_return(nil)
+        end
+
+        it 'returns to-dos from all Organizations' do
+          expect(execute(users: todos_user, organization_id: organization_a.id)).to match_array(all_todos)
+        end
+      end
+    end
+
     describe '#sort' do
       context 'with by date' do
         let_it_be(:todo1) { create(:todo, user: user, project: project) }
@@ -282,6 +324,41 @@ RSpec.describe TodosFinder, feature_category: :notifications do
             subject { execute(sort: :created_desc, state: [:done, :pending]) }
 
             it { is_expected.to eq([todo3, todo2, todo1]) }
+          end
+        end
+      end
+
+      context 'when keyset paginating pending to-dos that share a date' do
+        let_it_be(:other_user) { create(:user, developer_of: project) }
+        let_it_be(:created_together) do
+          create_list(:todo, 3, user: other_user, project: project, created_at: 1.day.ago.change(usec: 0))
+        end
+
+        let_it_be(:snoozed_together) do
+          snoozed_until = 1.hour.ago.change(usec: 0)
+
+          Array.new(3) do |i|
+            create(:todo, user: other_user, project: project,
+              created_at: (i + 2).days.ago, snoozed_until: snoozed_until)
+          end
+        end
+
+        let(:same_date_todos) { created_together + snoozed_together }
+
+        where(:sort) { [:created_desc, :created_asc] }
+
+        with_them do
+          it 'returns every to-do once across pages' do
+            todos = execute(users: other_user, sort: sort)
+            page = todos.keyset_paginate(per_page: 1)
+            paginated = page.records.to_a
+
+            while page.has_next_page? && paginated.size <= same_date_todos.size
+              page = todos.keyset_paginate(cursor: page.cursor_for_next_page, per_page: 1)
+              paginated.concat(page.records.to_a)
+            end
+
+            expect(paginated).to match_array(same_date_todos)
           end
         end
       end

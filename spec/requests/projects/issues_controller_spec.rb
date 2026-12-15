@@ -88,10 +88,46 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         issue_titles = Nokogiri::XML(response.body).css('feed entry title').map(&:text)
         expect(issue_titles).to match_array(issues.map(&:title))
       end
+
+      it 'returns the feed when Atom is not the first accepted type' do
+        get project_issues_path(project), headers: { 'Accept' => 'application/rss+xml, application/atom+xml;q=0.9' }
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        issue_titles = Nokogiri::XML(response.body).css('feed entry title').map(&:text)
+        expect(issue_titles).to match_array(issues.map(&:title))
+      end
+    end
+
+    context 'when requesting a format the action cannot render' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:format, :headers) do
+        nil   | { 'Accept' => '*/*' }
+        :json | {}
+        :txt  | {}
+        nil   | { 'Accept' => 'application/json, text/calendar' }
+      end
+
+      with_them do
+        it 'returns not found without querying the issues', :aggregate_failures do
+          expect { get project_issues_path(project, format: format), headers: headers }
+            .not_to exceed_query_limit(0).for_model(Issue)
+
+          expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
     end
 
     it 'redirects to work items page' do
       get_index
+
+      expect(response).to redirect_to(project_work_items_path(project))
+    end
+
+    it 'redirects without querying the issues when HTML is preferred over Atom', :aggregate_failures do
+      expect { get project_issues_path(project), headers: { 'Accept' => 'text/html, application/atom+xml' } }
+        .not_to exceed_query_limit(0).for_model(Issue)
 
       expect(response).to redirect_to(project_work_items_path(project))
     end
@@ -113,6 +149,49 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         'can_create_branch' => true,
         'suggested_branch_name' => "feature-#{issue.iid}-#{user.username}"
       )
+    end
+  end
+
+  describe 'POST #bulk_update' do
+    let_it_be(:developer) { create(:user, developer_of: project) }
+    let_it_be(:other_developer) { create(:user, developer_of: project) }
+
+    let(:current_user) { developer }
+
+    def bulk_update_as(requesting_user)
+      login_as(requesting_user)
+
+      post bulk_update_project_issues_path(project),
+        params: { update: { issuable_ids: issue.id.to_s, state_event: 'reopen' } },
+        as: :json
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_bulk_update do
+      def request
+        bulk_update_as(developer)
+      end
+
+      def request_with_second_scope
+        bulk_update_as(other_developer)
+      end
+    end
+
+    context 'when the batch is larger than the work item update limit', :clean_gitlab_redis_rate_limiting do
+      let_it_be(:other_issues) { create_list(:issue, 2, project: project) }
+
+      before do
+        stub_application_setting(work_item_update_limit: 2)
+        login_as(developer)
+      end
+
+      it 'returns 422 with the reason' do
+        post bulk_update_project_issues_path(project),
+          params: { update: { issuable_ids: [issue, *other_issues].map(&:id).join(','), state_event: 'reopen' } },
+          as: :json
+
+        expect(response).to have_gitlab_http_status(:unprocessable_entity)
+        expect(json_response['errors']).to eq('No more than 2 items can be updated at the same time')
+      end
     end
   end
 
@@ -197,6 +276,77 @@ RSpec.describe Projects::IssuesController, feature_category: :team_planning do
         before do
           private_project.add_maintainer(user)
         end
+      end
+    end
+  end
+
+  describe 'POST #export_csv' do
+    let_it_be(:developer) { create(:user, developer_of: project) }
+    let_it_be(:other_developer) { create(:user, developer_of: project) }
+
+    let(:current_user) { developer }
+
+    def export_as(requesting_user)
+      login_as(requesting_user)
+
+      post export_csv_project_issues_path(project)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :issuable_csv_export do
+      def request
+        export_as(developer)
+      end
+
+      def request_with_second_scope
+        export_as(other_developer)
+      end
+    end
+  end
+
+  describe 'POST #move' do
+    let_it_be(:target_project) { create(:project) }
+    let_it_be(:developer) { create(:user, developer_of: project, reporter_of: target_project) }
+    let_it_be(:other_developer) { create(:user, developer_of: project, reporter_of: target_project) }
+
+    let(:current_user) { developer }
+
+    def move_as(requesting_user)
+      login_as(requesting_user)
+
+      post move_project_issue_path(project, create(:issue, project: project)),
+        params: { move_to_project_id: target_project.id }, as: :json
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_move do
+      def request
+        move_as(developer)
+      end
+
+      def request_with_second_scope
+        move_as(other_developer)
+      end
+    end
+  end
+
+  describe 'PUT #update' do
+    let_it_be(:developer) { create(:user, developer_of: project) }
+    let_it_be(:other_developer) { create(:user, developer_of: project) }
+
+    let(:current_user) { developer }
+
+    def update_as(requesting_user)
+      login_as(requesting_user)
+
+      put project_issue_path(project, issue), params: { issue: { title: 'Updated title' } }, as: :json
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update do
+      def request
+        update_as(developer)
+      end
+
+      def request_with_second_scope
+        update_as(other_developer)
       end
     end
   end

@@ -180,6 +180,29 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
   end
 
+  describe '.set_deletion_started_at' do
+    let_it_be(:user) { create(:user) }
+
+    subject(:set_deletion_started_at) { described_class.set_deletion_started_at(user) }
+
+    it 'creates a custom attribute with "deletion_started_at" key associated to the user' do
+      freeze_time do
+        expect { set_deletion_started_at }.to change { user.custom_attributes.count }.by(1)
+
+        record = user.custom_attributes.find_by_key(UserCustomAttribute::DELETION_STARTED_AT)
+        expect(record.value).to eq Time.zone.now.to_s
+      end
+    end
+
+    context 'when passed in user is nil' do
+      let(:user) { nil }
+
+      it 'does nothing' do
+        expect { set_deletion_started_at }.not_to change { UserCustomAttribute.count }
+      end
+    end
+  end
+
   describe '#upsert_custom_attribute' do
     let_it_be(:user) { create(:user) }
 
@@ -193,7 +216,7 @@ RSpec.describe UserCustomAttribute, feature_category: :user_profile do
     end
 
     with_them do
-      it do
+      it 'persists the attribute only when user_id, key and value are all present' do
         described_class.upsert_custom_attribute(user_id: id, key: key, value: value)
 
         record_exists = user.custom_attributes.where(key: key, value: value).exists?

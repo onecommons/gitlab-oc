@@ -20,7 +20,6 @@ import * as utils from '~/notes/stores/utils';
 import updateIssueLockMutation from '~/sidebar/queries/update_issue_lock.mutation.graphql';
 import updateMergeRequestLockMutation from '~/sidebar/queries/update_merge_request_lock.mutation.graphql';
 import promoteTimelineEvent from '~/notes/graphql/promote_timeline_event.mutation.graphql';
-import mrWidgetEventHub from '~/vue_merge_request_widget/event_hub';
 import notesEventHub from '~/notes/event_hub';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
@@ -492,7 +491,7 @@ describe('Actions Notes Store', () => {
       document.body.dataset.page = '';
     });
 
-    it('commits DELETE_NOTE and dispatches updateMergeRequestWidget', () => {
+    it('commits DELETE_NOTE', () => {
       const note = { path: endpoint, id: 1, discussion_id: 1, individual_note: true };
 
       discussionsStore.discussions = [note];
@@ -507,9 +506,6 @@ describe('Actions Notes Store', () => {
           },
         ],
         [
-          {
-            type: store.updateMergeRequestWidget,
-          },
           {
             type: store.updateResolvableDiscussionsCounts,
           },
@@ -535,9 +531,6 @@ describe('Actions Notes Store', () => {
           },
         ],
         [
-          {
-            type: store.updateMergeRequestWidget,
-          },
           {
             type: store.updateResolvableDiscussionsCounts,
           },
@@ -594,7 +587,7 @@ describe('Actions Notes Store', () => {
         axiosMock.onAny().reply(HTTP_STATUS_OK, res);
       });
 
-      it('commits ADD_NEW_NOTE and dispatches updateMergeRequestWidget', () => {
+      it('commits ADD_NEW_NOTE', () => {
         return testAction(
           store.createNewNote,
           { endpoint: `${TEST_HOST}`, data: {} },
@@ -606,9 +599,6 @@ describe('Actions Notes Store', () => {
             },
           ],
           [
-            {
-              type: store.updateMergeRequestWidget,
-            },
             {
               type: store.startTaskList,
             },
@@ -629,7 +619,7 @@ describe('Actions Notes Store', () => {
         axiosMock.onAny().replyOnce(HTTP_STATUS_OK, res);
       });
 
-      it('does not commit ADD_NEW_NOTE or dispatch updateMergeRequestWidget', () => {
+      it('does not commit ADD_NEW_NOTE or dispatch actions', () => {
         return testAction(
           store.createNewNote,
           { endpoint: `${TEST_HOST}`, data: {} },
@@ -654,7 +644,7 @@ describe('Actions Notes Store', () => {
     });
 
     describe('as note', () => {
-      it('commits UPDATE_NOTE and dispatches updateMergeRequestWidget', () => {
+      it('commits UPDATE_NOTE', () => {
         discussionsStore.discussions = [
           { resolved: false, discussion_id: 1, id: 1, individual_note: true, notes: [] },
         ];
@@ -672,16 +662,13 @@ describe('Actions Notes Store', () => {
             {
               type: store.updateResolvableDiscussionsCounts,
             },
-            {
-              type: store.updateMergeRequestWidget,
-            },
           ],
         );
       });
     });
 
     describe('as discussion', () => {
-      it('commits UPDATE_DISCUSSION and dispatches updateMergeRequestWidget', () => {
+      it('commits UPDATE_DISCUSSION', () => {
         discussionsStore.discussions = [
           { resolved: false, discussion_id: 1, id: 1, individual_note: true, notes: [] },
         ];
@@ -699,22 +686,9 @@ describe('Actions Notes Store', () => {
             {
               type: store.updateResolvableDiscussionsCounts,
             },
-            {
-              type: store.updateMergeRequestWidget,
-            },
           ],
         );
       });
-    });
-  });
-
-  describe('updateMergeRequestWidget', () => {
-    it('calls mrWidget checkStatus', () => {
-      jest.spyOn(mrWidgetEventHub, '$emit').mockImplementation(() => {});
-
-      store.updateMergeRequestWidget();
-
-      expect(mrWidgetEventHub.$emit).toHaveBeenCalledWith('mr.discussion.updated');
     });
   });
 
@@ -860,9 +834,32 @@ describe('Actions Notes Store', () => {
         ],
         [
           { type: store.updateOrCreateNotes, payload: [] },
-          { type: store.updateMergeRequestWidget },
           { type: store.startTaskList },
           { type: store.updateResolvableDiscussionsCounts },
+        ],
+      );
+    });
+
+    it('collapses the discussion when the reply resolves it', () => {
+      const discussion = { id: 'discussion-1', notes: [], resolved: true };
+      axiosMock.onAny().reply(HTTP_STATUS_OK, { discussion });
+
+      discussionsStore.discussions = [discussion];
+      return testAction(
+        store.replyToDiscussion,
+        { endpoint: TEST_HOST, data: { resolve_discussion: true } },
+        {},
+        [
+          {
+            type: store[types.UPDATE_DISCUSSION],
+            payload: expect.objectContaining({ id: 'discussion-1' }),
+          },
+        ],
+        [
+          { type: store.updateOrCreateNotes, payload: [] },
+          { type: store.startTaskList },
+          { type: store.updateResolvableDiscussionsCounts },
+          { type: store.collapseDiscussion, payload: 'discussion-1' },
         ],
       );
     });
@@ -1446,7 +1443,7 @@ describe('Actions Notes Store', () => {
         {},
         undefined,
         [
-          { type: store[types.ADD_OR_UPDATE_DISCUSSIONS], payload: [discussion] },
+          { type: store[types.ADD_OR_UPDATE_DISCUSSIONS] },
           { type: store[types.SET_FETCHING_DISCUSSIONS], payload: false },
         ],
         [{ type: store.updateResolvableDiscussionsCounts }],
@@ -1465,7 +1462,7 @@ describe('Actions Notes Store', () => {
             type: mock,
             payload: {
               config: {
-                params: { notes_filter: 0, persist_filter: false },
+                params: { notes_filter: 0, persist_filter: false, sort: notesConstants.ASC },
               },
               path: 'test-path',
               perPage: 20,
@@ -1473,6 +1470,22 @@ describe('Actions Notes Store', () => {
           },
         ],
       );
+    });
+
+    it('sends the saved sort direction for a merge request', async () => {
+      const mock = store.fetchDiscussionsBatch.mockReturnValueOnce(Promise.resolve());
+      store.$patch({
+        noteableData: { merge_params: {} },
+        discussionSortOrder: notesConstants.DESC,
+      });
+
+      await store.fetchDiscussions({ path: 'test-path' });
+
+      expect(mock).toHaveBeenCalledWith({
+        config: { params: { notes_filter: 0, persist_filter: false, sort: notesConstants.DESC } },
+        path: 'test-path',
+        perPage: 20,
+      });
     });
 
     it('dispatches `fetchDiscussionsBatch` action if noteable is an Issue', () => {
@@ -1509,7 +1522,7 @@ describe('Actions Notes Store', () => {
             type: mock,
             payload: {
               config: {
-                params: { notes_filter: 0, persist_filter: false },
+                params: { notes_filter: 0, persist_filter: false, sort: notesConstants.ASC },
               },
               path: 'test-path',
               perPage: 20,
@@ -1536,7 +1549,6 @@ describe('Actions Notes Store', () => {
         actionPayload,
         null,
         [
-          { type: store[types.ADD_OR_UPDATE_DISCUSSIONS], payload: [discussion] },
           { type: store[types.SET_DONE_FETCHING_BATCH_DISCUSSIONS], payload: true },
           { type: store[types.SET_FETCHING_DISCUSSIONS], payload: false },
         ],
@@ -1551,7 +1563,7 @@ describe('Actions Notes Store', () => {
         store.fetchDiscussionsBatch,
         actionPayload,
         null,
-        [{ type: store[types.ADD_OR_UPDATE_DISCUSSIONS], payload: [discussion] }],
+        [{ type: store[types.ADD_OR_UPDATE_DISCUSSIONS] }],
         [
           {
             type: store.fetchDiscussionsBatch,
@@ -1564,18 +1576,30 @@ describe('Actions Notes Store', () => {
         ],
       );
     });
+
+    it.each`
+      sort                   | prepend
+      ${notesConstants.ASC}  | ${false}
+      ${notesConstants.DESC} | ${true}
+    `('adds the batch with prepend $prepend when sort is $sort', async ({ sort, prepend }) => {
+      axiosMock.onAny().reply(HTTP_STATUS_OK, [discussion], {});
+
+      await store.fetchDiscussionsBatch({ ...actionPayload, config: { params: { sort } } });
+
+      expect(axiosMock.history.get[0].params.sort).toBe(sort);
+      expect(store[types.ADD_OR_UPDATE_DISCUSSIONS]).toHaveBeenCalledWith([discussion], {
+        prepend,
+      });
+    });
   });
 
   describe('addOrUpdateDiscussions', () => {
     it('delegates to ADD_OR_UPDATE_DISCUSSIONS mutation', () => {
       const data = [{ id: '1', notes: [] }];
-      return testAction(
-        store.addOrUpdateDiscussions,
-        data,
-        null,
-        [{ type: store[types.ADD_OR_UPDATE_DISCUSSIONS], payload: data }],
-        [],
-      );
+
+      store.addOrUpdateDiscussions(data, { prepend: true });
+
+      expect(store[types.ADD_OR_UPDATE_DISCUSSIONS]).toHaveBeenCalledWith(data, { prepend: true });
     });
   });
 
@@ -1648,6 +1672,21 @@ describe('Actions Notes Store', () => {
         notes_filter: 2,
         persist_filter: true,
       });
+    });
+
+    it('sends the sort direction on every page', async () => {
+      store.discussionSortOrder = notesConstants.DESC;
+      axiosMock
+        .onGet(`${TEST_HOST}/discussions.json`)
+        .replyOnce(HTTP_STATUS_OK, [], { 'x-next-page-cursor': 'c1' });
+      axiosMock.onGet(`${TEST_HOST}/discussions.json`).replyOnce(HTTP_STATUS_OK, [], {});
+
+      await consumeGenerator(store.fetchNotesBatches());
+
+      expect(axiosMock.history.get.map(({ params }) => params.sort)).toEqual([
+        notesConstants.DESC,
+        notesConstants.DESC,
+      ]);
     });
 
     it('increases per_page with each subsequent request', async () => {

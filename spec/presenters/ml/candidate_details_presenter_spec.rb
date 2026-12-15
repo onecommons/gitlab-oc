@@ -48,8 +48,11 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
   let(:can_write_model_registry) { true }
 
   before do
-    allow(candidate).to receive(:metrics).and_return(metrics)
+    stub_feature_flags(ml_candidate_metrics_pagination: false)
     allow(candidate).to receive(:params).and_return(params)
+    allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate)
+      .with(candidate.id, described_class::MAX_EMBEDDED_METRICS + 1)
+      .and_return(metrics.reverse)
 
     allow(Ability).to receive(:allowed?).and_call_original
     allow(Ability).to receive(:allowed?)
@@ -102,6 +105,7 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
             },
             params: params,
             metrics: metrics,
+            metrics_truncated: false,
             metadata: [],
             projectPath: project.full_path,
             can_write_model_experiments: true,
@@ -112,6 +116,74 @@ RSpec.describe ::Ml::CandidateDetailsPresenter, feature_category: :mlops do
           }
         }
       )
+    end
+  end
+
+  describe 'embedded metrics' do
+    subject(:presented) { described_class.new(candidate, user).present[:candidate] }
+
+    context 'when the run has more metric rows than MAX_EMBEDDED_METRICS' do
+      before do
+        stub_const("#{described_class}::MAX_EMBEDDED_METRICS", 2)
+        allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate)
+          .with(candidate.id, 3)
+          .and_return(metrics.last(3).reverse)
+      end
+
+      it 'embeds the most recent rows in logging order', :aggregate_failures do
+        expect(presented[:metrics]).to eq(metrics.last(2))
+        expect(presented[:metrics_truncated]).to be(true)
+      end
+    end
+  end
+
+  context 'when the ml_candidate_metrics_pagination feature flag is enabled' do
+    subject(:presented) { described_class.new(candidate, user).present[:candidate] }
+
+    before do
+      stub_feature_flags(ml_candidate_metrics_pagination: project)
+    end
+
+    it 'does not embed the metrics', :aggregate_failures do
+      expect(::Ml::CandidateMetric).not_to receive(:most_recent_for_candidate)
+      expect(presented[:metrics]).to be_nil
+      expect(presented[:metrics_truncated]).to be_nil
+    end
+  end
+
+  describe 'embedded metrics of a run in the database' do
+    # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the limit depends on the rows the query returns
+    let_it_be(:run) { create(:ml_candidates) }
+    # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+    subject(:presented) { described_class.new(run, user).present[:candidate] }
+
+    before do
+      allow(::Ml::CandidateMetric).to receive(:most_recent_for_candidate).and_call_original
+    end
+
+    def insert_metrics(count)
+      now = Time.current
+      rows = Array.new(count) do |i|
+        { candidate_id: run.id, project_id: run.project_id, name: "metric#{i % 2}", value: i, step: i / 2,
+          tracked_at: i, created_at: now, updated_at: now }
+      end
+
+      ::Ml::CandidateMetric.insert_all(rows)
+    end
+
+    it 'embeds every row of a run with MAX_EMBEDDED_METRICS rows', :aggregate_failures do
+      insert_metrics(described_class::MAX_EMBEDDED_METRICS)
+
+      expect(presented[:metrics].size).to eq(described_class::MAX_EMBEDDED_METRICS)
+      expect(presented[:metrics_truncated]).to be(false)
+    end
+
+    it 'leaves out the oldest row of a run with one row more', :aggregate_failures do
+      insert_metrics(described_class::MAX_EMBEDDED_METRICS + 1)
+
+      expect(presented[:metrics].map(&:id)).to eq(run.metrics.order(:id).drop(1).map(&:id))
+      expect(presented[:metrics_truncated]).to be(true)
     end
   end
 

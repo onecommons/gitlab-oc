@@ -6,15 +6,12 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
   include Devise::Test::ControllerHelpers
   include ProjectForksHelper
 
-  let(:user) { create(:user) }
-  let(:project) { create(:project, :repository) }
-  let(:forked_project) { fork_project(project, user, repository: true) }
-  let(:unlink_project) { Projects::UnlinkForkService.new(forked_project, user) }
-  let(:milestone) { create(:milestone, project: project) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
+  let_it_be_with_reload(:milestone) { create(:milestone, project: project) }
+  let_it_be_with_reload(:forked_project) { fork_project(project, user, repository: true) }
 
-  let(:closed_merge_request) do
-    project.add_developer(user)
-
+  let_it_be_with_reload(:closed_merge_request) do
     create(:closed_merge_request,
       source_project: forked_project,
       target_project: project,
@@ -24,15 +21,15 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
       milestone: milestone)
   end
 
+  let(:unlink_project) { Projects::UnlinkForkService.new(forked_project, user) }
+
   before do
     assign(:project, project)
     assign(:target_project, project)
     assign(:merge_request, closed_merge_request)
     assign(:mr_presenter, closed_merge_request.present(current_user: user))
 
-    allow(view).to receive(:can?).and_return(true)
-    allow(view).to receive(:current_user)
-      .and_return(User.find(closed_merge_request.author_id))
+    allow(view).to receive_messages(can?: true, current_user: User.find(closed_merge_request.author_id))
   end
 
   shared_examples 'merge request shows editable fields' do
@@ -68,6 +65,29 @@ RSpec.describe 'projects/merge_requests/edit.html.haml', feature_category: :code
 
       expect(rendered).to have_selector('#merge_request_target_branch', visible: :hidden)
       expect(rendered).to have_selector('.js-issuable-form-label-selector')
+    end
+
+    it 'shows the merge schedule input' do
+      render
+
+      expect(rendered).to have_selector('.js-merge-request-schedule-input')
+    end
+  end
+
+  context 'when the merge request is merged' do
+    let_it_be(:merged_merge_request) do
+      create(:merge_request, :merged, source_project: project, target_project: project, author: user)
+    end
+
+    before do
+      assign(:merge_request, merged_merge_request)
+      assign(:mr_presenter, merged_merge_request.present(current_user: user))
+    end
+
+    it 'does not show the merge schedule input' do
+      render
+
+      expect(rendered).not_to have_selector('.js-merge-request-schedule-input')
     end
   end
 end

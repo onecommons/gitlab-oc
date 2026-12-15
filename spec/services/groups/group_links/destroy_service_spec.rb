@@ -30,6 +30,15 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
         expect { subject.execute(link) }.to(
           change { Ability.allowed?(user, :read_project, project) }.from(true).to(false))
       end
+
+      it_behaves_like 'leaves the membership refresh to the refresh queue' do
+        let(:refresh_action) do
+          group.add_developer(user)
+          subject.execute(link)
+        end
+
+        let(:queued_refresh_event) { { target_type: :user_in_group, target_id: user.id, scope_id: shared_group.id } }
+      end
     end
 
     context 'multiple links' do
@@ -62,6 +71,29 @@ RSpec.describe Groups::GroupLinks::DestroyService, '#execute', feature_category:
 
         subject.execute(links)
       end
+    end
+
+    context 'when the shared group has LDAP sync enabled' do
+      let!(:link) { create(:group_group_link, shared_group: shared_group, shared_with_group: group) }
+
+      before do
+        allow(shared_group).to receive(:ldap_synced?).and_return(true)
+      end
+
+      it 'still allows an owner to remove a group-to-group share link' do
+        expect { subject.execute(link) }.to change {
+          shared_group.shared_with_group_links.count
+        }.from(1).to(0)
+      end
+    end
+  end
+
+  context 'when the user cannot delete the link' do
+    let!(:link) { create(:group_group_link, shared_group: shared_group, shared_with_group: group) }
+
+    it 'returns an error and keeps the link' do
+      expect(subject.execute(link)).to include(status: :error, http_status: 404)
+      expect(shared_group.shared_with_group_links.count).to eq(1)
     end
   end
 

@@ -20,7 +20,7 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
     }.merge(params)
   end
 
-  context 'user has access to the project' do
+  context 'when user has access to the project' do
     before_all do
       project.add_maintainer(user)
     end
@@ -44,8 +44,8 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
 
       context 'with coverage data' do
         let(:merge_request) { create(:merge_request, target_project: project, source_project: project, head_pipeline: head_pipeline) }
-        let!(:base_pipeline) { create(:ci_empty_pipeline, project: project, ref: merge_request.target_branch, sha: merge_request.diff_base_sha) }
-        let!(:head_pipeline) { create(:ci_empty_pipeline, project: project) }
+        let!(:base_pipeline) { create(:ci_pipeline, project: project, ref: merge_request.target_branch, sha: merge_request.diff_base_sha) }
+        let!(:head_pipeline) { create(:ci_pipeline, project: project) }
         let!(:rspec_base) { create(:ci_build, name: 'rspec', coverage: 93.1, pipeline: base_pipeline) }
         let!(:rspec_head) { create(:ci_build, name: 'rspec', coverage: 97.1, pipeline: head_pipeline) }
 
@@ -81,8 +81,8 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
       it 'checks whether the MR can be merged' do
         controller.instance_variable_set(:@merge_request, merge_request)
 
-        # Auto strategies and mergeable? method calls
-        expect(merge_request).to receive(:check_mergeability).twice
+        # Called through the auto-merge strategies
+        expect(merge_request).to receive(:check_mergeability).once
 
         do_request(:widget)
 
@@ -90,7 +90,7 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
         expect(response.headers['Poll-Interval']).to eq('10000')
       end
 
-      context 'merged merge request' do
+      context 'for merged merge request' do
         let(:merge_request) do
           create(:merged_merge_request, :with_test_reports, target_project: project, source_project: project)
         end
@@ -105,7 +105,7 @@ RSpec.describe Projects::MergeRequests::ContentController, feature_category: :co
     end
   end
 
-  context 'user does not have access to the project' do
+  context 'when user does not have access to the project' do
     describe 'GET cached_widget' do
       it 'returns 404' do
         do_request

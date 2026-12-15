@@ -16,7 +16,7 @@ module RapidDiffs
     end
 
     expose :overflow, if: ->(diffs_resource, _) {
-      overflow_safe?(diffs_resource.diff_files)
+      diffs_resource.overflow? || overflow_safe?(diffs_resource.raw_diff_files)
     } do |diffs_resource, options|
       {
         visible_count: visible_count(diffs_resource),
@@ -43,7 +43,13 @@ module RapidDiffs
     end
 
     def visible_count(diffs_resource)
-      diffs_resource.size - diffs_resource.raw_diff_files.count(&:collapsed?)
+      # Checks paths, not blobs: every file queues its blobs into one batch,
+      # so a single image_diff? call would load the blobs of the whole diff.
+      hidden = diffs_resource.raw_diff_files.count do |file|
+        file.collapsed? && (file.generated? || !file.image_path?)
+      end
+
+      diffs_resource.size - hidden
     end
   end
 end

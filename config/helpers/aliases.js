@@ -1,8 +1,8 @@
 const path = require('path');
 
+const resolve = require('resolve');
 const { IS_EE, IS_JH, IS_OC, ROOT_PATH } = require('../webpack.constants');
-const { CONTEXT_ALIASES } = require('./context_aliases_shared');
-const { USE_VUE3 } = require('./vue_version');
+const { CONTEXT_ALIASES } = require('../vue3migration/aliases');
 
 const aliases = {
   // Map Apollo client to apollo/client/core to prevent react related imports from being loaded
@@ -12,7 +12,6 @@ const aliases = {
   images: path.join(ROOT_PATH, 'app/assets/images'),
   vendor: path.join(ROOT_PATH, 'vendor/assets/javascripts'),
   jquery$: 'jquery/dist/jquery.slim.js',
-  lodash$: 'lodash-es',
 
   // `raphael/raphael.no-deps` declares `eve` as an external dependency
   // (the package was renamed to `eve-raphael` years ago, but Raphael's
@@ -50,10 +49,12 @@ const aliases = {
   ),
 
   // prevent loading of index.js to avoid duplicate instances of classes
-  graphql: path.join(ROOT_PATH, 'node_modules/graphql/index.mjs'),
+  graphql: require.resolve('graphql/index.mjs'),
 
-  // load mjs version instead of cjs
-  'markdown-it': path.join(ROOT_PATH, 'node_modules/markdown-it/index.mjs'),
+  // load mjs version instead of cjs, from prosemirror-markdown, which depends on it
+  'markdown-it': resolve.sync('markdown-it/index.mjs', {
+    basedir: path.dirname(resolve.sync('prosemirror-markdown/package.json')),
+  }),
 
   // test-environment-only aliases duplicated from Jest config
   'spec/test_constants$': path.join(ROOT_PATH, 'spec/frontend/__helpers__/test_constants'),
@@ -62,7 +63,6 @@ const aliases = {
   jest: path.join(ROOT_PATH, 'spec/frontend'),
   test_fixtures: path.join(ROOT_PATH, 'tmp/tests/frontend/fixtures'),
   test_fixtures_static: path.join(ROOT_PATH, 'spec/frontend/fixtures/static'),
-  test_helpers: path.join(ROOT_PATH, 'spec/frontend_integration/test_helpers'),
   public: path.join(ROOT_PATH, 'public'),
   storybook_addons: path.resolve(ROOT_PATH, 'storybook/config/addons'),
   storybook_helpers: path.resolve(ROOT_PATH, 'storybook/helpers'),
@@ -76,7 +76,6 @@ if (IS_EE) {
     ee_else_ce: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
     jh_else_ee: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
     any_else_ce: path.join(ROOT_PATH, 'ee/app/assets/javascripts'),
-    fe_islands: path.join(ROOT_PATH, 'ee/frontend_islands/apps'),
 
     // test-environment-only aliases duplicated from Jest config
     ee_else_ce_jest: path.join(ROOT_PATH, 'ee/spec/frontend'),
@@ -113,13 +112,10 @@ if (IS_OC) {
     oc_pages: path.join(ROOT_PATH, 'oc/app/assets/javascripts'),
     oc_dashboard: path.join(ROOT_PATH, 'oc/app/assets/javascripts/dashboard'),
     oc_vue_shared: path.join(ROOT_PATH, 'oc/app/assets/javascripts/vue_shared'),
+    'vuex/dist/logger$': path.join(ROOT_PATH, 'oc/app/assets/javascripts/vuex_logger_shim.js'),
 
     // A linked oc-pages checkout resolves bare imports from its own tree first; these
-    // must stay single copies, so pin them to ours.
-    vuex$: path.join(ROOT_PATH, 'node_modules/vuex'),
-    'vue-router$': path.join(ROOT_PATH, 'node_modules/vue-router'),
-    'vue-apollo$': path.join(ROOT_PATH, 'node_modules/vue-apollo'),
-    'vue-demi$': path.join(ROOT_PATH, 'node_modules/vue-demi'),
+    // must stay single copies, so pin them to ours. CONTEXT_ALIASES pins the Vue ones.
     'graphql-tag$': path.join(ROOT_PATH, 'node_modules/graphql-tag'),
     '@apollo/client$': path.join(ROOT_PATH, 'node_modules/@apollo/client/core'),
     '@apollo/client': path.join(ROOT_PATH, 'node_modules/@apollo/client'),
@@ -134,8 +130,6 @@ if (IS_OC) {
   });
 }
 
-if (USE_VUE3) {
-  Object.assign(aliases, CONTEXT_ALIASES);
-}
+Object.assign(aliases, CONTEXT_ALIASES);
 
 module.exports = { aliases };

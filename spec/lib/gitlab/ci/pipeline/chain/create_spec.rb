@@ -7,7 +7,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
   let_it_be(:user) { create(:user) }
 
   let(:pipeline) do
-    build(:ci_empty_pipeline, project: project, ref: 'master', user: user)
+    build(:ci_pipeline, project: project, ref: 'master', user: user)
   end
 
   let(:command) do
@@ -326,7 +326,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
     end
 
     context 'when tag name exceeds maximum length' do
-      let(:pipeline) { build(:ci_empty_pipeline, project: project, ref: 'master', user: user) }
+      let(:pipeline) { build(:ci_pipeline, project: project, ref: 'master', user: user) }
       let(:stage) { build(:ci_stage, pipeline: pipeline, project: project) }
       let(:job) { build(:ci_build, ci_stage: stage, pipeline: pipeline, project: project, tag_list: ['a' * 256]) }
 
@@ -361,7 +361,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
 
     context 'when the pipeline has a merge request' do
       let(:pipeline) do
-        build(:ci_empty_pipeline, project: project, ref: 'master', user: user, merge_request: merge_request)
+        build(:ci_pipeline, project: project, ref: 'master', user: user, merge_request: merge_request)
       end
 
       it 'sticks the merge request to the primary on the main database' do
@@ -382,7 +382,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
   end
 
   describe 'bulk insert path' do
-    let(:pipeline) { build(:ci_empty_pipeline, project: project, ref: 'master', user: user) }
+    let(:pipeline) { build(:ci_pipeline, project: project, ref: 'master', user: user) }
     let(:stage) { build(:ci_stage, pipeline: pipeline, project: project) }
     let(:job1) do
       build(:ci_build,
@@ -475,6 +475,19 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       end
     end
 
+    it 'does not query when reading the associations of the inserted job definition instances' do
+      step.perform!
+
+      instances = [job1, job2].map(&:job_definition_instance)
+
+      expect do
+        instances.each do |instance|
+          instance.job
+          instance.job_definition
+        end
+      end.not_to exceed_query_limit(0)
+    end
+
     context 'when insert fails' do
       before do
         allow_next_instance_of(Gitlab::Ci::Pipeline::Chain::Create) do |instance|
@@ -493,7 +506,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
 
     context 'with more than 500 builds' do
       def create_large_pipeline(build_count: 550)
-        test_pipeline = build(:ci_empty_pipeline, project: project, ref: 'master', user: user)
+        test_pipeline = build(:ci_pipeline, project: project, ref: 'master', user: user)
         test_stage = build(:ci_stage, pipeline: test_pipeline, project: project)
 
         test_builds = Array.new(build_count) do |i|
@@ -541,7 +554,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
     end
 
     context 'with complex pipeline including needs and build sources' do
-      let(:pipeline) { build(:ci_empty_pipeline, project: project, ref: 'master', user: user) }
+      let(:pipeline) { build(:ci_pipeline, project: project, ref: 'master', user: user) }
       let(:stage1) { build(:ci_stage, pipeline: pipeline, project: project, name: 'build', position: 0) }
       let(:stage2) { build(:ci_stage, pipeline: pipeline, project: project, name: 'test', position: 1) }
       let(:stage3) { build(:ci_stage, pipeline: pipeline, project: project, name: 'deploy', position: 2) }
@@ -573,10 +586,13 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
           )
 
           job.needs = [
-            build(:ci_build_need, name: "build_job#{i % 50}", partition_id: pipeline.partition_id)
+            build(:ci_build_need, build: job, project_id: project.id, name: "build_job#{i % 50}",
+              partition_id: pipeline.partition_id)
           ]
 
           job.job_source = build(:ci_build_source,
+            job: job,
+            project_id: project.id,
             source: :pipeline,
             partition_id: pipeline.partition_id
           )
@@ -595,8 +611,10 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
           )
 
           job.needs = [
-            build(:ci_build_need, name: "test_job#{i * 5}", partition_id: pipeline.partition_id),
-            build(:ci_build_need, name: "test_job#{(i * 5) + 1}", partition_id: pipeline.partition_id)
+            build(:ci_build_need, build: job, project_id: project.id, name: "test_job#{i * 5}",
+              partition_id: pipeline.partition_id),
+            build(:ci_build_need, build: job, project_id: project.id, name: "test_job#{(i * 5) + 1}",
+              partition_id: pipeline.partition_id)
           ]
 
           job.association(:job_source).target = nil
@@ -642,13 +660,71 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       end
     end
 
+    context 'when jobs have needs' do
+      let(:stage) { build(:ci_stage, pipeline: pipeline, project: project, name: 'test', position: 0) }
+      let(:needs) { ->(i) { [{ name: 'build', artifacts: true }, { name: "lint#{i}", artifacts: false }] } }
+
+      let(:jobs) do
+        Array.new(3) do |i|
+          build(:ci_build,
+            :without_job_definition,
+            ci_stage: stage,
+            pipeline: pipeline,
+            project: project,
+            name: "job#{i}",
+            options: { script: ['echo test'] },
+            **needs_attribute.call(needs.call(i))
+          )
+        end
+      end
+
+      before do
+        pipeline.stages = [stage]
+        stage.statuses = jobs
+      end
+
+      shared_examples 'inserting the needs' do |needs_selects:|
+        it 'inserts the needs' do
+          recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { step.perform! }
+
+          expect(pipeline).to be_persisted
+          expect(recorder.log.grep(/SELECT.*"p_ci_build_needs"/).size).to eq(needs_selects)
+
+          expect(Ci::BuildNeed.where(build_id: jobs.map(&:id)).map { |need| need.attributes.except('id') })
+            .to match_array(jobs.flat_map do |job|
+              [['build', true], ["lint#{jobs.index(job)}", false]].map do |name, artifacts|
+                {
+                  'build_id' => job.id, 'partition_id' => job.partition_id, 'project_id' => project.id,
+                  'name' => name, 'artifacts' => artifacts, 'optional' => false
+                }
+              end
+            end)
+
+          expect(jobs.map { |job| job.needs.map(&:name) })
+            .to eq(Array.new(3) { |i| ['build', "lint#{i}"] })
+        end
+      end
+
+      context 'when the needs are assigned as records' do
+        let(:needs_attribute) { ->(needs) { { needs: needs.map { |need| Ci::BuildNeed.new(need) } } } }
+
+        it_behaves_like 'inserting the needs', needs_selects: 0
+      end
+
+      context 'when the needs are built from nested attributes' do
+        let(:needs_attribute) { ->(needs) { { needs_attributes: needs } } }
+
+        it_behaves_like 'inserting the needs', needs_selects: 3
+      end
+    end
+
     context 'when pipeline has duplicate iid during bulk insert' do
       let_it_be(:old_pipeline) do
-        create(:ci_empty_pipeline, project: project, ref: 'master', user: user)
+        create(:ci_pipeline, project: project, ref: 'master', user: user)
       end
 
       let(:pipeline) do
-        build(:ci_empty_pipeline, project: project, ref: 'master', user: user)
+        build(:ci_pipeline, project: project, ref: 'master', user: user)
           .tap { |pipeline| pipeline.write_attribute(:iid, old_pipeline.iid) }
       end
 
@@ -820,7 +896,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
     end
 
     context 'with deployment jobs' do
-      let(:pipeline) { build(:ci_empty_pipeline, project: project, ref: 'master', user: user) }
+      let(:pipeline) { build(:ci_pipeline, project: project, ref: 'master', user: user) }
       let(:stage) { build(:ci_stage, pipeline: pipeline, project: project, name: 'deploy') }
       let(:environment) { create(:environment, project: project, name: 'production') }
       let(:deploy_job) do
@@ -886,7 +962,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       it_behaves_like 'does not create a build runtime environment row'
     end
 
-    context 'when suspend_options has neither trigger set nor an environment_key' do
+    context 'when suspend_options has neither trigger set nor a runtime_environment_key' do
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(
           project: project, current_user: user,
@@ -936,7 +1012,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       end
     end
 
-    context 'when suspend_options carries an environment_key (resume) matching an existing runtime environment' do
+    context 'when suspend_options carries a runtime_environment_key (resume) matching an existing environment' do
       let_it_be(:runtime_environment) do
         create(:ci_runtime_environment, project: project, environment_key: '22/s_abc123/acquisition-key="uuid"')
       end
@@ -944,7 +1020,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(
           project: project, current_user: user,
-          suspend_options: { environment_key: runtime_environment.environment_key }
+          suspend_options: { runtime_environment_key: runtime_environment.environment_key }
         )
       end
 
@@ -957,11 +1033,11 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       end
     end
 
-    context 'when suspend_options carries an environment_key with no matching runtime environment' do
+    context 'when suspend_options carries a runtime_environment_key with no matching runtime environment' do
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(
           project: project, current_user: user,
-          suspend_options: { environment_key: 'nonexistent-key' }
+          suspend_options: { runtime_environment_key: 'nonexistent-key' }
         )
       end
 
@@ -974,7 +1050,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       end
     end
 
-    context 'when suspend_options carries an environment_key matching another project\'s runtime environment' do
+    context 'when suspend_options carries a runtime_environment_key matching another project\'s runtime environment' do
       let_it_be(:other_project) { create(:project) }
       let_it_be(:runtime_environment) do
         create(:ci_runtime_environment, project: other_project, environment_key: 'shared-key')
@@ -983,7 +1059,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::Create, feature_category: :pipeline_
       let(:command) do
         Gitlab::Ci::Pipeline::Chain::Command.new(
           project: project, current_user: user,
-          suspend_options: { environment_key: 'shared-key' }
+          suspend_options: { runtime_environment_key: 'shared-key' }
         )
       end
 

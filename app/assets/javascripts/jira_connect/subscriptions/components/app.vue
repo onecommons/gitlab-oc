@@ -101,7 +101,9 @@ export default {
       <user-link v-if="userSignedIn" :user="currentUser" class="gl-fixed gl-right-4" />
     </header>
 
-    <main class="jira-connect-app gl-mx-auto gl-flex gl-flex-col gl-gap-7 gl-px-5 gl-pb-7 gl-pt-7">
+    <main
+      class="jira-connect-app gl-mx-auto gl-flex gl-flex-col gl-gap-7 gl-px-5 gl-pb-7 gl-pt-7 gl-@container/panel"
+    >
       <div class="gl-grow">
         <browser-support-alert v-if="!isBrowserSupported" class="gl-mb-7" />
         <div v-else data-testid="jira-connect-app">

@@ -4,8 +4,8 @@ require 'spec_helper'
 
 RSpec.describe Repositories::ReplicateService, feature_category: :source_code_management do
   let(:new_checksum) { 'match' }
-  let(:repository) { instance_double('Gitlab::Git::Repository', checksum: 'match') }
-  let(:new_repository) { instance_double('Gitlab::Git::Repository', checksum: new_checksum) }
+  let(:repository) { instance_double(Gitlab::Git::Repository, checksum: 'match') }
+  let(:new_repository) { instance_double(Gitlab::Git::Repository, checksum: new_checksum) }
 
   subject { described_class.new(repository) }
 

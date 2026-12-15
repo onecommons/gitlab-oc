@@ -6,12 +6,13 @@ import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { isLoggedIn } from '~/lib/utils/common_utils';
 import { createAlert } from '~/alert';
-import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER } from '~/blob/components/constants';
+import * as urlUtility from '~/lib/utils/url_utility';
+import { SIMPLE_BLOB_VIEWER, RICH_BLOB_VIEWER, BLAME_VIEWER } from '~/blob/components/constants';
 import projectInfoQuery from 'ee_else_ce/repository/queries/project_info.query.graphql';
 import BlobOverflowMenu from '~/repository/components/header_area/blob_overflow_menu.vue';
 import BlobDefaultActionsGroup from '~/repository/components/header_area/blob_default_actions_group.vue';
 import BlobRepositoryActionsGroup from '~/repository/components/header_area/blob_repository_actions_group.vue';
-import BlobButtonGroup from 'ee_else_ce/repository/components/header_area/blob_button_group.vue';
+import BlobButtonGroup from '~/repository/components/header_area/blob_button_group.vue';
 import BlobDeleteFileGroup from '~/repository/components/header_area/blob_delete_file_group.vue';
 import createRouter from '~/repository/router';
 import { projectMock, blobControlsDataMock, refMock } from 'ee_else_ce_jest/repository/mock_data';
@@ -38,7 +39,6 @@ describe('Blob Overflow Menu', () => {
     propsData = {},
     projectInfoResolver = projectInfoQuerySuccessResolver,
     provide = {},
-    routerOverride = {},
   } = {}) => {
     fakeApollo = createMockApollo([[projectInfoQuery, projectInfoResolver]]);
     router = createRouter(projectPath, refMock);
@@ -46,7 +46,6 @@ describe('Blob Overflow Menu', () => {
     await router.push({
       name: 'blobPathDecoded',
       params: { path: '/some/file.js' },
-      ...routerOverride,
     });
 
     wrapper = shallowMountExtended(BlobOverflowMenu, {
@@ -93,11 +92,45 @@ describe('Blob Overflow Menu', () => {
     expect(findBlobActionsDropdown().props('toggleText')).toBe('File actions');
   });
 
+  it('queries project info with the file path', () => {
+    expect(projectInfoQuerySuccessResolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        projectPath,
+        path: blobControlsDataMock.repository.blobs.nodes[0].path,
+      }),
+    );
+  });
+
   it('creates an alert with the correct message, when projectInfo query fails', async () => {
     await createComponent({ projectInfoResolver: projectInfoQueryErrorResolver });
 
     expect(createAlert).toHaveBeenCalledWith({
       message: 'An error occurred while fetching lock information, please try again.',
+    });
+  });
+
+  describe('when blob info has not loaded yet', () => {
+    // blob_controls.vue provides `{}` while its query is loading or after it fails,
+    // so the viewers are undefined here
+    beforeEach(async () => {
+      await createComponent({ provide: { blobInfo: {} } });
+    });
+
+    it('still renders the file actions menu', () => {
+      expect(findBlobActionsDropdown().exists()).toBe(true);
+    });
+  });
+
+  describe('when the projectInfo query returns no project', () => {
+    beforeEach(async () => {
+      await createComponent({
+        projectInfoResolver: jest.fn().mockResolvedValue({ data: { project: null } }),
+      });
+    });
+
+    it('still renders the file actions menu without an error alert', () => {
+      expect(findBlobActionsDropdown().exists()).toBe(true);
+      expect(createAlert).not.toHaveBeenCalled();
     });
   });
 
@@ -130,6 +163,63 @@ describe('Blob Overflow Menu', () => {
     );
   });
 
+  describe('active viewer when blame is on', () => {
+    it.each`
+      query                         | activeViewerType
+      ${{ plain: '0', blame: '1' }} | ${BLAME_VIEWER}
+      ${{ blame: '1' }}             | ${BLAME_VIEWER}
+      ${{ plain: '1', blame: '1' }} | ${BLAME_VIEWER}
+    `(
+      'activeViewerType is `$activeViewerType` when the query is $query',
+      async ({ query, activeViewerType }) => {
+        await createComponent();
+
+        await router.replace({ query });
+        await nextTick();
+
+        expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(activeViewerType);
+      },
+    );
+
+    it('enables copy after blame is turned off and the rich viewer is not showing', async () => {
+      await createComponent();
+
+      await router.replace({ query: { plain: '0', blame: '1' } });
+      await nextTick();
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(BLAME_VIEWER);
+
+      await router.replace({ query: { plain: '1' } });
+      await nextTick();
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+    });
+  });
+
+  describe('when the URL has a line hash', () => {
+    beforeEach(async () => {
+      jest.spyOn(urlUtility, 'getLocationHash').mockReturnValue('L20');
+      await createComponent();
+    });
+
+    afterEach(() => {
+      urlUtility.getLocationHash.mockRestore();
+    });
+
+    it('uses the simple viewer, like the blob viewer does', () => {
+      expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+    });
+
+    describe('when the plain param is removed, for example with the browser Back button', () => {
+      beforeEach(async () => {
+        await router.replace({ query: { plain: '0' } });
+        await router.replace({ query: {} });
+      });
+
+      it('uses the simple viewer', () => {
+        expect(findBlobDefaultActionsGroup().props('activeViewerType')).toBe(SIMPLE_BLOB_VIEWER);
+      });
+    });
+  });
+
   describe('Default blob actions', () => {
     it('renders BlobDefaultActionsGroup component', () => {
       expect(findBlobDefaultActionsGroup().exists()).toBe(true);
@@ -147,8 +237,8 @@ describe('Blob Overflow Menu', () => {
         expect(wrapper.emitted('copy')).toHaveLength(1);
       });
 
-      it('does not proxy copy event when overrideCopy is false', () => {
-        createComponent({
+      it('does not proxy copy event when overrideCopy is false', async () => {
+        await createComponent({
           propsData: {
             overrideCopy: false,
           },
@@ -225,6 +315,12 @@ describe('Blob Overflow Menu', () => {
   describe('Blob Repository Actions Group', () => {
     it('renders component', () => {
       expect(findBlobRepositoryActionsGroup().exists()).toBe(true);
+    });
+
+    it('passes isBinaryFileType to the component', async () => {
+      await createComponent({ propsData: { isBinaryFileType: true } });
+
+      expect(findBlobRepositoryActionsGroup().props('isBinaryFileType')).toBe(true);
     });
   });
 });

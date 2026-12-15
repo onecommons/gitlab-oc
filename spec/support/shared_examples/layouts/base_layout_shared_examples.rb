@@ -23,6 +23,16 @@ RSpec.shared_examples 'a base layout component' do
 
         expect(page).to have_css('[data-testid="page-heading"]', text: 'Custom Heading')
       end
+
+      it 'renders heading_wrapper slot instead of the heading element' do
+        render_inline described_class.new(heading: heading) do |c|
+          c.with_heading_wrapper { 'Custom wrapper' }
+        end
+
+        expect(page).to have_css('header', text: 'Custom wrapper')
+        expect(page).not_to have_css('h1')
+        expect(page).not_to have_css('[data-testid="page-heading"]')
+      end
     end
 
     describe 'description' do
@@ -77,36 +87,123 @@ RSpec.shared_examples 'a base layout component' do
   end
 
   describe 'loading' do
-    it 'renders spinner component when loading is true' do
-      render_inline described_class.new(heading: heading, loading: true) do
-        content
-      end
+    let(:skeleton) { '[data-testid="base-layout-skeleton"]' }
+    let(:heading_skeleton) { '[data-testid="base-layout-heading-skeleton"]' }
+    let(:description_skeleton) { '[data-testid="base-layout-description-skeleton"]' }
 
-      expect(page).to have_css('[data-testid="base-layout-loading-icon"]')
+    it 'renders the skeleton with a status label when loading is true' do
+      render_inline(described_class.new(heading: heading, loading: true)) { content }
+
+      expect(page).to have_css("#{skeleton}[role=status]", text: 'Loading')
     end
 
-    it 'does not render spinner component when loading is false' do
-      render_inline described_class.new(heading: heading, loading: false) do
-        content
-      end
+    it 'does not render the skeleton when loading is false' do
+      render_inline(described_class.new(heading: heading, loading: false)) { content }
 
-      expect(page).not_to have_css('[data-testid="base-layout-loading-icon"]')
+      expect(page).not_to have_css(skeleton)
+      expect(page).not_to have_css(heading_skeleton)
+      expect(page).not_to have_css(description_skeleton)
     end
 
     it 'does not render content slot when loading' do
-      render_inline described_class.new(heading: heading, loading: true) do
-        content
-      end
+      render_inline(described_class.new(heading: heading, loading: true)) { content }
 
       expect(page).not_to have_css('[data-testid="base-layout-content"]', text: content)
     end
 
     it 'renders content slot when not loading' do
-      render_inline described_class.new(heading: heading, loading: false) do
-        content
-      end
+      render_inline(described_class.new(heading: heading, loading: false)) { content }
 
       expect(page).to have_css('[data-testid="base-layout-content"]', text: content)
+    end
+
+    it 'does not render a spinner' do
+      render_inline(described_class.new(heading: heading, loading: true)) { content }
+
+      expect(page).not_to have_css('.gl-spinner')
+    end
+
+    describe 'heading and description skeletons' do
+      it 'renders them when heading and description are empty' do
+        render_inline described_class.new(loading: true)
+
+        expect(page).to have_css(heading_skeleton)
+        expect(page).to have_css(description_skeleton)
+      end
+
+      it 'does not render the heading element while the heading skeleton shows' do
+        render_inline described_class.new(loading: true)
+
+        expect(page).to have_css(heading_skeleton)
+        expect(page).not_to have_css('h1')
+        expect(page).not_to have_css('[data-testid="page-heading"]')
+      end
+
+      it 'keeps heading and description props' do
+        render_inline described_class.new(heading: heading, description: description, loading: true)
+
+        expect(page).not_to have_css(heading_skeleton)
+        expect(page).not_to have_css(description_skeleton)
+        expect(page).to have_css('[data-testid="page-heading"]', text: heading)
+        expect(page).to have_css('[data-testid="page-heading-description"]', text: description)
+      end
+
+      it 'keeps heading and description slots' do
+        render_inline described_class.new(loading: true) do |c|
+          c.with_heading { 'Custom Heading' }
+          c.with_description { 'Custom description' }
+        end
+
+        expect(page).not_to have_css(heading_skeleton)
+        expect(page).not_to have_css(description_skeleton)
+        expect(page).to have_css('[data-testid="page-heading"]', text: 'Custom Heading')
+        expect(page).to have_css('[data-testid="page-heading-description"]', text: 'Custom description')
+      end
+
+      it 'keeps the heading_wrapper slot' do
+        render_inline described_class.new(loading: true) do |c|
+          c.with_heading_wrapper { 'Custom wrapper' }
+        end
+
+        expect(page).not_to have_css(heading_skeleton)
+        expect(page).to have_css('header', text: 'Custom wrapper')
+      end
+
+      it 'renders heading and description slots when not loading' do
+        render_inline described_class.new(loading: false) do |c|
+          c.with_heading { 'Custom Heading' }
+          c.with_description { 'Custom description' }
+        end
+
+        expect(page).not_to have_css(heading_skeleton)
+        expect(page).to have_css('[data-testid="page-heading"]', text: 'Custom Heading')
+        expect(page).to have_css('[data-testid="page-heading-description"]', text: 'Custom description')
+      end
+    end
+
+    context 'when a custom loading slot is provided' do
+      it 'renders only the loading slot' do
+        render_inline described_class.new(loading: true) do |c|
+          c.with_loading { 'Custom loading' }
+          content
+        end
+
+        expect(page).to have_css('[data-testid="base-layout-content"]', text: 'Custom loading')
+        expect(page).not_to have_css(skeleton)
+        expect(page).not_to have_css(heading_skeleton)
+        expect(page).not_to have_css(description_skeleton)
+        expect(page).not_to have_css('[data-testid="base-layout-content"]', text: content)
+      end
+
+      it 'does not render the loading slot when not loading' do
+        render_inline described_class.new(loading: false) do |c|
+          c.with_loading { 'Custom loading' }
+          content
+        end
+
+        expect(page).not_to have_text('Custom loading')
+        expect(page).to have_css('[data-testid="base-layout-content"]', text: content)
+      end
     end
   end
 

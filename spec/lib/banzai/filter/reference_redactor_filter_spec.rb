@@ -14,6 +14,15 @@ RSpec.describe Banzai::Filter::ReferenceRedactorFilter, feature_category: :markd
     expect(doc.css('a').length).to eq 1
   end
 
+  it 'redacts through the resolver shared with the pipeline run' do
+    project = create(:project)
+    resolver = Banzai::ReferenceResolver.new
+    link = reference_link(project: project.id, reference_type: 'project')
+    expect(resolver).to receive(:projects).at_least(:once).and_call_original
+
+    filter(link, { current_user: user }, { reference_resolver: resolver })
+  end
+
   def reference_link(data)
     ActionController::Base.helpers.link_to('text', '', class: 'gfm', data: data)
   end

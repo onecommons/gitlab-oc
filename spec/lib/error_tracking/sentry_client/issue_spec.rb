@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observability do
+RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :incident_management do
   include SentryClientHelpers
 
   let(:token) { 'test-token' }
@@ -30,6 +30,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
     let(:default_httparty_options) do
       {
         follow_redirects: false,
+        max_bytes: 1.megabyte,
         headers: { 'Content-Type' => 'application/json', 'Authorization' => "Bearer test-token" }
       }
     end
@@ -274,7 +275,7 @@ RSpec.describe ErrorTracking::SentryClient::Issue, feature_category: :observabil
       end
 
       with_them do
-        it do
+        it 'sets the error attribute from the matching Sentry response field' do
           expect(subject.public_send(error_object)).to eq(issue_sample_response.dig(*sentry_response))
         end
       end

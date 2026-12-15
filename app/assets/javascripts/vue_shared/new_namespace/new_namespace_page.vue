@@ -104,25 +104,18 @@ export default {
       this.handleLocationHashChange();
       this.$emit('panel-change');
     });
-
-    this.$root.$on('clicked::link', (e) => {
-      window.location = e.currentTarget.href;
-    });
   },
 
   methods: {
     handleLocationHashChange() {
       this.activePanelName = window.location.hash.substring(1) || null;
-      if (this.activePanelName) {
+      if (this.activePanel) {
         localStorage.setItem(this.persistenceKey, this.activePanelName);
       }
     },
   },
 
   i18n: {
-    message: s__(
-      'ProjectTemplates|Learn how to %{linkStart}contribute to the built-in templates%{linkEnd}.',
-    ),
     restrictedAlert: {
       title: s__(
         'IdentityVerification|Before you can create additional groups, we need to verify your account.',
@@ -153,7 +146,11 @@ export default {
               showBuiltInProjectTemplates &&
               !activePanel.hideTemplateContributionLink
             "
-            :message="$options.i18n.message"
+            :message="
+              s__(
+                'ProjectTemplates|Learn how to %{linkStart}contribute to the built-in templates%{linkEnd}.',
+              )
+            "
           >
             <template #link="{ content }">
               <gl-link
@@ -164,7 +161,7 @@ export default {
               >
             </template>
           </gl-sprintf>
-          <slot name="extra-description"></slot>
+          <slot name="extra-description" />
         </template>
       </page-heading>
 
@@ -186,7 +183,7 @@ export default {
 
     <welcome-page v-else :panels="panels" :title="title">
       <template v-if="glSlots()['welcome-footer']" #footer>
-        <slot name="welcome-footer"></slot>
+        <slot name="welcome-footer" />
       </template>
     </welcome-page>
   </div>

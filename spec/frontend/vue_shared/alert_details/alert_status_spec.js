@@ -4,7 +4,7 @@ import { GlCollapsibleListbox, GlListboxItem } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import createMockApollo from 'helpers/mock_apollo_helper';
-import updateAlertStatusMutation from '~/graphql_shared//mutations/alert_status_update.mutation.graphql';
+import updateAlertStatusMutation from '~/graphql_shared/mutations/alert_status_update.mutation.graphql';
 import Tracking from '~/tracking';
 import AlertManagementStatus from '~/vue_shared/alert_details/components/alert_status.vue';
 import mockAlerts from './mocks/alerts.json';

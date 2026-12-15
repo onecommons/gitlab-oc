@@ -7,16 +7,19 @@ import (
 	"net/http"
 	"regexp"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"github.com/gorilla/websocket"
 	pb "gitlab.com/gitlab-org/modelops/applied-ml/code-suggestions/ai-assist/clients/gopb/contract"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 )
 
-const workflowIDParam = "workflow_id"
+const (
+	workflowIDParam             = "workflow_id"
+	closeReasonRailsUnavailable = "workflow authorization unavailable"
+)
 
 // The StartRequest workflow ID forms the Duo Workflow Service accepts.
 var startWorkflowID = regexp.MustCompile(`^(?:#|gid://gitlab/Ai::DuoWorkflows::Workflow/)?([1-9][0-9]*)$`)
@@ -28,28 +31,46 @@ var (
 	errWorkflowBindingUnavailable = errors.New("workflow binding unavailable")
 	errClientGoneBeforeStart      = errors.New("client disconnected before starting a workflow")
 	errFirstEventUnreadable       = errors.New("first client event could not be read")
+	errStartDeadline              = errors.New("no start request arrived before the start deadline")
 )
 
-// replayConn replays the first client message, read before the runner existed.
-type replayConn struct {
-	websocketConn
-	first []byte
+// boundTransport replays the first client event, read before the runner existed.
+type boundTransport struct {
+	clientTransport
+	first *pb.ClientEvent
 }
 
-func (c *replayConn) ReadMessage() (int, []byte, error) {
-	if c.first != nil {
-		message := c.first
-		c.first = nil
-		return websocket.BinaryMessage, message, nil
+func (b *boundTransport) ReadClientEvent() (*pb.ClientEvent, error) {
+	if b.first != nil {
+		event := b.first
+		b.first = nil
+		return event, nil
 	}
-	return c.websocketConn.ReadMessage()
+	return b.clientTransport.ReadClientEvent()
+}
+
+func (b *boundTransport) rearmReadDeadline() error {
+	return rearmClientReadDeadline(b.clientTransport)
+}
+
+// secondsSinceLastClientFrame forwards to the underlying transport when it
+// records frame age. boundTransport embeds clientTransport, which does not
+// declare this method, so without the forwarder the runner would omit the field.
+func (b *boundTransport) secondsSinceLastClientFrame() (float64, bool) {
+	return secondsSinceLastClientFrame(b.clientTransport)
+}
+
+// closeForClientPingTimeout forwards the 1001 write. The runner's client is
+// this wrapper, and the embedded interface does not declare the method.
+func (b *boundTransport) closeForClientPingTimeout() error {
+	return closeClientForPingTimeout(b.clientTransport)
 }
 
 // waitingConnection stands in for the runner while a connection waits for its
 // StartRequest, so a server shutdown still tells the client to reconnect.
 type waitingConnection struct {
-	ws  *wsManager
-	req *http.Request
+	client clientTransport
+	req    *http.Request
 }
 
 func (c *waitingConnection) Shutdown(ctx context.Context) error {
@@ -58,7 +79,7 @@ func (c *waitingConnection) Shutdown(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 	}
-	if err := c.ws.SendGoingAway(); err != nil {
+	if err := c.client.SendGoingAway(closeReasonWorkhorseShutdown); err != nil {
 		log.WithRequest(c.req).WithError(err).Info("Shutdown: failed to tell a waiting client to reconnect")
 	}
 	return nil
@@ -66,83 +87,97 @@ func (c *waitingConnection) Shutdown(ctx context.Context) error {
 
 // bindToStartRequest makes the first StartRequest run on a config Rails issued
 // for that same workflow, authorizing an unbound connection again for it.
-func (h *Handler) bindToStartRequest(r *http.Request, conn websocketConn, ws *wsManager, cfg *api.DuoWorkflow) (websocketConn, *api.DuoWorkflow, error) {
+func (h *Handler) bindToStartRequest(r *http.Request, client clientTransport, cfg *api.DuoWorkflow) (clientTransport, *api.DuoWorkflow, error) {
 	if cfg == nil || cfg.Service == nil {
 		return nil, nil, fmt.Errorf("failed to initialize client: Service configuration is nil")
 	}
 
-	first, err := readFirstEvent(ws, wsPingInterval)
+	deadline := h.startDeadline
+	if deadline == 0 {
+		deadline = wsStartDeadline
+	}
+	first, err := readFirstEvent(client, deadline)
 	if err != nil {
 		return nil, nil, err
 	}
+	bound := &boundTransport{clientTransport: client, first: first}
 
 	start := first.GetStartRequest()
 	if start == nil {
 		return nil, nil, fmt.Errorf("%w: first event is not a start request", errWorkflowBindingRefused)
 	}
-	if cfg.WorkflowID != "" || start.GetWorkflowID() != "" {
-		match := startWorkflowID.FindStringSubmatch(start.GetWorkflowID())
-		if match == nil {
-			return nil, nil, fmt.Errorf("%w: unrecognized workflow ID", errWorkflowBindingRefused)
-		}
-		workflowID := match[1]
-
-		if cfg.WorkflowID == "" {
-			if cfg, err = h.workflowConfig(r, workflowID); err != nil {
-				return nil, nil, err
-			}
-		}
-		if cfg.WorkflowID != workflowID {
-			return nil, nil, fmt.Errorf("%w: start request names another workflow", errWorkflowBindingRefused)
-		}
-
-		start.WorkflowID = workflowID
+	if cfg.WorkflowID == "" && start.GetWorkflowID() == "" {
+		return bound, cfg, nil
 	}
 
-	message, err := marshaler.Marshal(first)
-	if err != nil {
-		return nil, nil, fmt.Errorf("%w: %v", errFirstEventUnreadable, err)
+	match := startWorkflowID.FindStringSubmatch(start.GetWorkflowID())
+	if match == nil {
+		return nil, nil, fmt.Errorf("%w: unrecognized workflow ID", errWorkflowBindingRefused)
+	}
+	workflowID := match[1]
+
+	if cfg.WorkflowID == "" {
+		if cfg, err = h.workflowConfig(r, workflowID); err != nil {
+			return nil, nil, err
+		}
+	}
+	if cfg.WorkflowID != workflowID {
+		return nil, nil, fmt.Errorf("%w: start request names another workflow", errWorkflowBindingRefused)
 	}
 
-	return &replayConn{websocketConn: conn, first: message}, cfg, nil
+	start.WorkflowID = workflowID
+	return bound, cfg, nil
 }
 
 // readFirstEvent waits for the first client event under the liveness the runner
-// applies: the pong read deadline, and a ping every interval.
-func readFirstEvent(ws *wsManager, interval time.Duration) (*pb.ClientEvent, error) {
-	ws.SetPongHandler(func(string) error {
-		return ws.SetReadDeadline(time.Now().Add(wsPongTimeout))
-	})
-	if err := ws.SetReadDeadline(time.Now().Add(wsPongTimeout)); err != nil {
-		return nil, fmt.Errorf("%w: %v", errFirstEventUnreadable, err)
+// applies: the pong read deadline, a ping every keepalive interval, and the
+// start deadline when it is not zero.
+func readFirstEvent(client clientTransport, startDeadline time.Duration) (*pb.ClientEvent, error) {
+	if err := client.Start(); err != nil {
+		return nil, fmt.Errorf("readFirstEvent: start transport: %w", err)
 	}
 
 	done := make(chan struct{})
+	var expired atomic.Bool
 	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		ticker := time.NewTicker(interval)
+		ticker := time.NewTicker(client.KeepaliveInterval())
 		defer ticker.Stop()
+		var deadline <-chan time.Time
+		if startDeadline > 0 {
+			timer := time.NewTimer(startDeadline)
+			defer timer.Stop()
+			deadline = timer.C
+		}
 		for {
 			select {
 			case <-done:
 				return
+			case <-deadline:
+				expired.Store(true)
+				_ = client.SendGoingAway(closeReasonStartDeadline)
+				_ = client.Close() // unblocks the read below
+				return
 			case <-ticker.C:
 				// A failed ping leaves the read to fail on its deadline.
-				if ws.Ping() != nil {
+				if client.Keepalive() != nil {
 					return
 				}
 			}
 		}
 	}()
 
-	event, err := ws.ReadClientEvent()
+	event, err := client.ReadClientEvent()
 	close(done)
 	wg.Wait()
 
 	if err != nil {
-		if _, ok := ws.ReadError(err); ok {
+		if expired.Load() {
+			return nil, errStartDeadline
+		}
+		if _, ok := client.ReadError(err); ok {
 			return nil, errClientGoneBeforeStart
 		}
 		return nil, fmt.Errorf("%w: %v", errFirstEventUnreadable, err)

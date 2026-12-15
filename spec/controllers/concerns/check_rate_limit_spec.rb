@@ -2,11 +2,11 @@
 
 require 'spec_helper'
 
-RSpec.describe CheckRateLimit do
+RSpec.describe CheckRateLimit, feature_category: :rate_limiting do
   let(:key) { :some_key }
-  let(:scope) { [:some, :scope] }
-  let(:request) { instance_double('Rack::Request') }
+  let(:request) { instance_double(Rack::Request) }
   let(:user) { build_stubbed(:user) }
+  let(:scope) { { user: user } }
 
   let(:controller_class) do
     Class.new do
@@ -62,23 +62,40 @@ RSpec.describe CheckRateLimit do
         allow(Gitlab::Throttle).to receive(:bypass_header).and_return('SOME_HEADER')
       end
 
-      it 'skips rate limit if set to "1"' do
-        stub_feature_flags(rate_limiting_rule_bypass_header: false)
+      it 'forwards the header value to ApplicationRateLimiter#throttled?' do
         allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('1')
 
-        expect(::Gitlab::ApplicationRateLimiter).not_to receive(:throttled?)
-        expect(subject).not_to receive(:render)
+        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(key, scope: scope, bypass_header: '1')
 
         subject.check_rate_limit!(key, scope: scope)
       end
+    end
+  end
 
-      it 'does not skip rate limit if set to something else than "1"' do
-        allow(request).to receive(:get_header).with(Gitlab::Throttle.bypass_header).and_return('0')
+  describe '#check_rate_limit_by_user_or_ip!' do
+    it 'scopes the check to the current user when signed in' do
+      expect(subject).to receive(:check_rate_limit!).with(key, scope: { user: user }, redirect_back: true)
 
-        expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+      subject.check_rate_limit_by_user_or_ip!(key, redirect_back: true)
+    end
 
-        subject.check_rate_limit!(key, scope: scope)
+    context 'when the request is anonymous' do
+      subject { controller_class.new(request, nil) }
+
+      it 'scopes the check to the request IP address' do
+        allow(request).to receive(:ip).and_return('1.2.3.4')
+
+        expect(subject).to receive(:check_rate_limit!).with(key, scope: { ip: '1.2.3.4' })
+
+        subject.check_rate_limit_by_user_or_ip!(key)
       end
+    end
+
+    it 'passes the block to #check_rate_limit!' do
+      expect(::Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
+      expect(subject).not_to receive(:render)
+
+      expect { |block| subject.check_rate_limit_by_user_or_ip!(key, &block) }.to yield_control
     end
   end
 end

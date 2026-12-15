@@ -40,17 +40,9 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
   end
 
   describe '#resolve' do
-    # One for the initial auth, then MRs, and the load of project and project_feature (for further auth):
-    # SELECT MAX("project_authorizations"."access_level") AS maximum_access_level,
-    #   "project_authorizations"."user_id" AS project_authorizations_user_id
-    #   FROM "project_authorizations"
-    #   WHERE "project_authorizations"."project_id" = 2 AND "project_authorizations"."user_id" = 2
-    #   GROUP BY "project_authorizations"."user_id"
-    # SELECT "merge_requests".* FROM "merge_requests" WHERE "merge_requests"."target_project_id" = 2
-    #   AND "merge_requests"."iid" = 1 ORDER BY "merge_requests"."id" DESC
-    # SELECT "projects".* FROM "projects" WHERE "projects"."id" = 2
-    # SELECT "project_features".* FROM "project_features" WHERE "project_features"."project_id" = 2
-    let(:queries_per_project) { 4 }
+    # Auth (project_group_links and members, !263759), MRs, then project and author for further auth.
+    # The first example to run also loads namespace_bans and organization_users, which are memoized on the user.
+    let(:queries_per_project) { 7 }
 
     context 'without arguments' do
       it 'returns all merge requests' do
@@ -71,7 +63,6 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     context 'with iid alone' do
       it 'batch-resolves by target project full path and individual IID', :request_store do
-        # 1 query for project_authorizations, and 1 for merge_requests
         result = batch_sync(max_queries: queries_per_project) do
           [iid_1, iid_2].map { |iid| resolve_mr_single(project, iid) }
         end
@@ -692,7 +683,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     context 'when using negated argument' do
       context 'with assignee' do
-        it do
+        it 'excludes merge requests assigned to the user' do
           result = resolve_mr(project, not: { assignee_usernames: [current_user.username] })
 
           expect(result).to contain_exactly(merge_request_1, merge_request_2, merge_request_4, merge_request_5, merge_request_6, merge_request_with_milestone)
@@ -700,7 +691,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       end
 
       context 'with reviewer' do
-        it do
+        it 'excludes merge requests the user is reviewing' do
           result = resolve_mr(project, not: { reviewer_username: current_user.username })
 
           expect(result).to contain_exactly(merge_request_1, merge_request_3, merge_request_4, merge_request_5, merge_request_6, merge_request_with_milestone)
@@ -799,7 +790,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
     let(:test_resolver_class) do
       Class.new(Resolvers::MergeRequestsResolver) do
         # Make private methods public
-        public :prepare_finder_params, :prepare_assignee_username_params, :rewrite_param_name
+        public :prepare_finder_params, :rewrite_param_name
       end
     end
 
@@ -811,7 +802,7 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
 
     describe '#prepare_finder_params' do
       it 'converts :not to a hash' do
-        args = { not: { assignee_usernames: [current_user.username] } }
+        args = { not: { assignee_username: [current_user.username] } }
         result = resolver.prepare_finder_params(args)
 
         expect(result[:not]).to eq({ assignee_username: [current_user.username] })
@@ -835,38 +826,12 @@ RSpec.describe Resolvers::MergeRequestsResolver, feature_category: :code_review_
       it 'handles nested conditions' do
         args = {
           or: { assignee_usernames: ['user1'] },
-          not: { assignee_usernames: ['user2'] }
+          not: { assignee_username: ['user2'] }
         }
         result = resolver.prepare_finder_params(args)
 
         expect(result[:or]).to include(assignee_username: ['user1'])
         expect(result[:not]).to include(assignee_username: ['user2'])
-      end
-    end
-
-    describe '#prepare_assignee_username_params' do
-      it 'rewrites assignee_usernames to assignee_username in the main args' do
-        args = { assignee_usernames: %w[user1 user2] }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:assignee_usernames]).to be_nil
-      end
-
-      it 'rewrites assignee_usernames in :or conditions' do
-        args = { or: { assignee_usernames: %w[user1 user2] } }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:or][:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:or][:assignee_usernames]).to be_nil
-      end
-
-      it 'rewrites assignee_usernames in :not conditions' do
-        args = { not: { assignee_usernames: %w[user1 user2] } }
-        resolver.prepare_assignee_username_params(args)
-
-        expect(args[:not][:assignee_username]).to eq(%w[user1 user2])
-        expect(args[:not][:assignee_usernames]).to be_nil
       end
     end
 

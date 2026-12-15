@@ -11,7 +11,6 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
   let_it_be(:user) { create(:user) }
 
   before do
-    stub_feature_flags(show_role_details_in_drawer: false)
     sign_in(user)
   end
 
@@ -76,9 +75,9 @@ RSpec.describe 'Groups > Members > Manage groups', :js, feature_category: :group
     it 'update group to owner level' do
       click_groups_tab
 
-      page.within(first_row) do
-        select_from_listbox('Maintainer', from: 'Developer')
+      update_role_in_drawer(first_row, from: 'Developer', to: 'Maintainer')
 
+      page.within(first_row) do
         expect(page).to have_button('Maintainer')
       end
     end

@@ -21,9 +21,7 @@ RSpec.describe Ci::Pipelines::AddJobService, feature_category: :continuous_integ
 
   describe '#execute!' do
     subject(:execute) do
-      service.execute!(job) do |job|
-        job.save!
-      end
+      service.execute!(job, &:save!)
     end
 
     it 'assigns pipeline attributes to the job' do

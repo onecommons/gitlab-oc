@@ -202,6 +202,52 @@ describe('Details Header', () => {
         expect(wrapper.emitted('delete')).toHaveLength(1);
       });
     });
+
+    describe('when the project is archived', () => {
+      const mountArchived = (archiveProject, isSelfArchived = true) =>
+        mountComponent({
+          propsData: {
+            image: {
+              ...defaultImage,
+              project: {
+                ...defaultImage.project,
+                isSelfArchived,
+                userPermissions: { archiveProject },
+              },
+              userPermissions: { destroyContainerRepository: false },
+            },
+          },
+        });
+
+      describe('when the user can unarchive the project', () => {
+        beforeEach(() => {
+          mountArchived(true);
+        });
+
+        it('shows the menu with a disabled delete item', () => {
+          expect(findMenu().exists()).toBe(true);
+          expect(findDeleteButton().props('disabled')).toBe(true);
+        });
+
+        it('tells the user to unarchive the project', () => {
+          expect(findDeleteButton().text()).toContain(
+            'Unarchive the project to delete this image.',
+          );
+        });
+      });
+
+      it('hides the menu when the user cannot unarchive the project', () => {
+        mountArchived(false);
+
+        expect(findMenu().exists()).toBe(false);
+      });
+
+      it('hides the menu when only a parent group is archived', () => {
+        mountArchived(true, false);
+
+        expect(findMenu().exists()).toBe(false);
+      });
+    });
   });
 
   describe('metadata items', () => {

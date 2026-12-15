@@ -11,7 +11,7 @@ module Repositories
     # The 1h should be enough to download 100 objects.
     LFS_DIRECT_BATCH_EXPIRE_IN = 3600.seconds
 
-    skip_before_action :lfs_check_access!, only: [:deprecated]
+    skip_before_action :lfs_check_access!, :check_organization_maintenance_mode!, only: [:deprecated]
     before_action :lfs_check_batch_operation!, only: [:batch]
 
     # added here as a part of the refactor, will be removed
@@ -47,12 +47,16 @@ module Repositories
 
     private
 
+    def operation_param
+      params.permit(:operation)[:operation]
+    end
+
     def download_request?
-      params[:operation] == 'download'
+      operation_param == 'download'
     end
 
     def upload_request?
-      params[:operation] == 'upload'
+      operation_param == 'upload'
     end
 
     def download_objects!
@@ -91,10 +95,16 @@ module Repositories
       objects
     end
 
+    def download_mode_param
+      params.permit(:download_mode)[:download_mode]
+    end
+
     def download_actions(object, lfs_object)
       lfs_file = lfs_object.file
-      if lfs_file.file_storage? || lfs_file.proxy_download_enabled?
+      if lfs_file.file_storage?
         proxy_download_actions(object)
+      elsif lfs_file.resolved_download_mode(requested_mode: download_mode_param) == :proxy
+        proxy_download_actions(object, explicit_proxy: lfs_file.default_download_mode != :proxy)
       else
         direct_download_actions(lfs_object)
       end
@@ -111,10 +121,13 @@ module Repositories
       }
     end
 
-    def proxy_download_actions(object)
+    def proxy_download_actions(object, explicit_proxy: false)
+      href = proxy_download_actions_download_path(object)
+      href = "#{href}?download_mode=proxy" if explicit_proxy
+
       {
         download: {
-          href: proxy_download_actions_download_path(object),
+          href: href,
           header: {
             Authorization: authorization_header
           }.compact
@@ -174,13 +187,13 @@ module Repositories
     end
 
     def authorization_header
-      strong_memoize(:authorization_header) do
-        lfs_auth_header || request.headers['Authorization']
-      end
+      lfs_auth_header || request.headers['Authorization']
     end
+    strong_memoize_attr :authorization_header
 
     def lfs_auth_header
       return unless user
+      return if authentication_result.type == :build
 
       Gitlab::LfsToken.new(user, project).basic_encoding
     end

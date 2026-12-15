@@ -107,6 +107,17 @@ RSpec.describe Gitlab::Diff::HighlightCache, :clean_gitlab_redis_cache, feature_
 
         cache.decorate(diff_file)
       end
+
+      context 'when the file does not allow caching its highlighted lines' do
+        it 'keeps the highlighted lines on the file without writing them', :aggregate_failures do
+          allow(diff_file).to receive(:highlight_cacheable?).and_return(false)
+          expect(cache).not_to receive(:write_to_redis_hash)
+
+          cache.decorate(diff_file)
+
+          expect(diff_file.highlighted_diff_lines.size).to be > 5
+        end
+      end
     end
   end
 
@@ -169,6 +180,19 @@ RSpec.describe Gitlab::Diff::HighlightCache, :clean_gitlab_redis_cache, feature_
           .not_to receive(:observe)
 
         cache.send(:write_to_redis_hash, diff_hash)
+      end
+    end
+
+    context 'when a file does not allow caching its highlighted lines' do
+      it 'writes the other files only', :aggregate_failures do
+        skipped = cache.send(:diff_files).find(&:text?)
+        allow(skipped).to receive(:highlight_cacheable?).and_return(false)
+
+        cache.write_if_empty
+
+        cached_paths = Gitlab::Redis::Cache.with { |redis| redis.hkeys(cache_key) }
+        expect(cached_paths).to be_present
+        expect(cached_paths).not_to include(skipped.file_path)
       end
     end
 
@@ -287,17 +311,7 @@ RSpec.describe Gitlab::Diff::HighlightCache, :clean_gitlab_redis_cache, feature_
     end
 
     it 'returns cache key' do
-      is_expected.to eq("highlighted-diff-files:#{cache.diffable.cache_key}:2:#{options_hash([cache.diff_options, true])}")
-    end
-
-    context 'when the `diff_line_syntax_highlighting` feature flag is disabled' do
-      before do
-        stub_feature_flags(diff_line_syntax_highlighting: false)
-      end
-
-      it 'returns the original version of the cache' do
-        is_expected.to eq("highlighted-diff-files:#{cache.diffable.cache_key}:2:#{options_hash([cache.diff_options, false])}")
-      end
+      is_expected.to eq("highlighted-diff-files:#{cache.diffable.cache_key}:2:#{options_hash([cache.diff_options, false])}")
     end
   end
 end

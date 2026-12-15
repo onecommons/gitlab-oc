@@ -188,6 +188,19 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
     end
   end
 
+  describe '.order_by_group_and_id' do
+    it 'sorts by group, then id' do
+      group1 = create(:group)
+      group2 = create(:group)
+      milestone1 = create(:milestone, group: group2)
+      milestone2 = create(:milestone, group: group1)
+      milestone3 = create(:milestone, group: group1)
+
+      expect(described_class.of_groups([group1, group2]).order_by_group_and_id)
+        .to eq([milestone2, milestone3, milestone1])
+    end
+  end
+
   it_behaves_like 'within_timeframe scope' do
     let_it_be(:now) { Time.current }
     let_it_be(:project) { create(:project, :empty_repo) }
@@ -360,6 +373,19 @@ RSpec.describe Milestone, feature_category: :team_planning, factory_default: :ke
         let(:groups) { Group.where(id: group.id).select(:id) }
 
         it_behaves_like 'filters by projects and groups'
+      end
+
+      context 'an array of relations as projects' do
+        let(:projects) { [Project.where(id: project.id).select(:id), Project.where(id: -1).select(:id)] }
+        let(:groups) { [group] }
+
+        it_behaves_like 'filters by projects and groups'
+
+        it 'queries each relation in its own branch' do
+          sql = described_class.for_projects_and_groups(projects, groups).to_sql
+
+          expect(sql.scan('"milestones"."project_id" IN').size).to eq(2)
+        end
       end
 
       context 'objects as params' do

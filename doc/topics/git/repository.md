@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: To remove unwanted large files from a Git repository and reduce its storage size, use the filter-repo command.
 title: Reduce repository size
 ---
@@ -31,6 +31,10 @@ It is not suitable for removing sensitive data like passwords or keys from your 
 Information about commits, including file content, is cached in the database, and remains visible
 even after it has been removed from the repository. To remove sensitive data, use the method
 described in [remove blobs](../../user/project/repository/repository_size.md#remove-blobs).
+
+Start from a project export rather than a `git clone`.
+A clone does not include all internal Git references, but the export bundle does.
+The final cleanup step then removes the internal references that point to rewritten commits.
 
 Prerequisites:
 

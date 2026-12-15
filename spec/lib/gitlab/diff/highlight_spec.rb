@@ -25,9 +25,84 @@ RSpec.describe Gitlab::Diff::Highlight, feature_category: :source_code_managemen
   end
 
   describe '#highlight' do
+    context 'when limiting inline diff highlighting' do
+      using RSpec::Parameterized::TableSyntax
+
+      let(:diff_lines) do
+        texts.each_with_index.map do |text, index|
+          type = text.start_with?('-') ? 'old' : 'new'
+          Gitlab::Diff::Line.new(text, type, index, index + 1, index + 1)
+        end
+      end
+
+      let(:marked) { highlighted_lines.map { |line| line.marker_ranges.any? } }
+
+      subject(:highlighted_lines) { described_class.new(diff_lines, repository: project.repository).highlight }
+
+      where(:old_length, :new_length, :highlighted) do
+        499 | 499 | true
+        500 | 500 | true
+        501 | 500 | false
+        500 | 501 | false
+      end
+
+      with_them do
+        let(:texts) { ["-#{'a' * old_length}", "+#{'b' * new_length}"] }
+
+        it 'only marks pairs within the line length limit', :aggregate_failures do
+          expect(marked[0]).to eq(highlighted)
+          expect(marked[1]).to eq(highlighted)
+        end
+      end
+
+      context 'with a per-file budget' do
+        let(:texts) { %w[-abc -def +xyz +uvw] }
+
+        context 'when the per-file budget is reached exactly' do
+          before do
+            stub_const('Gitlab::Diff::Highlight::MAX_INLINE_DIFF_COST_PER_FILE', 9)
+          end
+
+          it 'still marks the next pair' do
+            expect(marked).to eq([true, true, true, true])
+          end
+        end
+
+        context 'when the per-file budget is exceeded' do
+          before do
+            stub_const('Gitlab::Diff::Highlight::MAX_INLINE_DIFF_COST_PER_FILE', 8)
+          end
+
+          it 'marks the crossing pair but skips later pairs', :aggregate_failures do
+            expect(marked).to eq([true, false, true, false])
+            expect(highlighted_lines[1].rich_text).not_to include('idiff')
+            expect(highlighted_lines[3].rich_text).not_to include('idiff')
+          end
+
+          context 'when an earlier pair exceeds the length limit' do
+            let(:texts) { ["-#{'a' * 501}", '-abc', "+#{'b' * 501}", '+xyz'] }
+
+            it 'does not count that pair against the budget' do
+              expect(marked).to eq([false, true, false, true])
+            end
+          end
+        end
+      end
+
+      context 'when skipped lines contain HTML' do
+        let(:texts) { ["-#{'a' * 501}<script>", "+#{'b' * 501}<script>"] }
+
+        it 'renders the escaped content without inline markers', :aggregate_failures do
+          expect(highlighted_lines.map(&:rich_text)).to all(include('&lt;script&gt;'))
+          expect(highlighted_lines.map(&:rich_text)).to all(exclude('<script>'))
+          expect(highlighted_lines.map(&:rich_text)).to all(exclude('idiff'))
+        end
+      end
+    end
+
     shared_examples_for 'diff highlighter' do
       context "with a diff file" do
-        let(:subject) { described_class.new(diff_file, repository: project.repository).highlight }
+        subject { described_class.new(diff_file, repository: project.repository).highlight }
 
         it 'returns Gitlab::Diff::Line elements' do
           expect(subject.first).to be_an_instance_of(Gitlab::Diff::Line)
@@ -68,7 +143,7 @@ RSpec.describe Gitlab::Diff::Highlight, feature_category: :source_code_managemen
       end
 
       context "with diff lines" do
-        let(:subject) { described_class.new(diff_file.diff_lines, repository: project.repository).highlight }
+        subject { described_class.new(diff_file.diff_lines, repository: project.repository).highlight }
 
         it 'returns Gitlab::Diff::Line elements' do
           expect(subject.first).to be_an_instance_of(Gitlab::Diff::Line)
@@ -127,7 +202,7 @@ RSpec.describe Gitlab::Diff::Highlight, feature_category: :source_code_managemen
       end
 
       context 'when blob is too large' do
-        let(:subject) { described_class.new(diff_file, repository: project.repository).highlight }
+        subject { described_class.new(diff_file, repository: project.repository).highlight }
 
         before do
           allow(Gitlab::Highlight).to receive(:too_large?).and_return(true)
@@ -142,7 +217,7 @@ RSpec.describe Gitlab::Diff::Highlight, feature_category: :source_code_managemen
       end
 
       context 'when blob highlight is plain' do
-        let(:subject) { described_class.new(diff_file, repository: project.repository, plain: true).highlight }
+        subject { described_class.new(diff_file, repository: project.repository, plain: true).highlight }
 
         it 'blobs are highlighted as plain text without loading all data' do
           expect(diff_file.blob).not_to receive(:load_all_data!)
@@ -155,22 +230,46 @@ RSpec.describe Gitlab::Diff::Highlight, feature_category: :source_code_managemen
 
     it_behaves_like 'diff highlighter'
 
-    context 'when diff_line_syntax_highlighting feature flag is disabled' do
+    context 'when highlighting the blobs of a diff file' do
+      subject(:highlighted_lines) { described_class.new(diff_file, repository: project.repository).highlight }
+
       before do
-        stub_feature_flags(diff_line_syntax_highlighting: false)
+        allow(Gitlab::Highlight).to receive(:highlight).and_call_original
       end
 
-      it_behaves_like 'diff highlighter'
+      # The last line of the diff is a context line: line 24 of the old blob and line 31 of the new blob.
+      it 'stops highlighting each blob at the last line the diff shows', :aggregate_failures do
+        highlighted_lines
 
-      context 'with diff_file: keyword and explicit diff lines' do
-        let(:highlighted_lines) { described_class.new(diff_file.diff_lines, diff_file: diff_file).highlight }
+        expect(Gitlab::Highlight).to have_received(:highlight)
+          .with(diff_file.old_path, diff_file.old_blob.data, hash_including(context: { line_limit: 24 }))
+        expect(Gitlab::Highlight).to have_received(:highlight)
+          .with(diff_file.new_path, diff_file.new_blob.data, hash_including(context: { line_limit: 31 }))
+      end
 
-        it 'highlights lines using diff_line_highlighting instead of blob_highlighting', :aggregate_failures do
-          code = %(-<span class="line" data-lang="ruby">      <span class="k">raise</span> <span class="s2">"System commands must be given as an array of strings"</span></span>\n)
+      it 'highlights every line the diff shows' do
+        rich_texts = highlighted_lines.reject(&:meta?).map(&:rich_text)
 
-          expect(highlighted_lines[4].rich_text).to eq(code)
-          expect(highlighted_lines.length).to eq(diff_file.diff_lines.length)
-        end
+        expect(rich_texts).to all(include('<span class="line" data-lang="ruby">'))
+      end
+
+      it 'highlights the context lines after the last changed line', :aggregate_failures do
+        last_change = highlighted_lines.rindex { |line| line.added? || line.removed? }
+        trailing_context = highlighted_lines[(last_change + 1)..]
+
+        expect(trailing_context.map(&:new_pos)).to eq([29, 30, 31])
+        expect(trailing_context.map(&:rich_text)).to all(include('<span class="line" data-lang="ruby">').and(end_with("\n")))
+      end
+    end
+
+    context 'with diff_file: keyword and explicit diff lines' do
+      let(:highlighted_lines) { described_class.new(diff_file.diff_lines, diff_file: diff_file).highlight }
+
+      it 'highlights lines using diff_line_highlighting instead of blob_highlighting', :aggregate_failures do
+        code = %(-<span class="line" data-lang="ruby">      <span class="k">raise</span> <span class="s2">"System commands must be given as an array of strings"</span></span>\n)
+
+        expect(highlighted_lines[4].rich_text).to eq(code)
+        expect(highlighted_lines.length).to eq(diff_file.diff_lines.length)
       end
     end
   end

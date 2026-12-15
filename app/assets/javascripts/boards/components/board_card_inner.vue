@@ -86,13 +86,13 @@ export default {
   emits: ['set-filters', 'view-all-sessions'],
   data() {
     return {
+      isShowingLabels: undefined,
       limitBeforeCounter: 2,
       maxRender: 3,
       maxCounter: 99,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     isShowingLabels: {
       query: isShowingLabelsQuery,
       update: (data) => data.isShowingLabels,
@@ -150,7 +150,10 @@ export default {
       return this.isEpicBoard && this.hasChildren;
     },
     showLabelFooter() {
-      return this.isShowingLabels && this.item.labels.filter(this.isNonListLabel).length > 0;
+      return (
+        this.isShowingLabels &&
+        this.item.labels.filter((label) => this.isNonListLabel(label)).length > 0
+      );
     },
     itemReferencePath() {
       const { referencePath } = this.item;
@@ -160,7 +163,10 @@ export default {
       return this.itemReferencePath.split('/').slice(-1)[0];
     },
     orderedLabels() {
-      return sortBy(this.item.labels.filter(this.isNonListLabel), 'title');
+      return sortBy(
+        this.item.labels.filter((label) => this.isNonListLabel(label)),
+        'title',
+      );
     },
     descendantCounts() {
       return this.item.descendantCounts;
@@ -276,7 +282,7 @@ export default {
   <div class="gl-flex gl-flex-col gl-gap-3 gl-p-4">
     <div class="gl-flex" dir="auto">
       <h3
-        class="board-card-title gl-isolate gl-mb-0 gl-mt-0 gl-min-w-0 gl-hyphens-auto gl-break-words gl-text-base"
+        class="board-card-title gl-isolate gl-mb-0 gl-mt-0 gl-min-w-0 gl-hyphens-auto gl-break-words gl-text-base gl-leading-20"
         :class="{ 'gl-mr-6': hasActions }"
       >
         <gl-icon
@@ -305,6 +311,7 @@ export default {
           class="js-no-trigger-title gl-text-default hover:gl-text-default"
           data-testid="board-card-title-link"
           aria-hidden="true"
+          tabindex="-1"
           @mousemove.stop
           @click.exact.prevent
         >
@@ -355,7 +362,6 @@ export default {
               v-if="showReferencePath"
               v-gl-tooltip
               :title="itemReferencePath"
-              data-placement="bottom"
               class="board-item-path gl-max-w-26 !gl-cursor-default gl-truncate gl-border-none gl-bg-transparent gl-p-0 gl-align-bottom gl-text-subtle focus-visible:gl-focus-inset"
             >
               {{ directNamespaceReference }}
@@ -437,7 +443,6 @@ export default {
             v-gl-tooltip
             :title="assigneeCounterTooltip"
             class="avatar-counter -gl-ml-3 gl-cursor-help gl-border-0 gl-bg-gray-100 gl-font-bold gl-leading-24 gl-text-default"
-            data-placement="bottom"
             >{{ assigneeCounterLabel }}</span
           >
         </div>

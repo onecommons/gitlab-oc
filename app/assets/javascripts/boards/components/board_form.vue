@@ -111,13 +111,13 @@ export default {
   emits: ['add-board', 'cancel', 'show-board-modal', 'shown', 'update-board'],
   data() {
     return {
+      error: undefined,
       board: { ...boardDefaults, ...this.currentBoard },
       isLoading: false,
       isDisabled: false,
     };
   },
   apollo: {
-    // eslint-disable-next-line @gitlab/vue-no-undef-apollo-properties
     error: {
       query: errorQuery,
       update: (data) => data.boardsAppError,
@@ -209,6 +209,13 @@ export default {
         return this.$options.i18n.lastBoardProjectMessage;
       }
       return this.$options.i18n.lastBoardDefaultMessage;
+    },
+  },
+  watch: {
+    currentBoard(board) {
+      if (!this.isNewForm && !this.board.id && Object.keys(board).length) {
+        this.resetFormState();
+      }
     },
   },
   mounted() {
@@ -385,9 +392,11 @@ export default {
       </div>
 
       <board-configuration-options
-        :hide-backlog-list.sync="board.hideBacklogList"
-        :hide-closed-list.sync="board.hideClosedList"
+        :hide-backlog-list="board.hideBacklogList"
+        :hide-closed-list="board.hideClosedList"
         :readonly="readonly"
+        @update:hide-backlog-list="board.hideBacklogList = $event"
+        @update:hide-closed-list="board.hideClosedList = $event"
       />
 
       <board-scope

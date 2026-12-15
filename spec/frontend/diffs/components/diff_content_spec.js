@@ -39,7 +39,7 @@ describe('DiffContent', () => {
         ...defaultProps,
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -182,7 +182,7 @@ describe('DiffContent', () => {
       expect(wrapper.findComponent(DiffFileDrafts).props('autosaveKey')).toBe(autosaveKey);
     });
 
-    it('emits saveDiffDiscussion when note-form emits `handleFormUpdate`', () => {
+    it('emits saveDiffDiscussion when note-form emits `handle-form-update`', () => {
       const noteStub = {};
       const currentDiffFile = {
         ...imageDiffFile,
@@ -197,7 +197,7 @@ describe('DiffContent', () => {
         },
       });
 
-      wrapper.findComponent(NoteForm).vm.$emit('handleFormUpdate', noteStub);
+      wrapper.findComponent(NoteForm).vm.$emit('handle-form-update', noteStub);
       expect(useLegacyDiffs().saveDiffDiscussion).toHaveBeenCalledWith({
         note: noteStub,
         formData: {
@@ -213,7 +213,14 @@ describe('DiffContent', () => {
       });
     });
 
-    describe('when note-form emits `handleFormUpdate`', () => {
+    it('passes the diff file to the image comment form', () => {
+      useLegacyDiffs().commentForms = [{ fileHash: imageDiffFile.file_hash }];
+      createComponent({ props: { diffFile: imageDiffFile } });
+
+      expect(wrapper.findComponent(NoteForm).props('diffFile')).toBe(imageDiffFile);
+    });
+
+    describe('when note-form emits `handle-form-update`', () => {
       const noteStub = {};
       const parentElement = null;
       const errorCallback = jest.fn();
@@ -235,7 +242,7 @@ describe('DiffContent', () => {
 
           wrapper
             .findComponent(NoteForm)
-            .vm.$emit('handleFormUpdate', noteStub, parentElement, errorCallback);
+            .vm.$emit('handle-form-update', noteStub, parentElement, errorCallback);
 
           await waitForPromises();
         });

@@ -7,14 +7,14 @@ RSpec.describe Banzai::RenderContext, feature_category: :markdown do
 
   describe '#project_for_node' do
     it 'returns the default project if no associated project was found' do
-      project = instance_double('Project')
+      project = instance_double(Project)
       context = described_class.new(project)
 
       expect(context.project_for_node(document)).to eq(project)
     end
 
     it 'returns the associated project if one was associated explicitly' do
-      project = instance_double('Project')
+      project = instance_double(Project)
       obj = double('object', project: project)
       context = described_class.new
 
@@ -24,7 +24,7 @@ RSpec.describe Banzai::RenderContext, feature_category: :markdown do
     end
 
     it 'returns the project associated with a DocumentFragment when using a node' do
-      project = instance_double('Project')
+      project = instance_double(Project)
       obj = double('object', project: project)
       context = described_class.new
       node = document.children.first
@@ -32,6 +32,21 @@ RSpec.describe Banzai::RenderContext, feature_category: :markdown do
       context.associate_document(document, obj)
 
       expect(context.project_for_node(node)).to eq(project)
+    end
+  end
+
+  describe '#reference_resolver' do
+    it 'is built once for the context', :aggregate_failures do
+      context = described_class.new
+
+      expect(context.reference_resolver).to be_a(Banzai::ReferenceResolver)
+      expect(context.reference_resolver).to equal(context.reference_resolver)
+    end
+
+    it 'uses the resolver it is given' do
+      resolver = Banzai::ReferenceResolver.new
+
+      expect(described_class.new(reference_resolver: resolver).reference_resolver).to equal(resolver)
     end
   end
 end

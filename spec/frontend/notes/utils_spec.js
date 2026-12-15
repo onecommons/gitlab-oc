@@ -1,7 +1,6 @@
 import { sprintf } from '~/locale';
 import {
   updateNoteErrorMessage,
-  isSlashCommand,
   getNoteFormErrorMessages,
   shouldRenderAsDuoSystemNote,
   findStartedNoteForReply,
@@ -13,7 +12,7 @@ describe('note utils', () => {
   describe('updateNoteErrorMessage', () => {
     describe('with server error', () => {
       it('returns error message with server error', () => {
-        const error = 'error 1 and error 2';
+        const error = 'Error 1 and error 2';
         const errorMessage = updateNoteErrorMessage({ response: { data: { errors: error } } });
 
         expect(errorMessage).toEqual(sprintf(UPDATE_COMMENT_FORM.error, { reason: error }));
@@ -52,7 +51,7 @@ describe('note utils', () => {
       };
 
       expect(getNoteFormErrorMessages(response)).toEqual([
-        sprintf(COMMENT_FORM.error, { reason: 'something went wrong' }),
+        sprintf(COMMENT_FORM.error, { reason: 'Something went wrong' }),
       ]);
     });
 
@@ -78,7 +77,7 @@ describe('note utils', () => {
       };
 
       expect(getNoteFormErrorMessages(response, messages)).toEqual([
-        sprintf('Custom: %{reason}', { reason: 'custom error' }),
+        sprintf('Custom: %{reason}', { reason: 'Custom error' }),
       ]);
     });
 
@@ -93,27 +92,6 @@ describe('note utils', () => {
     });
   });
 
-  describe('isSlashCommand', () => {
-    it.each`
-      message                              | shouldBeSlashCommand
-      ${'/close'}                          | ${true}
-      ${'/label ~bug'}                     | ${true}
-      ${'/assign @user'}                   | ${true}
-      ${'This is not a slash command'}     | ${false}
-      ${'Messsage with a / in the middle'} | ${false}
-      ${' /not-a-command'}                 | ${false}
-      ${'\n\n/command'}                    | ${true}
-      ${''}                                | ${false}
-      ${null}                              | ${false}
-      ${undefined}                         | ${false}
-    `(
-      'when passed `$message` as a message parameter it returns `$shouldBeSlashCommand`',
-      ({ message, shouldBeSlashCommand } = {}) => {
-        expect(isSlashCommand(message)).toBe(shouldBeSlashCommand);
-      },
-    );
-  });
-
   describe('shouldRenderAsDuoSystemNote', () => {
     it.each`
       description                                      | note                                                                                                     | expected
@@ -122,6 +100,8 @@ describe('note utils', () => {
       ${'duo mention note despite comment-dots icon'}  | ${{ system: true, duo_session_status: 'running', system_note_icon_name: 'comment-dots', author: {} }}    | ${true}
       ${'duo code review progress note (bot author)'}  | ${{ system: true, author: { user_type: 'duo_code_review_bot' } }}                                        | ${true}
       ${'duo bot cross-reference note (comment-dots)'} | ${{ system: true, system_note_icon_name: 'comment-dots', author: { user_type: 'duo_code_review_bot' } }} | ${false}
+      ${'duo bot approval note (check)'}               | ${{ system: true, system_note_icon_name: 'check', author: { user_type: 'duo_code_review_bot' } }}        | ${false}
+      ${'duo bot approval note (error)'}               | ${{ system: true, system_note_icon_name: 'error', author: { user_type: 'duo_code_review_bot' } }}        | ${false}
       ${'plain system note'}                           | ${{ system: true, author: { user_type: 'human' } }}                                                      | ${false}
       ${'non-system note with duo_session_status'}     | ${{ system: false, duo_session_status: 'running', author: {} }}                                          | ${false}
       ${'undefined note'}                              | ${undefined}                                                                                             | ${false}

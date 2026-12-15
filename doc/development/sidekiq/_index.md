@@ -28,6 +28,12 @@ All workers should include `ApplicationWorker` instead of `Sidekiq::Worker`,
 which adds some convenience methods and automatically sets the queue based on
 the [routing rules](../../administration/sidekiq/processing_specific_job_classes.md#routing-rules).
 
+## Business logic
+
+Keep business logic out of workers.
+A worker loads records from the job arguments, calls a service, and adds job-specific data to the job log.
+For more information, see [reusing abstractions](../reusing_abstractions.md#worker).
+
 ## Cells compatibility
 
 GitLab.com is moving to a [Cells architecture](../cells/_index.md), where different organizations
@@ -165,7 +171,7 @@ To prevent system overload and ensure reliable operations, we strongly recommend
 [concurrency limit](worker_attributes.md#concurrency-limit) for all workers. Limiting the number of jobs each worker
 can schedule helps mitigate the risk of overwhelming the system, which could lead to severe incidents.
 
-This guidance applies both to .com and self-managed customers. A single worker scheduling thousands of jobs can easily disrupt the normal functioning of an SM instance.
+This guidance applies both to .com and GitLab Self-Managed customers. A single worker scheduling thousands of jobs can easily disrupt the normal functioning of an SM instance.
 
 > [!note]
 > If Sidekiq only has 20 threads and the limit for a specific job is 200 then it will never be able to hit this 200 concurrency so it will not be limited.
@@ -207,7 +213,7 @@ concurrency_limit -> { ApplicationSetting.current.some_feature_concurrent_sideki
 
 This approach also allows having separate limits for .com and GitLab Self-Managed instances. To achieve this, you can:
 
-1. Create a migration to add the configuration option with a default set to the self-managed limit.
+1. Create a migration to add the configuration option with a default set to the GitLab Self-Managed limit.
 1. In the same MR, ship a migration to update the limit for .com only.
 
 ### How to pick the limit
@@ -233,8 +239,6 @@ Sidekiq workers are deferred in two ways:
    up to a hard maximum of 30 minutes.
    A small random jitter (up to 10%) is subtracted from the doubled delay
    so that jobs deferred together do not retry at the same time.
-   The incremental delay is behind the `incremental_database_health_defer_delay` feature flag
-   (disabled by default).
 
    **Example**:
 
@@ -275,6 +279,51 @@ Sidekiq workers are deferred in two ways:
     end
    ```
 
+   By default, the middleware evaluates the indicators in
+   `Gitlab::Database::HealthStatus::DEFAULT_INDICATORS`:
+   `AutovacuumActiveOnTable`, `WriteAheadLog`, `PatroniApdex`, and `WalRate`.
+   To evaluate only some indicators, pass an array of indicator classes
+   with the `indicators:` argument.
+   `Gitlab::Database::HealthStatus::GLOBAL_INDICATORS` contains only the database-wide indicators:
+   `WriteAheadLog`, `PatroniApdex`, and `WalRate`.
+   Use it for workers that should not pause while autovacuum runs on their tables.
+   For example, `Projects::TransferWorker` uses it so that autovacuum on the `projects` table
+   does not defer transfers.
+   Only the autovacuum indicator uses `tables`, so `tables` has no effect when that
+   indicator is excluded.
+
+   **Example**:
+
+   ```ruby
+    defer_on_database_health_signal :gitlab_main, [:projects], 1.minute,
+      indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS
+   ```
+
+   `WriteAheadLog` returns a stop signal when too many write-ahead log segments
+   wait to be archived on the primary.
+   A worker that makes only a few small writes in each job can leave out `WriteAheadLog`,
+   because deferring the worker barely shortens this queue.
+   For example, `MergeRequests::ProcessDraftNotePublishedWorker` leaves it out so that
+   a long archive queue does not delay the to-do items and notifications for a published review.
+   Before you leave out `WriteAheadLog`:
+
+   - Measure the worker's writes, and add the counts to the merge request description.
+     In the Sidekiq logs, `db_main_write_count`, `db_ci_write_count`, and `db_sec_write_count`
+     count the write statements in each job.
+     One statement, such as a bulk insert, can write many rows.
+   - Request a database review.
+
+   **Example**:
+
+   ```ruby
+    defer_on_database_health_signal :gitlab_main, [:users], 1.minute,
+      indicators: [
+        Gitlab::Database::HealthStatus::Indicators::AutovacuumActiveOnTable,
+        Gitlab::Database::HealthStatus::Indicators::PatroniApdex,
+        Gitlab::Database::HealthStatus::Indicators::WalRate
+      ]
+   ```
+
    To control when deferral applies, for example to gate deferral behind a feature flag,
    the worker can override `defer_on_database_health_signal?`:
 
@@ -289,6 +338,7 @@ For deferred jobs, logs contain the following to indicate the source:
 - `job_status`: `deferred`
 - `job_deferred_by`: `feature_flag` or `database_health_check`
 - `deferred_count`: the number of times the job has been deferred
+- `deferred_mailer`: for email jobs (`ActionMailer::MailDeliveryJob`), the mailer and method, for example `Notify:new_note_email`
 
 ## Sidekiq Queues
 
@@ -501,7 +551,7 @@ Why this ordering?
 - **Flexibility**: Using hash parameters for non-core parameters allows adding new parameters without breaking compatibility
 
 > [!note]
-> This guideline applies to **new workers only**. Do not refactor existing workers to match this format,
+> This guideline applies to new workers only. Do not refactor existing workers to match this format,
 > as changing parameter order or structure can break compatibility with jobs already in the queue.
 > See [Sidekiq compatibility across updates](compatibility_across_updates.md) for more details.
 

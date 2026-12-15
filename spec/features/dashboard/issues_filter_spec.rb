@@ -76,8 +76,8 @@ RSpec.describe 'Dashboard Issues filtering', :js, feature_category: :planning_vi
       visit issues_dashboard_path(milestone_title: '', assignee_username: user.username)
       click_button 'Actions'
 
-      link = find_link('Subscribe to RSS feed')
-      params = CGI.parse(URI.parse(link[:href]).query)
+      link_href = wait_for('RSS feed link href') { find_link('Subscribe to RSS feed')[:href] }
+      params = CGI.parse(URI.parse(link_href).query)
       auto_discovery_link = find('link[type="application/atom+xml"]', visible: false)
       auto_discovery_params = CGI.parse(URI.parse(auto_discovery_link[:href]).query)
 

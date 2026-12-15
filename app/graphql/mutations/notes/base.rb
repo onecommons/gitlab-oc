@@ -22,6 +22,19 @@ module Mutations
 
       private
 
+      # Reuses the notes_create allowlist so one list exempts a user from both limits.
+      def verify_notes_update_rate_limit!
+        return unless ::Feature.enabled?(:notes_update_rate_limit, current_user)
+
+        allowlist = Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist
+
+        return unless ::Gitlab::ApplicationRateLimiter.throttled?(
+          :notes_update, scope: { user: current_user }, users_allowlist: allowlist
+        )
+
+        raise_resource_not_available_error! ::Gitlab::ApplicationRateLimiter.throttled_error_message
+      end
+
       def load_note(id)
         note = Gitlab::Graphql::Lazy.force(GitlabSchema.find_by_gid(id))
         # A missing record is a not-found error, so raise GraphQL::ExecutionError to match

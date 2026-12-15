@@ -176,6 +176,22 @@ RSpec.describe 'Query.project(fullPath).issue(iid)', feature_category: :team_pla
     end
   end
 
+  describe 'upvotes and downvotes' do
+    let(:issue_fields) { 'upvotes downvotes' }
+
+    before_all do
+      create(:award_emoji, name: 'thumbsup', awardable: issue)
+      create(:award_emoji, name: 'thumbsup_tone3', awardable: issue)
+      create(:award_emoji, name: 'thumbsdown_tone5', awardable: issue)
+    end
+
+    it 'counts every skin tone of the thumbs as a vote' do
+      post_query
+
+      expect(graphql_data_at(:project, :issue)).to include('upvotes' => 2, 'downvotes' => 1)
+    end
+  end
+
   describe '.workItemType' do
     let(:issue_fields) { 'workItemType { id name iconName }' }
 

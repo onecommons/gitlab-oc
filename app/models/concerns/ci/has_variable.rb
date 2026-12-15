@@ -4,6 +4,8 @@ module Ci
   module HasVariable
     extend ActiveSupport::Concern
 
+    MAX_KEY_LENGTH = 255
+
     # The following line is included in the models that include this concern.
     # It doesn't work in the concern itself, so is put here only for reference.
     # ignore_columns :value, remove_with: '19.1', remove_after: '2026-05-21' # https://gitlab.com/gitlab-org/gitlab/-/work_items/592747
@@ -17,7 +19,7 @@ module Ci
 
       validates :key,
         presence: true,
-        length: { maximum: 255 },
+        length: { maximum: MAX_KEY_LENGTH },
         format: { with: /\A[a-zA-Z0-9_]+\z/,
                   message: "can contain only letters, digits and '_'." }
 
@@ -36,8 +38,8 @@ module Ci
         super(new_key.to_s.strip)
       end
 
-      # OC Change -- deployment metadata oc-pages needs to query by value is
-      # stored in the clear; anything carrying a credential stays env_var.
+      # @note OC Change: deployment metadata oc-pages needs to query by value
+      #   is stored in the clear; anything carrying a credential stays env_var.
       def should_encrypt?
         variable_type != 'unencrypted_var'
       end

@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geoの同期と検証のエラーのトラブルシューティング
 description: "Geoの同期と検証の失敗のトラブルシューティングを行い、手動再試行手順、一括操作、エラー診断、データ整合性の復元について説明します。"
 ---

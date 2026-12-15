@@ -142,6 +142,45 @@ RSpec.describe 'getting an issue list for a group', feature_category: :team_plan
     end
   end
 
+  context 'when fetching issues from several projects' do
+    let_it_be(:group) { create(:group, :private) }
+    # A guest exercises the assignee check, which applies when the role alone does not grant an ability.
+    let_it_be(:guest) { create(:user, guest_of: group) }
+
+    let(:query) do
+      graphql_query_for(
+        'group',
+        { 'fullPath' => group.full_path },
+        query_graphql_field('issues', {}, 'nodes { id userPermissions { updateIssue adminIssue } }')
+      )
+    end
+
+    def create_issues_in_new_projects(count)
+      create_list(:project, count, :private, group: group).each { |project| create(:issue, project: project) }
+    end
+
+    # Two projects in the control, so it takes the same batch path as the larger page.
+    before_all do
+      create_issues_in_new_projects(2)
+    end
+
+    shared_examples 'loads access for all projects at once' do
+      it 'avoids N+1 queries', :use_sql_query_cache do
+        post_graphql(query, current_user: guest) # warm-up
+
+        control = ActiveRecord::QueryRecorder.new(skip_cached: false) { post_graphql(query, current_user: guest) }
+        expect_graphql_errors_to_be_empty
+
+        create_issues_in_new_projects(2)
+
+        expect { post_graphql(query, current_user: guest) }.not_to exceed_all_query_limit(control)
+        expect(graphql_data_at(:group, :issues, :nodes).size).to eq(4)
+      end
+    end
+
+    it_behaves_like 'loads access for all projects at once'
+  end
+
   def issues_ids
     graphql_dig_at(issues_data, :node, :id)
   end

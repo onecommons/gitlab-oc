@@ -11,7 +11,7 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
   let(:to_date) { Date.new(2023, 1, 1) }
 
   describe '#execute' do
-    let(:subject) { described_class.new(group: namespace_1, from: from_date, to: to_date, user: user) }
+    subject { described_class.new(group: namespace_1, from: from_date, to: to_date, user: user) }
 
     before do
       create(:project_data_transfer, project: project_1, date: '2022-01-01')
@@ -40,7 +40,8 @@ RSpec.describe DataTransfer::GroupDataTransferFinder, feature_category: :source_
 
     context 'when there are no results for specified namespace' do
       let_it_be(:namespace_2) { create(:group) }
-      let(:subject) { described_class.new(group: namespace_2, from: from_date, to: to_date, user: user) }
+
+      subject { described_class.new(group: namespace_2, from: from_date, to: to_date, user: user) }
 
       it 'returns nothing' do
         expect(subject.execute).to be_empty

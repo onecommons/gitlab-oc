@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Set up Postfix for incoming email
 description: Configure Postfix for incoming email.
 ---
@@ -145,7 +145,7 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
 1. Restart Postfix:
 
    ```shell
-   sudo /etc/init.d/postfix restart
+   sudo systemctl restart postfix
    ```
 
 1. Test the new setup:
@@ -204,7 +204,7 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
 1. The `courier-authdaemon` isn't started after installation. Without it, IMAP authentication fails:
 
    ```shell
-   sudo service courier-authdaemon start
+   sudo systemctl start courier-authdaemon
    ```
 
    You can also configure `courier-authdaemon` to start on boot:
@@ -244,7 +244,7 @@ Courier, which we install later to add IMAP authentication, requires mailboxes t
 1. Restart Postfix:
 
    ```shell
-   sudo service postfix restart
+   sudo systemctl restart postfix
    ```
 
 ## Test the final setup

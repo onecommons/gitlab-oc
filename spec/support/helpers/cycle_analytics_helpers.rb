@@ -230,6 +230,8 @@ module CycleAnalyticsHelpers
   end
 
   def new_dummy_job(user, project, environment)
+    pipeline = dummy_pipeline(project)
+
     create(:ci_build,
       :with_deployment,
       project: project,
@@ -238,8 +240,8 @@ module CycleAnalyticsHelpers
       ref: 'master',
       tag: false,
       name: 'dummy',
-      stage: 'dummy',
-      pipeline: dummy_pipeline(project),
+      ci_stage: create(:ci_stage, name: 'dummy', pipeline: pipeline),
+      pipeline: pipeline,
       protected: false)
   end
 

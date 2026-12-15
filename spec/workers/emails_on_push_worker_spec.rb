@@ -130,7 +130,7 @@ RSpec.describe EmailsOnPushWorker, :mailer, feature_category: :source_code_manag
         it "sends the mail to each of the recipients" do
           perform
 
-          expect(email_recipients).to contain_exactly(*recipients.split)
+          expect(email_recipients).to match_array(recipients.split)
         end
 
         it "only generates the mail once" do
@@ -146,10 +146,6 @@ RSpec.describe EmailsOnPushWorker, :mailer, feature_category: :source_code_manag
           before :context do
             @root_ca = generate_root
             @cert = generate_cert(signer_ca: @root_ca)
-          end
-
-          let(:root_certificate) do
-            Gitlab::X509::Certificate.new(@root_ca[:key], @root_ca[:cert])
           end
 
           let(:certificate) do
@@ -225,6 +221,149 @@ RSpec.describe EmailsOnPushWorker, :mailer, feature_category: :source_code_manag
           perform
 
           expect(email_recipients).to contain_exactly('non@dubplicate.com', 'Duplic@te.com')
+        end
+      end
+
+      context "with namespace outbound email limits", :clean_gitlab_redis_rate_limiting do
+        let_it_be_with_reload(:plan_limits) { create(:plan_limits, :default_plan) }
+
+        def addresses(count, prefix)
+          Array.new(count) { |i| "#{prefix}-#{i + 1}@example.com" }
+        end
+
+        def push_to(addresses)
+          ActionMailer::Base.deliveries.clear
+          subject.perform(project.id, addresses.join("\n"), data.stringify_keys)
+          email_recipients
+        end
+
+        context "with an hourly limit of 10 and a daily limit of 15" do
+          before do
+            plan_limits.update!(service_desk_outbound_emails_per_hour: 10, service_desk_outbound_emails_per_day: 15)
+          end
+
+          it "sends a large push to the first 10 only, leaving 5 of the daily budget once the hourly limit is lifted" do
+            big_push = addresses(30, 'big')
+
+            expect(push_to(big_push)).to eq(big_push.first(10))
+
+            plan_limits.update!(service_desk_outbound_emails_per_hour: 0)
+            next_push = addresses(10, 'next')
+
+            expect(push_to(next_push)).to eq(next_push.first(5))
+          end
+        end
+
+        context "with an hourly limit of 10" do
+          before do
+            plan_limits.update!(service_desk_outbound_emails_per_hour: 10)
+          end
+
+          it "sends a push only to the recipients that fit the hour's remaining budget" do
+            push_to(addresses(8, 'earlier'))
+            push = addresses(3, 'push')
+
+            expect(push_to(push)).to eq(push.first(2))
+          end
+
+          it "sends a push that exactly uses up the hour's remaining budget to everyone" do
+            push_to(addresses(8, 'earlier'))
+            push = addresses(2, 'push')
+
+            expect(push_to(push)).to eq(push)
+          end
+
+          it "sends nothing once the hour's budget is used up" do
+            push_to(addresses(10, 'earlier'))
+
+            expect(push_to(addresses(3, 'push'))).to be_empty
+          end
+        end
+
+        context "when both limits are 0" do
+          it "sends the push to every recipient" do
+            push = addresses(5, 'push')
+
+            expect(push_to(push)).to eq(push)
+          end
+        end
+      end
+    end
+
+    context "with rate limiting" do
+      let(:recipients) { 1.upto(3).map { |i| user.email.sub('@', "+#{i}@") }.join("\n") }
+
+      context "when the namespace is over its outbound email limit" do
+        before do
+          allow_next_instance_of(::Gitlab::Email::NamespaceRateLimiter) do |limiter|
+            allow(limiter).to receive(:allowed_recipients!).and_return([])
+          end
+        end
+
+        it "sends no mail", :aggregate_failures do
+          expect(Notify).not_to receive(:repository_push_email)
+
+          perform
+
+          expect(ActionMailer::Base.deliveries).to be_empty
+        end
+
+        it "passes the limiter every valid recipient" do
+          expect_next_instance_of(::Gitlab::Email::NamespaceRateLimiter) do |limiter|
+            expect(limiter).to receive(:allowed_recipients!).with(recipients.split).and_return([])
+          end
+
+          perform
+        end
+
+        it "builds the limiter scoped to the root namespace with the Email on Push buckets" do
+          expect(::Gitlab::Email::NamespaceRateLimiter).to receive(:new).with(
+            a_hash_including(
+              root_namespace: project.root_namespace,
+              hourly_bucket: :emails_on_push_outbound_emails_per_hour,
+              daily_bucket: :emails_on_push_outbound_emails_per_day
+            )
+          ).and_call_original
+
+          perform
+        end
+
+        # A Sidekiq retry re-runs perform, which recharges the batch rather
+        # than reusing a prior attempt's result. Pins that intended behaviour
+        # so a future change caching the limiter can't silently drop it.
+        #
+        it "charges the limiter again on every attempt" do
+          expect(::Gitlab::Email::NamespaceRateLimiter).to receive(:new).twice.and_call_original
+
+          2.times { subject.perform(project.id, recipients, data.stringify_keys) }
+        end
+      end
+
+      context "when the namespace is under its outbound email limit" do
+        before do
+          allow_next_instance_of(::Gitlab::Email::NamespaceRateLimiter) do |limiter|
+            allow(limiter).to receive(:allowed_recipients!) { |list| list }
+          end
+        end
+
+        it "sends mail to every recipient" do
+          perform
+
+          expect(email_recipients).to match_array(recipients.split)
+        end
+      end
+
+      context "when the limiter allows only some recipients" do
+        before do
+          allow_next_instance_of(::Gitlab::Email::NamespaceRateLimiter) do |limiter|
+            allow(limiter).to receive(:allowed_recipients!) { |list| list.first(2) }
+          end
+        end
+
+        it "sends mail only to the allowed recipients" do
+          perform
+
+          expect(email_recipients).to match_array(recipients.split.first(2))
         end
       end
     end

@@ -8,6 +8,7 @@ module Types
     present_using ::Deployments::DeploymentPresenter
 
     authorize :read_deployment
+    authorize_granular_token permissions: :read_deployment, boundary: :project, boundary_type: :project
 
     expose_permissions Types::PermissionTypes::Deployment
 

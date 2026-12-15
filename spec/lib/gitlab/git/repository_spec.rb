@@ -172,6 +172,60 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
       end
     end
 
+    describe 'contents that deviate from the defaults' do
+      def path_for(**kwargs)
+        repository.archive_metadata(
+          ref, storage_path, 'gitlab-git-test', format, append_sha: append_sha, path: path, **kwargs
+        )['ArchivePath']
+      end
+
+      it 'keeps the default archive on its existing path' do
+        expect(path_for).to eq(expected_path)
+        expect(path_for(include_lfs_blobs: true, exclude_paths: [])).to eq(expected_path)
+      end
+
+      it 'moves an archive without LFS blobs off the default path' do
+        expect(path_for(include_lfs_blobs: false)).not_to eq(expected_path)
+      end
+
+      it 'moves an archive with exclusions off the default path' do
+        expect(path_for(exclude_paths: %w[spec])).not_to eq(expected_path)
+      end
+
+      it 'separates the two attributes from each other' do
+        expect(path_for(include_lfs_blobs: false)).not_to eq(path_for(exclude_paths: %w[spec]))
+      end
+
+      it 'keeps the filename so Workhorse still derives the format from it' do
+        expect(File.basename(path_for(include_lfs_blobs: false))).to eq(expected_filename)
+      end
+
+      it 'stays at the depth the Workhorse archive cleaner sweeps' do
+        variant_path = path_for(include_lfs_blobs: false, exclude_paths: %w[spec docs])
+        depth = Pathname.new(variant_path).relative_path_from(Pathname.new(storage_path)).each_filename.count
+
+        expect(depth).to eq(Pathname.new(expected_path).relative_path_from(Pathname.new(storage_path))
+          .each_filename.count)
+        expect(depth).to eq(4)
+      end
+
+      it 'treats exclusions as a set, so ordering does not fragment the cache' do
+        expect(path_for(exclude_paths: %w[spec docs])).to eq(path_for(exclude_paths: %w[docs spec]))
+      end
+
+      it 'gives different exclusions different paths' do
+        expect(path_for(exclude_paths: %w[spec])).not_to eq(path_for(exclude_paths: %w[docs]))
+      end
+
+      it 'ignores duplicate exclusions, which do not change the archive' do
+        expect(path_for(exclude_paths: %w[spec spec docs])).to eq(path_for(exclude_paths: %w[docs spec]))
+      end
+
+      it 'treats a nil exclusion list as no exclusions' do
+        expect(path_for(exclude_paths: nil)).to eq(expected_path)
+      end
+    end
+
     context 'append_sha varies archive path and filename' do
       where(:append_sha, :ref, :expected_prefix) do
         sha = TestEnv::BRANCH_SHA['master']
@@ -400,6 +454,41 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     it { is_expected.to eq("<Gitlab::Git::Repository: #{project.full_path}>") }
   end
 
+  describe '#mvcc_reference_backend?' do
+    subject(:mvcc_reference_backend?) { repository.mvcc_reference_backend? }
+
+    where(:reference_backend, :expected) do
+      :REFERENCE_BACKEND_FILES    | false
+      :REFERENCE_BACKEND_REFTABLE | false
+      :REFERENCE_BACKEND_MVCC     | true
+    end
+
+    with_them do
+      before do
+        refs = Gitaly::RepositoryInfoResponse::ReferencesInfo.new(reference_backend: reference_backend)
+        allow(repository.gitaly_repository_client).to receive(:repository_info)
+                                                        .and_return(Gitaly::RepositoryInfoResponse.new(references: refs))
+      end
+
+      it { is_expected.to be(expected) }
+    end
+
+    context 'when the Gitaly call fails' do
+      before do
+        allow(repository.gitaly_repository_client).to receive(:repository_info)
+          .and_raise(GRPC::Unavailable)
+      end
+
+      it { is_expected.to be(false) }
+
+      it 'tracks the exception' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception).with(an_instance_of(GRPC::Unavailable))
+
+        mvcc_reference_backend?
+      end
+    end
+  end
+
   describe '#object_directory_size' do
     before do
       allow(repository.gitaly_repository_client)
@@ -616,6 +705,16 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     context 'check for local branches' do
       it { expect(repository.has_local_branches?).to be(true) }
     end
+
+    it 'memoizes the result until the cache is expired' do
+      repository.expire_has_local_branches_cache
+
+      expect(repository.gitaly_repository_client).to receive(:has_local_branches?).twice.and_call_original
+
+      2.times { repository.has_local_branches? }
+      repository.expire_has_local_branches_cache
+      repository.has_local_branches?
+    end
   end
 
   describe '#delete_branch' do
@@ -666,6 +765,19 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
       expect_any_instance_of(Gitlab::GitalyClient::RefService).not_to receive(:update_refs)
 
       repository.update_refs([])
+    end
+
+    # The client splits the list into requests of 100, and only the first may
+    # carry the repository.
+    it 'updates refs spanning more than one request' do
+      prefix = "refs/tmp/#{SecureRandom.hex}/"
+      references = Array.new(101) { |i| "#{prefix}batch-#{i}" }
+
+      repository.update_refs(
+        references.map { |ref| { old_sha: Gitlab::Git::SHA1_BLANK_SHA, new_sha: sha, reference: ref } }
+      )
+
+      expect(repository.list_refs([prefix]).size).to eq(references.size)
     end
   end
 
@@ -1221,33 +1333,6 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
         expect(commits.size).to eq(50)
       end
     end
-
-    context 'with message_regex' do
-      context 'which is valid' do
-        it 'returns a filtered list of commits' do
-          commits = repository.log(message_regex: 'changelog$')
-
-          expect(commits.size).to eq(2)
-          expect(commits.first).to eq(commit_with_new_name)
-          expect(commits.last).to eq(commit_with_old_name)
-        end
-      end
-
-      context 'which is invalid' do
-        it 'raises an argument error' do
-          expect { repository.log(message_regex: '[') }
-            .to raise_error(ArgumentError, 'Invalid message_regex pattern')
-        end
-      end
-
-      context 'which does not match any commits' do
-        it 'does not raise an error and returns an empty list' do
-          commits = repository.log(message_regex: 'fizz buzz fizzbuzz')
-
-          expect(commits.size).to eq(0)
-        end
-      end
-    end
   end
 
   describe '#blobs' do
@@ -1642,7 +1727,7 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
         end
       end
 
-      context 'with max_count' do
+      context 'with max_count and after' do
         it 'returns the number of commits up to the passed limit' do
           options = { revisions: 'master', max_count: 10, after: Time.iso8601('2013-03-03T20:15:01+00:00') }
 
@@ -1764,6 +1849,12 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
         names = repository.merged_branch_names(%w[feature])
 
         expect(names).to be_empty
+      end
+
+      it 'loads the default branch name once' do
+        expect(repository).to receive(:root_ref).once.and_call_original
+
+        repository.merged_branch_names(%w[merge-test])
       end
     end
 
@@ -2134,6 +2225,16 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     context 'without gitattributes' do
       it 'returns nil' do
         expect(repository.gitattribute("README.md", 'gitlab-language')).to be_nil
+      end
+    end
+
+    context 'when the repository does not exist' do
+      let_it_be(:project_without_repository) { create(:project) }
+      let(:repository) { project_without_repository.repository.raw }
+
+      it 'raises NoRepository' do
+        expect { repository.gitattribute("README.md", 'gitlab-language') }
+          .to raise_error(described_class::NoRepository)
       end
     end
   end
@@ -2855,6 +2956,14 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
     it_behaves_like 'wrapping gRPC errors', Gitlab::GitalyClient::CommitService, :get_patch_id do
       subject { repository.get_patch_id('HEAD~', 'HEAD') }
     end
+
+    it 'defaults to the whole-diff hash' do
+      expect(repository.get_patch_id('HEAD~', 'HEAD').length).to eq(64)
+    end
+
+    it 'forwards whole_diff_hash: false to the commit service' do
+      expect(repository.get_patch_id('HEAD~', 'HEAD', whole_diff_hash: false).length).to eq(40)
+    end
   end
 
   def create_remote_branch(remote_name, branch_name, source_branch_name)
@@ -2872,7 +2981,7 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
       expect { repository.disconnect_alternates }.not_to raise_error
     end
 
-    it 'can still access objects in the object pool' do
+    it 'can still access objects in the object pool', :skip_gitaly_mvcc do
       # Create a commit into a separate repository and fetch it into the object pool.
       # Writing directly to an object pool fails as we don't support them in the
       # authorization checks. Gitaly's pre-receive hook fails as a gl_repository is
@@ -3098,7 +3207,7 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
       it { is_expected.to be_nil }
     end
 
-    context 'when pool repository exists' do
+    context 'when pool repository exists', :skip_gitaly_mvcc do
       let!(:pool) { create(:pool_repository, :ready, source_project: project) }
 
       it { is_expected.to be_nil }
@@ -3220,6 +3329,23 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
 
       it 'returns an empty set' do
         expect(generated_files).to eq Set.new
+      end
+    end
+
+    context 'when an attributes revision is given' do
+      subject(:generated_files) { repository.detect_generated_files(base, head, paths, attributes_revision: head) }
+
+      before do
+        project.repository.update_file(
+          project.creator,
+          '.gitattributes',
+          "file1.txt gitlab-generated\n",
+          message: 'Mark file1.txt as generated',
+          branch_name: branch)
+      end
+
+      it 'reads the attributes from that revision' do
+        expect(generated_files).to contain_exactly('file1.txt')
       end
     end
 
@@ -3599,6 +3725,51 @@ RSpec.describe Gitlab::Git::Repository, feature_category: :source_code_managemen
             .to have_received(:list_commits)
             .with(['master'], a_hash_including(pagination_params: { page_token: 'page_token', limit: 1000 }))
         end
+      end
+    end
+
+    describe 'follow' do
+      let(:gitaly_commit_client) { repository.gitaly_commit_client }
+
+      before do
+        allow(gitaly_commit_client).to receive(:list_commits).and_call_original
+      end
+
+      it 'defaults follow to false' do
+        repository.list_commits(ref: 'master', path: 'files/ruby/popen.rb')
+
+        expect(gitaly_commit_client)
+          .to have_received(:list_commits)
+          .with(['master'], a_hash_including(follow: false))
+      end
+
+      it 'forwards follow: true without reverse or skip', :aggregate_failures do
+        repository.list_commits(ref: 'master', path: 'files/ruby/popen.rb', follow: true)
+
+        expect(gitaly_commit_client)
+          .to have_received(:list_commits)
+          .with(['master'], a_hash_including(follow: true, reverse: false))
+        expect(gitaly_commit_client)
+          .to have_received(:list_commits)
+          .with(['master'], hash_excluding(:skip))
+      end
+    end
+
+    describe 'trailers' do
+      # The tip of this ref carries a Signed-off-by trailer in its message.
+      let(:ref) { '6d394385cf567f80a8fd85055db1ab4c5295806f' }
+      let(:signed_off_by) { 'Dmitriy Zaporozhets <dmitriy.zaporozhets@gmail.com>' }
+
+      it 'returns no trailers by default' do
+        commit = repository.list_commits(ref: ref, pagination_params: { limit: 1 }).first
+
+        expect(commit.trailers).to eq({})
+      end
+
+      it 'parses the commit trailers when trailers is requested' do
+        commit = repository.list_commits(ref: ref, pagination_params: { limit: 1 }, trailers: true).first
+
+        expect(commit.trailers).to eq('Signed-off-by' => signed_off_by)
       end
     end
 

@@ -20,7 +20,7 @@ module Gitlab
 
     # Returns true if we should use the Admin area protected paths throttle
     def self.protected_paths_enabled?
-      self.settings.throttle_protected_paths_enabled?
+      settings.throttle_protected_paths_enabled?
     end
 
     def self.omnibus_protected_paths_present?
@@ -97,9 +97,60 @@ module Gitlab
       { limit: limit_proc, period: period_proc }
     end
 
+    # These count per actor and project, alongside the instance-wide throttles above, so
+    # an override is an extra ceiling rather than a replacement that would hand an actor
+    # a fresh bucket per project they own.
+    def self.throttle_unauthenticated_git_http_project_options
+      limit_proc = proc { |facts|
+        project_git_limit(:unauthenticated_git_http, fact: :unauthenticated_git_http_project, facts: facts,
+          default: settings.throttle_unauthenticated_git_http_requests_per_period)
+      }
+      period_proc = proc { |req| settings.throttle_unauthenticated_git_http_period_in_seconds.seconds }
+
+      { limit: limit_proc, period: period_proc }
+    end
+
+    def self.throttle_authenticated_git_http_project_options
+      limit_proc = proc { |facts|
+        project_git_limit(:authenticated_git_http, fact: :authenticated_git_http_project, facts: facts,
+          default: settings.throttle_authenticated_git_http_requests_per_period)
+      }
+      period_proc = proc { |req| settings.throttle_authenticated_git_http_period_in_seconds.seconds }
+
+      { limit: limit_proc, period: period_proc }
+    end
+
+    def self.throttle_authenticated_git_lfs_project_options
+      limit_proc = proc { |facts|
+        project_git_limit(:authenticated_git_lfs, fact: :authenticated_git_lfs_project, facts: facts,
+          default: settings.throttle_authenticated_git_lfs_requests_per_period)
+      }
+      period_proc = proc { |req| settings.throttle_authenticated_git_lfs_period_in_seconds.seconds }
+
+      { limit: limit_proc, period: period_proc }
+    end
+
+    # The overridden limit, from the request's Labkit facts. The matching rule already
+    # gated on `fact`; anything else gets the instance default, so the limit can't
+    # activate without the matching key.
+    def self.project_git_limit(throttle, fact:, facts:, default:)
+      override_key = facts.is_a?(Hash) && facts[fact]
+      return default unless override_key
+
+      ::Gitlab::RateLimit::ProjectThrottleLimits.limit_for_key(throttle, override_key, default: default)
+    end
+    private_class_method :project_git_limit
+
     def self.throttle_authenticated_dependency_proxy_options
       limit_proc = proc { |req| settings.throttle_authenticated_dependency_proxy_requests_per_period }
       period_proc = proc { |req| settings.throttle_authenticated_dependency_proxy_period_in_seconds.seconds }
+
+      { limit: limit_proc, period: period_proc }
+    end
+
+    def self.throttle_authenticated_mcp_options
+      limit_proc = proc { |req| settings.throttle_authenticated_mcp_requests_per_period }
+      period_proc = proc { |req| settings.throttle_authenticated_mcp_period_in_seconds.seconds }
 
       { limit: limit_proc, period: period_proc }
     end

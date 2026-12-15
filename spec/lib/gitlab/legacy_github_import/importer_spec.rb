@@ -35,7 +35,7 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
       body: 'Please pull these awesome changes',
       head: source_branch,
       base: target_branch,
-      assignee: nil,
+      assignees: [],
       user: octocat,
       created_at: created_at,
       updated_at: updated_at,
@@ -65,7 +65,7 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
       body: 'Please pull these awesome changes',
       head: source_branch,
       base: target_branch,
-      assignee: nil,
+      assignees: [],
       user: octocat,
       created_at: created_at,
       updated_at: updated_at,
@@ -114,7 +114,7 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
       state: 'open',
       title: 'Found a bug',
       body: "I'm having a problem with this.",
-      assignee: nil,
+      assignees: [],
       user: octocat,
       comments: 0,
       pull_request: nil,
@@ -133,7 +133,7 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
       state: 'open',
       title: nil,
       body: "I'm having a problem with this.",
-      assignee: nil,
+      assignees: [],
       user: octocat,
       comments: 0,
       pull_request: nil,
@@ -512,7 +512,7 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
       end
 
       it 'returns true' do
-        expect(subject.execute).to eq true
+        expect(subject.execute).to be true
       end
 
       it 'does not raise an error' do
@@ -586,8 +586,8 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
 
     describe '#clean_up_restored_branches' do
       before do
-        allow(gh_pull_request).to receive(:source_branch_exists?).at_least(:once) { false }
-        allow(gh_pull_request).to receive(:target_branch_exists?).at_least(:once) { false }
+        allow(gh_pull_request).to receive(:source_branch_exists?).at_least(:once).and_return(false)
+        allow(gh_pull_request).to receive(:target_branch_exists?).at_least(:once).and_return(false)
       end
 
       context 'when pull request stills open' do
@@ -663,6 +663,14 @@ RSpec.describe Gitlab::LegacyGithubImport::Importer, :clean_gitlab_redis_shared_
         allow(Gitlab::HTTP_V2::UrlBlocker)
           .to receive(:validate!)
           .and_return([validated_url, 'try.gitea.io'])
+
+        expect(importer.send(:get_resolved_address, url)).to eq('93.184.216.34')
+      end
+
+      it 'returns the hostname of the validated URL for a git:// URL' do
+        allow(Gitlab::HTTP_V2::UrlBlocker)
+          .to receive(:validate!)
+          .and_return([Addressable::URI.parse('git://93.184.216.34/foo/group/project.wiki.git'), 'try.gitea.io'])
 
         expect(importer.send(:get_resolved_address, url)).to eq('93.184.216.34')
       end

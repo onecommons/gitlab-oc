@@ -1,5 +1,4 @@
 #import "~/graphql_shared/fragments/page_info.fragment.graphql"
-#import "./work_item_widgets.fragment.graphql"
 #import "ee_else_ce/work_items/list/graphql/work_items_list_features.fragment.graphql"
 
 # @feature_category: portfolio_management
@@ -27,7 +26,6 @@ query getWorkItemsFull(
   $milestoneWildcardId: MilestoneWildcardId
   $myReactionEmoji: String
   $subscribed: SubscriptionStatus
-  $types: [IssueType!]
   $updatedAfter: Time
   $updatedBefore: Time
   $workItemTypeIds: [WorkItemsTypeID!]
@@ -39,16 +37,17 @@ query getWorkItemsFull(
   $in: [IssuableSearchableField!]
   $not: NegatedWorkItemFilterInput
   $or: UnionedWorkItemFilterInput
+  $ids: [WorkItemID!]
   $afterCursor: String
   $beforeCursor: String
   $firstPageSize: Int
   $lastPageSize: Int
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
     name
     workItems(
+      ids: $ids
       iid: $iid
       excludeProjects: $excludeProjects
       excludeGroupWorkItems: $excludeGroupWorkItems
@@ -71,7 +70,6 @@ query getWorkItemsFull(
       milestoneWildcardId: $milestoneWildcardId
       myReactionEmoji: $myReactionEmoji
       subscribed: $subscribed
-      types: $types
       updatedAfter: $updatedAfter
       updatedBefore: $updatedBefore
       workItemTypeIds: $workItemTypeIds
@@ -93,54 +91,13 @@ query getWorkItemsFull(
       }
       nodes {
         id
-        iid
-        author {
-          id
-          avatarUrl
-          name
-          username
-          webUrl
-          webPath
-        }
-        closedAt
         confidential
-        createdAt
         externalAuthor
         hidden
-        namespace {
-          id
-          fullPath
-        }
-        reference(full: true)
-        state
-        title
-        titleHtml
-        updatedAt
         userDiscussionsCount
-        webUrl
-        webPath
-        widgets(
-          onlyTypes: [
-            ASSIGNEES
-            AWARD_EMOJI
-            MILESTONE
-            START_AND_DUE_DATE
-            TIME_TRACKING
-            LINKED_ITEMS
-            DEVELOPMENT
-            HIERARCHY
-          ]
-        ) @skip(if: $useWorkItemFeatures) {
-          type
-          ...WorkItemWidgets
-        }
-        features @include(if: $useWorkItemFeatures) {
+
+        features {
           ...WorkItemsListFeatures
-        }
-        workItemType {
-          id
-          name
-          iconName
         }
       }
     }

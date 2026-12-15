@@ -21,9 +21,9 @@ module WebHooks
       def authorized?
         case web_hook_log.web_hook.type
         when 'ServiceHook'
-          current_user.can?(:admin_integrations, web_hook_log.web_hook.integration)
+          Ability.allowed?(current_user, :update_integration, web_hook_log.web_hook.integration)
         else
-          current_user.can?(:admin_web_hook, web_hook_log.web_hook)
+          Ability.allowed?(current_user, :resend_webhook_event, web_hook_log.web_hook)
         end
       end
 

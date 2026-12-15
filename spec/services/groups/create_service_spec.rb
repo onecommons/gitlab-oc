@@ -220,13 +220,22 @@ RSpec.describe Groups::CreateService, '#execute', feature_category: :groups_and_
         it_behaves_like 'creating a group'
       end
 
-      context 'when user can not create the group' do
-        it_behaves_like 'does not create a group'
+      context 'when user is not an organization user' do
+        context 'when creating a top-level group' do
+          it_behaves_like 'does not create a group'
 
-        it 'returns an error and does not set organization_id' do
-          expect(created_group.errors[:organization_id].first)
-            .to eq(s_("CreateGroup|You don't have permission to create a group in the provided organization."))
-          expect(created_group.organization_id).to be_nil
+          it 'returns an error and does not set organization_id' do
+            expect(created_group.errors[:organization_id].first)
+              .to eq(s_("CreateGroup|You don't have permission to create a group in the provided organization."))
+            expect(created_group.organization_id).to be_nil
+          end
+        end
+
+        context 'when creating a subgroup' do
+          let_it_be(:parent_group) { create(:group, organization: organization, owners: user) }
+          let(:extra_params) { { parent_id: parent_group.id, organization_id: organization.id } }
+
+          it_behaves_like 'creating a group'
         end
       end
 
@@ -346,7 +355,9 @@ RSpec.describe Groups::CreateService, '#execute', feature_category: :groups_and_
   end
 
   context 'when an instance-level instance specific integration' do
-    let_it_be(:instance_specific_integration) { create(:beyond_identity_integration, :instance) }
+    let_it_be(:instance_specific_integration) do
+      create(:beyond_identity_integration, :instance, organization: organization)
+    end
 
     it 'creates integration inheriting from the instance level integration' do
       expect(created_group.integrations.count).to eq(1)
@@ -371,13 +382,27 @@ RSpec.describe Groups::CreateService, '#execute', feature_category: :groups_and_
 
   context 'with an active instance-level integration' do
     let_it_be(:instance_integration) do
-      create(:confluence_integration, :instance, confluence_url: 'https://instance.atlassian.net/wiki')
+      create(:confluence_integration, :instance, confluence_url: 'https://instance.atlassian.net/wiki',
+        organization: organization)
     end
 
     it 'creates a service from the instance-level integration' do
       expect(created_group.integrations.count).to eq(1)
       expect(created_group.integrations.first.confluence_url).to eq(instance_integration.confluence_url)
       expect(created_group.integrations.first.inherit_from_id).to eq(instance_integration.id)
+    end
+
+    context 'when the instance-level integration belongs to another organization' do
+      let(:group_params) do
+        { path: 'group_path', visibility_level: Gitlab::VisibilityLevel::PUBLIC,
+          organization_id: other_organization.id }
+      end
+
+      let_it_be(:other_organization) { create(:organization, users: [user]) }
+
+      it 'does not create a service from it' do
+        expect(created_group.integrations).to be_empty
+      end
     end
 
     context 'with an active group-level integration' do
@@ -521,6 +546,25 @@ RSpec.describe Groups::CreateService, '#execute', feature_category: :groups_and_
 
       it 'expects namespace setting to be false by default' do
         expect(created_group.namespace_settings.require_sha_for_merge).to be(false)
+      end
+    end
+  end
+
+  context 'with crm_source_group_id' do
+    let_it_be(:source_group) { create(:group, :private) }
+    let(:extra_params) { { crm_source_group_id: source_group.id } }
+
+    it 'does not set a contact source the user cannot read contacts in' do
+      expect(created_group.crm_settings&.source_group_id).to be_nil
+    end
+
+    context 'when the user can read contacts in the source group' do
+      before_all do
+        source_group.add_reporter(user)
+      end
+
+      it 'sets the contact source' do
+        expect(created_group.crm_settings.source_group_id).to eq(source_group.id)
       end
     end
   end

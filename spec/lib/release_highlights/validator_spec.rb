@@ -80,7 +80,17 @@ RSpec.describe ReleaseHighlights::Validator, feature_category: :activation do
   describe 'when validating all files' do
     # Permit DNS requests to validate all URLs in the YAML files
     it 'they should have no errors', :permit_dns do
+      resolve_each_lookup_once
+
       expect(described_class.validate_all!).to be_truthy, described_class.error_message
+    end
+  end
+
+  def resolve_each_lookup_once
+    lookups = {}
+
+    allow(Addrinfo).to receive(:getaddrinfo).and_wrap_original do |original, *args, **kwargs|
+      lookups[[args, kwargs]] ||= original.call(*args, **kwargs)
     end
   end
 end

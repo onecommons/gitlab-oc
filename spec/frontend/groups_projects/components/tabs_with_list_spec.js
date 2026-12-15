@@ -24,7 +24,11 @@ import {
   ROOT_ROUTE_NAME,
   STARRED_TAB,
 } from '~/projects/your_work/constants';
-import { GROUPS_SHOW_TABS, SUBGROUPS_AND_PROJECTS_TAB } from '~/groups/show/constants';
+import {
+  GROUPS_SHOW_TABS,
+  SHARED_PROJECTS_TAB,
+  SUBGROUPS_AND_PROJECTS_TAB,
+} from '~/groups/show/constants';
 import {
   FILTERED_SEARCH_TOKEN_LANGUAGE,
   FILTERED_SEARCH_TOKEN_MIN_ACCESS_LEVEL,
@@ -741,6 +745,32 @@ describe('TabsWithList', () => {
     it('falls back to defaultSortOption prop descending order', () => {
       expect(findTabView().props()).toMatchObject({
         sort: `${SORT_OPTION_CREATED.value}_${SORT_DIRECTION_DESC}`,
+      });
+    });
+  });
+
+  describe('tab links', () => {
+    it('links each tab to its route so it can be opened in a new browser tab', async () => {
+      await createComponent();
+
+      expect(findTabByName(PERSONAL_TAB.text).attributes('href')).toBe(
+        '/dashboard/projects/personal',
+      );
+    });
+
+    describe('when gon.relative_url_root is set and a route param has `/` in it', () => {
+      useConfigurePathHelpers('/gitlab');
+
+      it('includes the relative url and decodes the param', async () => {
+        await createComponent({
+          propsData: { tabs: GROUPS_SHOW_TABS },
+          createRouter: groupsShowCreateRouter,
+          route: { name: SUBGROUPS_AND_PROJECTS_TAB.value, params: { group: 'foo/bar/baz' } },
+        });
+
+        expect(findTabByName(SHARED_PROJECTS_TAB.text).attributes('href')).toBe(
+          '/gitlab/groups/foo/bar/baz/-/shared',
+        );
       });
     });
   });

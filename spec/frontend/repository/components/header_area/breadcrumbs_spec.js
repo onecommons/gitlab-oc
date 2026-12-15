@@ -4,6 +4,7 @@ import { GlBreadcrumb } from '@gitlab/ui';
 import { shallowMount } from '@vue/test-utils';
 import Breadcrumbs from '~/repository/components/header_area/breadcrumbs.vue';
 import projectPathQuery from '~/repository/queries/project_path.query.graphql';
+import projectShortPathQuery from '~/repository/queries/project_short_path.query.graphql';
 import createApolloProvider from 'helpers/mock_apollo_helper';
 
 const defaultMockRoute = {
@@ -11,18 +12,14 @@ const defaultMockRoute = {
 };
 
 const TEST_PROJECT_PATH = 'test-project/path';
+const TEST_PROJECT_SHORT_PATH = 'path';
 
 Vue.use(VueApollo);
 
 describe('Repository breadcrumbs component', () => {
   let wrapper;
 
-  const factory = ({
-    currentPath,
-    extraProps = {},
-    mockRoute = {},
-    projectRootPath = TEST_PROJECT_PATH,
-  } = {}) => {
+  const factory = ({ currentPath, mockRoute = {}, mountOptions = {} } = {}) => {
     const apolloProvider = createApolloProvider();
 
     apolloProvider.clients.defaultClient.cache.writeQuery({
@@ -31,15 +28,15 @@ describe('Repository breadcrumbs component', () => {
         projectPath: TEST_PROJECT_PATH,
       },
     });
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: projectShortPathQuery,
+      data: { projectShortPath: TEST_PROJECT_SHORT_PATH },
+    });
 
     wrapper = shallowMount(Breadcrumbs, {
       apolloProvider,
-      provide: {
-        projectRootPath,
-      },
       propsData: {
         currentPath,
-        ...extraProps,
       },
       mocks: {
         $route: {
@@ -47,6 +44,7 @@ describe('Repository breadcrumbs component', () => {
           ...mockRoute,
         },
       },
+      ...mountOptions,
     });
   };
 
@@ -64,24 +62,7 @@ describe('Repository breadcrumbs component', () => {
       items: [
         {
           path: '/',
-          text: '',
-          to: '/-/tree',
-        },
-      ],
-    });
-  });
-
-  it('renders the correct breadcrumbs for an instance with relative URL', () => {
-    factory({
-      projectRootPath: 'repo/test-project/path',
-    });
-
-    expect(findGLBreadcrumb().exists()).toBe(true);
-    expect(findGLBreadcrumb().props()).toMatchObject({
-      items: [
-        {
-          path: '/',
-          text: '',
+          text: TEST_PROJECT_SHORT_PATH,
           to: '/-/tree',
         },
       ],
@@ -119,6 +100,18 @@ describe('Repository breadcrumbs component', () => {
       expect(findGLBreadcrumb().attributes('data-current-path')).toBe(expectedPath);
     },
   );
+
+  it('renders data-current-path inside the `.js-repo-breadcrumbs` element used by the find-file shortcut', () => {
+    factory({
+      currentPath: 'foo/bar/index.js',
+      mockRoute: { name: 'blobPath' },
+      mountOptions: { attrs: { class: 'js-repo-breadcrumbs' } },
+    });
+
+    expect(
+      wrapper.element.querySelector('.js-repo-breadcrumbs [data-current-path]').dataset.currentPath,
+    ).toBe('foo/bar');
+  });
 
   describe('copy-to-clipboard icon button', () => {
     it.each`

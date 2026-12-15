@@ -7,6 +7,8 @@ module Types
     graphql_name 'DeploymentTag'
     description 'Tags for a given deployment'
 
+    authorize_granular_token parent_authorizes: :read_deployment
+
     field :name,
       GraphQL::Types::String,
       description: 'Name of the git tag.'

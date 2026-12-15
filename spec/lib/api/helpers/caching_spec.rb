@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching do
+RSpec.describe API::Helpers::Caching, :use_clean_rails_redis_caching, feature_category: :api do
   subject(:instance) { Class.new.include(described_class, Grape::DSL::Headers).new }
 
   let_it_be(:project) { create(:project) }

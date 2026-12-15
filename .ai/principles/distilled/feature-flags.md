@@ -1,6 +1,6 @@
 ---
-source_checksum: 2269df72ed803ec8
-distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
+source_checksum: e63bc5d42863800c
+distilled_at_sha: afe7e52b56c35810bcdf48113e8db76b04c90341
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -19,12 +19,14 @@ distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
 - DO NOT use a feature flag name that matches a licensed feature name (causes naming collision); add a dedicated flag under a different name and check both explicitly.
 - DO NOT use percentage-of-time rollout; use `Feature.current_request` as actor with percentage-of-actors instead.
 - Use `group.root_ancestor` as the actor when flag state must be consistent across an entire group hierarchy.
+- Use a `Namespace` actor when the feature applies to any kind of namespace, including both groups and user namespaces.
 - DO NOT mix different actor types across invocations of `Feature.enabled?` for the same flag unless you are certain it won't cause inconsistent results within a request.
 - Use `:instance` as the actor only when a feature is tied to an entire instance and no other actor type applies.
 - DO NOT evaluate feature flags inside cycles where one flag's evaluation triggers another; always access values through `Feature.enabled?` and avoid `Feature.get`.
 - Assign the `~"feature flag"` label to MRs that introduce, update state of, or remove a feature flag.
 - Use the feature flag in the same MR that introduces it to avoid breaking the default branch (`rspec:feature-flags` job).
 - Enable feature flags only for a specific group/project/user before enabling broadly; DO NOT enable for a public project like `gitlab-org/gitlab` if there is no documentation.
+- Make the flag value change the only change in an MR when removing a flag over multiple MRs; keep both flag states fully functional while the flag exists.
 
 ### Naming
 
@@ -41,7 +43,8 @@ distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
 - DO NOT define the same feature flag in both FOSS and EE; define it in one location only.
 - Set `default_enabled: false` for `gitlab_com_derisk`, `wip`, and `experiment` types (setting it to `true` has no effect or is forbidden for these types).
 - Document `beta` and `ops` type flags in the [All feature flags in GitLab](https://docs.gitlab.com/administration/feature_flags/list/) page; for `ops` flags, also maintain an associated operational runbook describing when the flag can be used.
-- Create a rollout issue from the Feature Flag Roll Out template for `gitlab_com_derisk` and `beta` flags.
+- Create a rollout issue from the Feature Flag Roll Out template for `gitlab_com_derisk` and `beta` flags; create it only once (via the `bin/feature-flag` prompt form) and DO NOT create a duplicate from the same template through the API or another tool.
+- Pass `--type` and `--group` when running `bin/feature-flag --non-interactive`; when it writes the rollout issue description to a file instead of creating the issue, create the issue once from that file and set `rollout_issue_url` in the YAML definition.
 - Optionally add a `.patch` file alongside the YAML to enable automated removal via `gitlab-housekeeper`.
 - Set `log_state_changes: true` in the YAML definition when you need to log feature flag state changes (searchable in Kibana via `json.feature_flag_states`).
 
@@ -61,6 +64,7 @@ distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
 - Use `Project.actor_from_id(project_id)` instead of `Project.find(project_id)` when the model is only needed for the feature flag check.
 - For feature flags without a YAML definition (only `experiment`, `worker`, `undefined` types), pass `type:` explicitly to `Feature.enabled?`, `Feature.disabled?`, and `push_frontend_feature_flag`.
 - Include `FeatureGate` in any model that needs to be used as a feature flag actor.
+- Define feature groups statically in `lib/feature.rb` (`.register_feature_groups`); their implementation can be dynamic.
 
 ### Frontend Usage
 
@@ -84,14 +88,13 @@ distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
 
 ### Tests
 
-- DO NOT stub feature flags to `true` — they are enabled by default in the test environment.
-- Use `stub_feature_flags(flag_name: false)` to test the disabled state; place the stub in a `before` hook within a self-contained context.
-- Include automated tests for both enabled and disabled states of every feature flag.
+- Include automated tests for all code affected by a feature flag for both enabled and disabled states. In Rails tests, use the default enabled state without a stub or dedicated context, and put `stub_feature_flags(flag_name: false)` in a `before` hook inside a self-contained disabled context. Exception: explicitly enable a flag that is disabled in `spec/spec_helper.rb`.
+- End-to-end (QA) tests do NOT enable feature flags by default; use the separate API-based process to toggle flags there.
 - Prefer `stub_feature_flags` over `Feature.enable*` for test setup; use `Feature.enable_percentage_of_time` or `Feature.enable_percentage_of_actors` only when testing percentage rollout behavior.
 - Use `have_pushed_frontend_feature_flags` matcher to verify `push_frontend_feature_flag` added the flag to HTML.
 - Use `stub_feature_flag_gate` to create a custom actor for actor-specific flag testing in specs.
 - DO NOT use `stub_feature_flags: false` unless specifically testing Flipper's interaction with `ActiveRecord`.
-- Be aware that end-to-end (QA) tests do NOT enable feature flags by default; use the API-based process for toggling flags in E2E tests.
+- Add the `:log_feature_flag_states` metadata to specs that expect `Feature.logged_states` or the `feature_flag_states` log field to contain flag states (RSpec does not log them by default).
 
 ### Experiments
 
@@ -102,6 +105,8 @@ distilled_at_sha: f22602e37afb92eb7028b601a922ebde417df6e4
 
 - Use `run_sidekiq_jobs_{WorkerName}` (worker-type flag) to defer Sidekiq jobs during incidents; remove the flag after the worker is deemed safe.
 - Use `drop_sidekiq_jobs_{WorkerName}` only when jobs are certain to not need future processing; note it takes precedence over `run_sidekiq_jobs_{WorkerName}`.
+- Use the wrapped job class as `{WorkerName}` for ActiveJob. A flag on `ActionMailer::MailDeliveryJob` affects every `deliver_later` email. To defer only one mailer or method, disable `run_sidekiq_jobs_{MailerClass}` or `run_sidekiq_jobs_{MailerClass}:{method}`, then remove the flag to resume delivery. Check Sidekiq logs for deferred jobs to catch misspelled names.
+- DO NOT use mailer-specific flags for `deliver_now` or to drop mail. Pause the worker itself when it sends mail synchronously. No flag can defer mail sent directly in a web request. `drop_sidekiq_jobs_ActionMailer::MailDeliveryJob` takes precedence over a mailer-specific pause.
 
 ### Migration to Application Settings
 

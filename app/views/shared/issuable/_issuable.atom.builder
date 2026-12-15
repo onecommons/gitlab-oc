@@ -10,8 +10,11 @@ builder.author do
 end
 
 builder.summary issuable.title
-builder.content markdown_field(issuable, :description), type: 'html' if issuable.description
-builder.milestone issuable.milestone.title if issuable.milestone
+builder.content atom_markdown_field(issuable, :description), type: 'html' if issuable.description
+
+if issuable.milestone && can?(current_user, :read_milestone, issuable.milestone)
+  builder.milestone issuable.milestone.title
+end
 
 unless issuable.labels.empty?
   builder.labels do

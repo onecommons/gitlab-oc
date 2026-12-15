@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Auth::Result do
+RSpec.describe Gitlab::Auth::Result, feature_category: :system_access do
   let_it_be(:actor) { create(:user) }
 
   subject(:result) { described_class.new(actor, nil, nil, []) }
@@ -28,6 +28,13 @@ RSpec.describe Gitlab::Auth::Result do
 
     it 'does not return auth_user' do
       expect(result.auth_user).to be_nil
+    end
+  end
+
+  describe '#iam_revocation_check_failed?' do
+    it 'is true only for IAM_REVOCATION_CHECK_FAILED' do
+      expect(described_class::IAM_REVOCATION_CHECK_FAILED).to be_iam_revocation_check_failed.and(be_failed)
+      expect(described_class::EMPTY).not_to be_iam_revocation_check_failed
     end
   end
 
@@ -65,6 +72,71 @@ RSpec.describe Gitlab::Auth::Result do
 
       it 'returns the token' do
         expect(result.personal_access_token).to eq(pat)
+      end
+    end
+  end
+
+  describe '#oauth_access_token' do
+    context 'when a token is not present' do
+      it 'returns nil' do
+        expect(result.oauth_access_token).to be_nil
+      end
+    end
+
+    context 'when a token is present' do
+      let(:oauth_access_token) { build(:oauth_access_token) }
+
+      subject(:result) { described_class.new(actor, nil, nil, [], oauth_access_token: oauth_access_token) }
+
+      it 'returns the token' do
+        expect(result.oauth_access_token).to eq(oauth_access_token)
+      end
+    end
+  end
+
+  describe '#ci_job' do
+    context 'when a job is not present' do
+      it 'returns nil' do
+        expect(result.ci_job).to be_nil
+      end
+    end
+
+    context 'when a job is present' do
+      let(:ci_job) { build(:ci_build) }
+
+      subject(:result) { described_class.new(actor, nil, :build, [], ci_job: ci_job) }
+
+      it 'returns the job' do
+        expect(result.ci_job).to eq(ci_job)
+      end
+    end
+  end
+
+  describe '#access_token' do
+    let(:pat) { build(:personal_access_token) }
+    let(:oauth_access_token) { build(:oauth_access_token) }
+
+    context 'when no token is present' do
+      it 'returns nil' do
+        expect(result.access_token).to be_nil
+      end
+    end
+
+    context 'when only an OAuth access token is present' do
+      subject(:result) { described_class.new(actor, nil, nil, [], oauth_access_token: oauth_access_token) }
+
+      it 'returns the OAuth access token' do
+        expect(result.access_token).to eq(oauth_access_token)
+      end
+    end
+
+    context 'when both tokens are present' do
+      subject(:result) do
+        described_class.new(actor, nil, nil, [], personal_access_token: pat, oauth_access_token: oauth_access_token)
+      end
+
+      it 'returns the personal access token' do
+        expect(result.access_token).to eq(pat)
       end
     end
   end
@@ -129,18 +201,6 @@ RSpec.describe Gitlab::Auth::Result do
       result = described_class.new(nil, nil, :ci, nil)
 
       expect(result.gitlab_shell?).to be false
-    end
-  end
-
-  describe '#can?' do
-    it 'returns if actor can do perform given action on given project' do
-      expect(actor).to receive(:can?).with(:push_code).and_return(true)
-      expect(result.can?(:push_code)).to be_truthy
-    end
-
-    it 'returns if actor cannot do perform given action on given project' do
-      expect(actor).to receive(:can?).with(:push_code).and_return(false)
-      expect(result.can?(:push_code)).to be_falsey
     end
   end
 end

@@ -7,6 +7,14 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
 
   it_behaves_like 'a container registry auth service'
 
+  describe '.access_metadata' do
+    context 'when the path does not match an existing project' do
+      it 'returns no project metadata' do
+        expect(described_class.access_metadata(path: 'unknown-group/unknown-project')).to eq({})
+      end
+    end
+  end
+
   describe '#execute with a granular (fine-grained) personal access token' do
     let_it_be(:rsa_key) { OpenSSL::PKey::RSA.generate(3072) }
     let_it_be(:user) { create(:user) }
@@ -149,7 +157,6 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
         allow(instance).to receive(:key).and_return(rsa_key)
       end
 
-      stub_feature_flags(granular_personal_access_tokens: true)
       ::NamespaceSetting.find_by!(namespace_id: group.id).update!(
         enforce_granular_tokens: true,
         granular_tokens_enforced_after: Date.current
@@ -187,10 +194,6 @@ RSpec.describe Auth::ContainerRegistryAuthenticationService, feature_category: :
       allow_next_instance_of(JSONWebToken::RSAToken) do |instance|
         allow(instance).to receive(:key).and_return(rsa_key)
       end
-
-      # Granular tokens are enabled globally, but the namespace does not enforce
-      # them, so a legacy PAT must keep pulling as before (no regression).
-      stub_feature_flags(granular_personal_access_tokens: true)
     end
 
     it 'authorizes the pull because granular tokens are not enforced' do

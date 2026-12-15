@@ -42,7 +42,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
     include_examples 'service error', message: 'User cannot copy design collection to issue'
 
     context 'when the user also has permission to admin the target issue' do
-      let(:target_repository) { target_issue.project.design_repository }
+      let(:target_repository) { DesignManagement.repository_for(target_issue.project) }
 
       before do
         target_issue.project.add_reporter(user)
@@ -196,6 +196,13 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
             .and change { target_issue.project.lfs_objects_projects.count }.by(3)
           end
 
+          it 'sets oid on the newly linked rows' do
+            subject
+
+            new_links = target_issue.project.lfs_objects_projects.where(repository_type: :design)
+            expect(new_links.pluck(:oid)).to match_array(new_links.map { |link| link.lfs_object.oid })
+          end
+
           context 'when some LfsObjects are already linked to the design repository' do
             let!(:lfs_objects_project) do
               create(
@@ -219,7 +226,7 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
           end
 
           it 'creates a default branch if none previously existed' do
-            expect { subject }.to change { target_repository.branch_names }.from([]).to([project.design_repository.root_ref])
+            expect { subject }.to change { target_repository.branch_names }.from([]).to([DesignManagement.repository_for(project).root_ref])
           end
 
           context 'when default branch exists and is different from source default branch' do
@@ -324,8 +331,8 @@ RSpec.describe DesignManagement::CopyDesignCollection::CopyService, :clean_gitla
         attributes = config[:"#{model.downcase}_attributes"] || []
         ignored_attributes = config[:"ignore_#{model.downcase}_attributes"]
 
-        expect(attributes + ignored_attributes).to contain_exactly(
-          *DesignManagement.const_get(model, false).column_names
+        expect(attributes + ignored_attributes).to match_array(
+          DesignManagement.const_get(model, false).column_names
         ), failure_message(model)
       end
     end

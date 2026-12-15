@@ -12,6 +12,10 @@ import userPermissionsQuery from '~/merge_requests/components/reviewers/queries/
 import userAutocompleteWithMRPermissionsQuery from 'ee_else_ce/graphql_shared/queries/project_autocomplete_users_with_mr_permissions.query.graphql';
 import setReviewersMutation from '~/merge_requests/components/reviewers/queries/set_reviewers.mutation.graphql';
 
+import { createAlert } from '~/alert';
+
+jest.mock('~/alert');
+
 const { bindInternalEventDocument } = useMockInternalEventsTracking();
 
 let wrapper;
@@ -25,7 +29,6 @@ const createMockUser = ({
   name = 'Administrator',
   username = 'root',
   compositeIdentityEnforced = false,
-  status = {},
   duoStatus = {},
 } = {}) => ({
   __typename: 'UserCore',
@@ -36,7 +39,6 @@ const createMockUser = ({
   webPath: `/${username}`,
   status: {
     availability: 'NOT_SET',
-    ...status,
   },
   duoStatus: {
     disabled: false,
@@ -426,18 +428,204 @@ describe('Reviewer dropdown component', () => {
       });
     });
 
-    it('updates reviewers when dropdown is closed', async () => {
+    it('does not call the mutation when the selection is unchanged', async () => {
       findDropdown().vm.$emit('hidden');
 
       await waitForPromises();
 
+      expect(setReviewersMutationMock).not.toHaveBeenCalled();
+    });
+
+    it('appends only the newly added reviewer when the dropdown is closed', async () => {
+      findDropdown().vm.$emit('select', ['root', 'bob']);
+      findDropdown().vm.$emit('hidden');
+
+      await waitForPromises();
+
+      expect(setReviewersMutationMock).toHaveBeenCalledTimes(1);
       expect(setReviewersMutationMock).toHaveBeenCalledWith(
         expect.objectContaining({
-          reviewerUsernames: ['root'],
+          reviewerUsernames: ['bob'],
+          operationMode: 'APPEND',
           projectPath: 'gitlab-org/gitlab',
           iid: '1',
         }),
       );
+    });
+
+    describe('delta save behaviour', () => {
+      const twoSelected = [
+        createMockUser(),
+        createMockUser({ id: 2, name: 'Nonadmin', username: 'bob' }),
+      ];
+
+      it('removes only the deselected reviewer', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: twoSelected,
+            multipleSelectionEnabled: true,
+          },
+        });
+        await waitForPromises();
+
+        findDropdown().vm.$emit('select', ['root']);
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(setReviewersMutationMock).toHaveBeenCalledTimes(1);
+        expect(setReviewersMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({
+            reviewerUsernames: ['bob'],
+            operationMode: 'REMOVE',
+          }),
+        );
+      });
+
+      it('removes before appending so a save at the reviewer cap never exceeds it', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: [createMockUser()],
+            multipleSelectionEnabled: true,
+          },
+        });
+        await waitForPromises();
+
+        findDropdown().vm.$emit('select', ['bob']);
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(setReviewersMutationMock).toHaveBeenCalledTimes(2);
+        expect(setReviewersMutationMock).toHaveBeenNthCalledWith(
+          1,
+          expect.objectContaining({ reviewerUsernames: ['root'], operationMode: 'REMOVE' }),
+        );
+        expect(setReviewersMutationMock).toHaveBeenNthCalledWith(
+          2,
+          expect.objectContaining({ reviewerUsernames: ['bob'], operationMode: 'APPEND' }),
+        );
+      });
+
+      it('replaces with an empty list when the reset button clears all reviewers', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: twoSelected,
+            multipleSelectionEnabled: true,
+          },
+        });
+        await waitForPromises();
+
+        findDropdown().vm.$emit('reset');
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(setReviewersMutationMock).toHaveBeenCalledTimes(1);
+        expect(setReviewersMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({ reviewerUsernames: [], operationMode: 'REPLACE' }),
+        );
+      });
+
+      it('lets a re-selection after reset win instead of discarding it', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: [createMockUser()],
+            multipleSelectionEnabled: true,
+          },
+        });
+        await waitForPromises();
+
+        findDropdown().vm.$emit('shown');
+        findDropdown().vm.$emit('reset');
+        findDropdown().vm.$emit('select', ['bob']);
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(setReviewersMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({ reviewerUsernames: ['bob'], operationMode: 'APPEND' }),
+        );
+        expect(setReviewersMutationMock).not.toHaveBeenCalledWith(
+          expect.objectContaining({ reviewerUsernames: [], operationMode: 'REPLACE' }),
+        );
+      });
+
+      it('clears the loading state and alerts when a save fails', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: [createMockUser()],
+            multipleSelectionEnabled: true,
+          },
+        });
+        await waitForPromises();
+        setReviewersMutationMock.mockRejectedValueOnce(new Error('boom'));
+
+        findDropdown().vm.$emit('shown');
+        findDropdown().vm.$emit('select', ['root', 'bob']);
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(findDropdown().props('loading')).toBe(false);
+        expect(createAlert).toHaveBeenCalled();
+      });
+
+      describe('baseline captured when editing begins', () => {
+        it('diffs against the set loaded when the dropdown opened, not the live prop at save time', async () => {
+          createComponent({
+            adminMergeRequest: true,
+            propsData: {
+              selectedReviewers: [createMockUser()],
+              multipleSelectionEnabled: true,
+            },
+          });
+          await waitForPromises();
+
+          findDropdown().vm.$emit('shown');
+          await waitForPromises();
+
+          findDropdown().vm.$emit('select', ['root', 'bob']);
+
+          // The persisted set changes under us (e.g. an Apollo refetch) while editing.
+          await wrapper.setProps({
+            selectedReviewers: [
+              createMockUser(),
+              createMockUser({ id: 3, name: 'Carol', username: 'carol' }),
+            ],
+          });
+
+          findDropdown().vm.$emit('hidden');
+          await waitForPromises();
+
+          expect(setReviewersMutationMock).toHaveBeenCalledTimes(1);
+          expect(setReviewersMutationMock).toHaveBeenCalledWith(
+            expect.objectContaining({ reviewerUsernames: ['bob'], operationMode: 'APPEND' }),
+          );
+        });
+
+        it('does not discard in-progress edits when the prop changes while the dropdown is open', async () => {
+          createComponent({
+            adminMergeRequest: true,
+            propsData: {
+              selectedReviewers: [createMockUser()],
+              multipleSelectionEnabled: true,
+            },
+          });
+          await waitForPromises();
+
+          findDropdown().vm.$emit('shown');
+          await waitForPromises();
+
+          findDropdown().vm.$emit('select', ['root', 'bob']);
+
+          await wrapper.setProps({
+            selectedReviewers: [createMockUser({ id: 4, name: 'Dana', username: 'dana' })],
+          });
+
+          expect(findDropdown().props('selected')).toEqual(['root', 'bob']);
+        });
+      });
     });
 
     describe('tracking when the dropdown is closed', () => {
@@ -700,6 +888,38 @@ describe('Reviewer dropdown component', () => {
         );
       });
 
+      it('tracks against the edit baseline, not a prop that drifts mid-edit', async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            users: [createMockUser(), createMockUser({ id: 2, name: 'Nonadmin', username: 'bob' })],
+            selectedReviewers: [createMockUser()],
+          },
+        });
+        await waitForPromises();
+
+        findDropdown().vm.$emit('shown');
+        findDropdown().vm.$emit('select', ['root', 'bob']);
+
+        // A reviewer the user never touched arrives via a live prop update while editing.
+        await wrapper.setProps({
+          selectedReviewers: [
+            createMockUser(),
+            createMockUser({ id: 3, name: 'Carol', username: 'carol' }),
+          ],
+        });
+
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        // carol was never removed by this edit, so no removal event should fire.
+        expect(trackEventSpy).not.toHaveBeenCalledWith(
+          'reviewer_removed_from_mr',
+          expect.anything(),
+          undefined,
+        );
+      });
+
       describe('"suggested" historical position', () => {
         it('reports the correct prior suggested position', async () => {
           createComponent({
@@ -868,13 +1088,7 @@ describe('Reviewer dropdown component', () => {
               compositeIdentityEnforced: false,
             }),
           ],
-          mountFn: (component, options) =>
-            mount(component, {
-              ...options,
-              stubs: {
-                'gl-emoji': true,
-              },
-            }),
+          mountFn: mount,
         });
 
         await waitForPromises();
@@ -928,6 +1142,7 @@ describe('Reviewer dropdown component', () => {
       expect(setReviewersMutationMock).toHaveBeenCalledWith(
         expect.objectContaining({
           reviewerUsernames: ['root'],
+          operationMode: 'APPEND',
           projectPath: 'gitlab-org/gitlab',
           iid: '1',
         }),
@@ -1050,13 +1265,7 @@ describe('Reviewer dropdown component', () => {
 
         await waitForPromises();
 
-        expect(setReviewersMutationMock).toHaveBeenCalledWith(
-          expect.objectContaining({
-            reviewerUsernames: [],
-            projectPath: 'gitlab-org/gitlab',
-            iid: '1',
-          }),
-        );
+        expect(setReviewersMutationMock).not.toHaveBeenCalled();
       });
     });
 
@@ -1091,10 +1300,53 @@ describe('Reviewer dropdown component', () => {
 
         expect(setReviewersMutationMock).toHaveBeenCalledWith(
           expect.objectContaining({
-            reviewerUsernames: [],
+            reviewerUsernames: ['disabled'],
+            operationMode: 'REMOVE',
             projectPath: 'gitlab-org/gitlab',
             iid: '1',
           }),
+        );
+      });
+    });
+
+    describe('and a disabled reviewer is already assigned', () => {
+      const disabledUser = createMockUser({
+        id: 2,
+        name: 'Disabled User',
+        username: 'disabled',
+        duoStatus: {
+          disabled: true,
+          disabledReason: 'Out of credits',
+        },
+      });
+
+      beforeEach(async () => {
+        createComponent({
+          adminMergeRequest: true,
+          propsData: {
+            selectedReviewers: [createMockUser(), disabledUser],
+            eligibleReviewers: [disabledUser],
+            multipleSelectionEnabled: true,
+            users: [createMockUser(), disabledUser],
+          },
+        });
+        await waitForPromises();
+      });
+
+      it('neither appends nor removes it when an unrelated reviewer is added', async () => {
+        findDropdown().vm.$emit('shown');
+        await waitForPromises();
+
+        findDropdown().vm.$emit('select', ['root', 'disabled', 'bob']);
+        findDropdown().vm.$emit('hidden');
+        await waitForPromises();
+
+        expect(setReviewersMutationMock).toHaveBeenCalledTimes(1);
+        expect(setReviewersMutationMock).toHaveBeenCalledWith(
+          expect.objectContaining({ reviewerUsernames: ['bob'], operationMode: 'APPEND' }),
+        );
+        expect(setReviewersMutationMock).not.toHaveBeenCalledWith(
+          expect.objectContaining({ operationMode: 'REMOVE' }),
         );
       });
     });

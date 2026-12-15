@@ -47,13 +47,13 @@ describe('CreateWorkItemModal', () => {
     hideButton = false,
     preselectedWorkItemType = WORK_ITEM_TYPE_NAME_EPIC,
     relatedItem = null,
-    alwaysShowWorkItemTypeSelect = false,
-    namespaceFullName = 'GitLab.org / GitLab',
+    hideNamespaceSelector = false,
+    hideTypeSelector = false,
     mergeRequestLinkType = null,
     mergeRequestTitle = '',
     mergeRequestReference = '',
-    allowAnyNamespace = false,
     suppressCreatedToast = false,
+    buttonSize,
   } = {}) => {
     wrapper = shallowMount(CreateWorkItemModal, {
       propsData: {
@@ -63,13 +63,13 @@ describe('CreateWorkItemModal', () => {
         asDropdownItem,
         hideButton,
         relatedItem,
-        alwaysShowWorkItemTypeSelect,
-        namespaceFullName,
+        hideNamespaceSelector,
+        hideTypeSelector,
         mergeRequestLinkType,
         mergeRequestTitle,
         mergeRequestReference,
-        allowAnyNamespace,
         suppressCreatedToast,
+        buttonSize,
       },
       mocks: {
         $toast: {
@@ -91,17 +91,47 @@ describe('CreateWorkItemModal', () => {
     localStorage.clear();
   });
 
+  it.each`
+    buttonSize   | expected
+    ${undefined} | ${'medium'}
+    ${'small'}   | ${'small'}
+  `('renders the trigger button with size $expected', ({ buttonSize, expected }) => {
+    createComponent({ buttonSize });
+
+    expect(findTrigger().props('size')).toBe(expected);
+  });
+
+  it('leaves the initial focus to the form', () => {
+    createComponent();
+
+    expect(findCreateModal().props('noFocusOnShow')).toBe(true);
+  });
+
   describe('namespace selection', () => {
-    it('limits the form to the current namespace by default', () => {
+    it('shows the namespace selector in the form by default', () => {
       createComponent();
 
-      expect(findForm().props('allowAnyNamespace')).toBe(false);
+      expect(findForm().props('hideNamespaceSelector')).toBe(false);
     });
 
-    it('lets the form select any namespace when allowAnyNamespace is set', () => {
-      createComponent({ allowAnyNamespace: true });
+    it('hides the namespace selector in the form when hideNamespaceSelector is set', () => {
+      createComponent({ hideNamespaceSelector: true });
 
-      expect(findForm().props('allowAnyNamespace')).toBe(true);
+      expect(findForm().props('hideNamespaceSelector')).toBe(true);
+    });
+  });
+
+  describe('type selection', () => {
+    it('shows the type selector in the form by default', () => {
+      createComponent();
+
+      expect(findForm().props('hideTypeSelector')).toBe(false);
+    });
+
+    it('hides the type selector in the form when hideTypeSelector is set', () => {
+      createComponent({ hideTypeSelector: true });
+
+      expect(findForm().props('hideTypeSelector')).toBe(true);
     });
   });
 
@@ -151,7 +181,7 @@ describe('CreateWorkItemModal', () => {
       JSON.stringify({ TYPE: { name: WORK_ITEM_TYPE_NAME_ISSUE } }),
     );
 
-    createComponent();
+    createComponent({ preselectedWorkItemType: null });
 
     await waitForPromises();
 
@@ -165,6 +195,7 @@ describe('CreateWorkItemModal', () => {
     );
 
     createComponent({
+      preselectedWorkItemType: null,
       relatedItem: {
         id: 'gid://gitlab/WorkItem/22',
         type: 'Issue',
@@ -176,6 +207,19 @@ describe('CreateWorkItemModal', () => {
     await waitForPromises();
 
     expect(findForm().props('preselectedWorkItemType')).toBe(WORK_ITEM_TYPE_NAME_ISSUE);
+  });
+
+  it('renders create-work-item component with preselectedWorkItemType prop set from the prop over the localStorage draft', async () => {
+    localStorage.setItem(
+      'autosave/new-full-path-list-route-widgets-draft',
+      JSON.stringify({ TYPE: { name: WORK_ITEM_TYPE_NAME_ISSUE } }),
+    );
+
+    createComponent({ preselectedWorkItemType: WORK_ITEM_TYPE_NAME_EPIC });
+
+    await waitForPromises();
+
+    expect(findForm().props('preselectedWorkItemType')).toBe(WORK_ITEM_TYPE_NAME_EPIC);
   });
 
   it('shows toast on work-item-created', async () => {
@@ -227,7 +271,6 @@ describe('CreateWorkItemModal', () => {
       await nextTick();
 
       expect(findCreateModal().props('visible')).toBe(true);
-      expect(findForm().props('namespaceFullName')).toBe('GitLab.org / GitLab');
       expect(mockEvent.preventDefault).toHaveBeenCalled();
     });
 
@@ -264,8 +307,8 @@ describe('CreateWorkItemModal', () => {
       expect(findTrigger().exists()).toBe(false);
     });
 
-    it('has text of "New item" when the `alwaysShowWorkItemTypeSelect` prop is `true` and we also have a `preselectedWorkItemType`', () => {
-      createComponent({ alwaysShowWorkItemTypeSelect: true, preselectedWorkItemType: 'ISSUE' });
+    it('has text of "New item" regardless of preselectedWorkItemType', () => {
+      createComponent({ preselectedWorkItemType: 'ISSUE' });
 
       expect(findTrigger().text()).toBe('New item');
     });
@@ -331,18 +374,18 @@ describe('CreateWorkItemModal', () => {
     });
   });
 
-  describe('when "changeType" event is emitted', () => {
+  describe('when `change-type` event is emitted', () => {
     it('updates the selected type', async () => {
       createComponent();
 
-      expect(wrapper.find('h2').text()).toBe('New Epic');
+      expect(wrapper.find('h2').text()).toBe('New epic');
 
-      findForm().vm.$emit('changeType', WORK_ITEM_TYPE_NAME_KEY_RESULT);
+      findForm().vm.$emit('change-type', WORK_ITEM_TYPE_NAME_KEY_RESULT);
       await nextTick();
       findForm().vm.$emit('work-item-created', { webUrl: '/', workItem: {} });
 
-      expect(wrapper.find('h2').text()).toBe('New Key Result');
-      expect(findTrigger().text()).toBe('New Key Result');
+      expect(wrapper.find('h2').text()).toBe('New key result');
+      expect(findTrigger().text()).toBe('New item');
       expect(showToast).toHaveBeenCalledWith('Key Result created.', expect.any(Object));
     });
   });
@@ -361,7 +404,7 @@ describe('CreateWorkItemModal', () => {
       await wrapper.setProps({ visible: true });
       expect(findCreateModal().props('visible')).toBe(true);
 
-      findForm().vm.$emit('confirmCancel');
+      findForm().vm.$emit('confirm-cancel');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(true);
@@ -374,12 +417,12 @@ describe('CreateWorkItemModal', () => {
       await wrapper.setProps({ visible: true });
       expect(findCreateModal().props('visible')).toBe(true);
 
-      findForm().vm.$emit('confirmCancel');
+      findForm().vm.$emit('confirm-cancel');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(true);
 
-      findCancelConfirmationModal().vm.$emit('continueEditing');
+      findCancelConfirmationModal().vm.$emit('continue-editing');
       await nextTick();
 
       expect(findCancelConfirmationModal().props('isVisible')).toBe(false);

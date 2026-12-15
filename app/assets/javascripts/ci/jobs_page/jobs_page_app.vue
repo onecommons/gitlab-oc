@@ -10,6 +10,7 @@ import JobsSkeletonLoader from '~/ci/admin/jobs_table/components/jobs_skeleton_l
 import JobsFilteredSearch from '~/ci/common/private/jobs_filtered_search/app.vue';
 import { validateQueryString } from '~/ci/common/private/jobs_filtered_search/utils';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import GetJobs from './graphql/queries/get_jobs.query.graphql';
 import GetJobsCount from './graphql/queries/get_jobs_count.query.graphql';
 import jobProcessedSubscription from './graphql/subscriptions/ci_job_processed.subscription.graphql';
@@ -20,18 +21,11 @@ import { DEFAULT_PAGINATION, JOBS_PER_PAGE, BUILD_KIND } from './constants';
 
 export default {
   name: 'JobsPageApp',
-  i18n: {
-    jobsFetchErrorMsg: __('There was an error fetching the jobs for your project.'),
-    jobsCountErrorMsg: __('There was an error fetching the number of jobs for your project.'),
-    loadingAriaLabel: __('Loading'),
-    // OC Change
-    deployPathFilterMsg: __('Showing only the jobs of one deployment.'),
-  },
-  filterSearchBoxStyles:
-    'gl-my-0 gl-p-5 gl-bg-subtle gl-text-default gl-border-b gl-border-default',
+  filterSearchBoxStyles: 'gl-py-3 gl-border-b gl-border-default',
   components: {
     GlAlert,
     GlKeysetPagination,
+    IndexLayout,
     JobsFilteredSearch,
     JobsTable,
     JobsTableEmptyState,
@@ -58,7 +52,10 @@ export default {
         };
       },
       error(error) {
-        this.error = this.$options.i18n.jobsFetchErrorMsg;
+        // GraphQL errors explain invalid filter combinations, such as name with the Trigger kind
+        this.error =
+          error.graphQLErrors?.[0]?.message ||
+          __('There was an error fetching the jobs for your project.');
         reportToSentry(this.$options.name, error);
       },
       result({ data }) {
@@ -82,27 +79,23 @@ export default {
                 },
               },
             ) {
-              if (ciJobProcessed) {
-                const jobs = previousData?.project?.jobs?.nodes || [];
-                const { updatedJobs, processedJobDone } = updateJobsNodes(jobs, ciJobProcessed);
+              const jobs = previousData?.project?.jobs?.nodes || [];
+              const { updatedJobs, processedJobDone } = updateJobsNodes(jobs, ciJobProcessed);
 
-                if (!processedJobDone) {
-                  updatedJobs.unshift(ciJobProcessed);
-                }
-
-                return {
-                  ...previousData,
-                  project: {
-                    ...previousData.project,
-                    jobs: {
-                      ...previousData.project.jobs,
-                      nodes: updatedJobs,
-                    },
-                  },
-                };
+              if (!processedJobDone) {
+                updatedJobs.unshift(ciJobProcessed);
               }
 
-              return previousData;
+              return {
+                ...previousData,
+                project: {
+                  ...previousData.project,
+                  jobs: {
+                    ...previousData.project.jobs,
+                    nodes: updatedJobs,
+                  },
+                },
+              };
             },
           });
         }
@@ -120,7 +113,7 @@ export default {
         return project?.jobs?.count || 0;
       },
       error(error) {
-        this.error = this.$options.i18n.jobsCountErrorMsg;
+        this.error = __('There was an error fetching the number of jobs for your project.');
         reportToSentry(this.$options.name, error);
       },
     },
@@ -307,17 +300,17 @@ export default {
 </script>
 
 <template>
-  <div>
-    <gl-alert
-      v-if="error"
-      class="gl-mt-2"
-      variant="danger"
-      data-testid="jobs-table-error-alert"
-      dismissible
-      @dismiss="error = ''"
-    >
-      {{ error }}
-    </gl-alert>
+  <index-layout :heading="__('Jobs')" page-heading-sr-only>
+    <template v-if="error" #alerts>
+      <gl-alert
+        variant="danger"
+        data-testid="jobs-table-error-alert"
+        dismissible
+        @dismiss="error = ''"
+      >
+        {{ error }}
+      </gl-alert>
+    </template>
 
     <!-- OC Change: say why the list is short, and offer a way out -->
     <gl-alert
@@ -329,7 +322,7 @@ export default {
       data-testid="deploy-path-filter-alert"
       @primary-action="clearDeployPathFilter"
     >
-      {{ $options.i18n.deployPathFilterMsg }}
+      {{ __('Showing only the jobs of one deployment.') }}
     </gl-alert>
 
     <jobs-table-tabs
@@ -360,5 +353,5 @@ export default {
         @next="nextPage"
       />
     </div>
-  </div>
+  </index-layout>
 </template>

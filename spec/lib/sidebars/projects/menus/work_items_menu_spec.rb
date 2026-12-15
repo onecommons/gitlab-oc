@@ -58,7 +58,7 @@ RSpec.describe Sidebars::Projects::Menus::WorkItemsMenu, feature_category: :navi
   describe '#sprite_icon' do
     subject { menu.sprite_icon }
 
-    it { is_expected.to eq 'issues' }
+    it { is_expected.to eq 'work-item-issue' }
   end
 
   describe 'Menu Items' do

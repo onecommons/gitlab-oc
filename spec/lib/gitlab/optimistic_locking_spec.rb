@@ -44,9 +44,7 @@ RSpec.describe Gitlab::OptimisticLocking do
 
     context 'when at least one retry happened, the change succeeded' do
       subject do
-        described_class.retry_lock(pipeline2, name: 'optimistic_locking_spec') do |lock_subject|
-          lock_subject.drop
-        end
+        described_class.retry_lock(pipeline2, name: 'optimistic_locking_spec', &:drop)
       end
 
       before do

@@ -14,15 +14,15 @@ Vue.use(PiniaVuePlugin);
 describe('IntegrationSectionCoonfiguration', () => {
   let wrapper;
 
-  const createComponent = ({ customStateProps = {}, props = {} } = {}) => {
+  const createComponent = ({ props = {} } = {}) => {
     const pinia = createTestingPinia({ stubActions: false });
     const store = useIntegrationForm();
     Object.assign(store, {
-      customState: { ...mockIntegrationProps, ...customStateProps },
+      customState: { ...mockIntegrationProps },
     });
     wrapper = shallowMount(IntegrationSectionCoonfiguration, {
       propsData: { ...props },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 

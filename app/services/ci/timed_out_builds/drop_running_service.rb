@@ -6,13 +6,25 @@ module Ci
       include StuckBuilds::DropHelpers
 
       MINUTE_BUFFER = 15.minutes
+      # Just under the parent cron's 10 minutes, so a run ends before the next tick instead of
+      # outliving the 30-minute dedup TTL and overlapping a second copy of itself.
+      MAX_RUNTIME = 9.minutes
 
       def execute
-        Gitlab::AppLogger.info "#{self.class}: Cleaning timed-out builds"
+        Gitlab::AppLogger.info(
+          message: "Cleaning timed-out builds",
+          Labkit::Fields::CLASS_NAME => self.class.name
+        )
+
+        runtime_limiter = Gitlab::Metrics::RuntimeLimiter.new(MAX_RUNTIME)
 
         Ci::Partition.find_each do |partition|
-          drop(timed_out_builds(partition), failure_reason: :server_timeout_running)
+          break if runtime_limiter.over_time?
+
+          drop(timed_out_builds(partition), failure_reason: :server_timeout_running, runtime_limiter: runtime_limiter)
         end
+
+        runtime_limiter.was_over_time?
       end
 
       # rubocop:disable CodeReuse/ActiveRecord -- We want to avoid misusage of this query

@@ -48,7 +48,7 @@ class JwtController < ApplicationController
   # ee/lib/ee/gitlab/middleware/read_only/controller.rb
   # If the action here changes to allow POST requests then a check for maintenance mode should be added
   def auth
-    service = SERVICES[params[:service]]
+    service = SERVICES[service_params[:service]]
 
     unless service
       return render_error(
@@ -62,7 +62,7 @@ class JwtController < ApplicationController
     result = service.new(@authentication_result.project, auth_user, auth_params)
       .execute(**execute_params)
 
-    render json: result, status: result[:http_status]
+    render json: result.except(:http_status), status: result[:http_status]
   end
 
   private
@@ -89,7 +89,12 @@ class JwtController < ApplicationController
 
       if @authentication_result.failed?
         log_authentication_failed(login, @authentication_result)
-        render_access_denied
+
+        if @authentication_result.iam_revocation_check_failed?
+          render_authentication_unavailable
+        else
+          render_access_denied
+        end
       end
     end
   rescue Gitlab::Auth::MissingPersonalAccessTokenError
@@ -101,7 +106,7 @@ class JwtController < ApplicationController
       message: 'JWT authentication failed',
       http_user: login,
       remote_ip: request.ip,
-      auth_service: params[:service],
+      auth_service: service_params[:service],
       'auth_result.type': result.type,
       'auth_result.actor_type': result.actor&.class
     }.merge(::Gitlab::ApplicationContext.current)
@@ -125,6 +130,16 @@ class JwtController < ApplicationController
     )
   end
 
+  def render_authentication_unavailable
+    response.headers['Retry-After'] = Authn::Tokens::IamOauthToken::REVOCATION_CHECK_RETRY_AFTER_SECONDS.to_s
+
+    render_error(
+      code: 'UNAVAILABLE',
+      message: _('Authentication is temporarily unavailable. Try again later.'),
+      status: :service_unavailable
+    )
+  end
+
   def render_error(code:, message:, status:)
     render json: { errors: [{ code: code, message: message }] }, status: status
   end
@@ -134,6 +149,10 @@ class JwtController < ApplicationController
       'user/packages/container_registry/authenticate_with_container_registry.md',
       anchor: 'error-docker-login-fails-with-an-authentication-error'
     )
+  end
+
+  def service_params
+    params.permit(:service)
   end
 
   def auth_params
@@ -160,7 +179,7 @@ class JwtController < ApplicationController
   #
   # This method makes to always return an array of scopes
   def scopes_param
-    return unless params[:scope].present?
+    return unless params.permit(:scope)[:scope].present?
 
     scopes = Array(Rack::Utils.parse_query(request.query_string)['scope'])
     scopes.flat_map(&:split)

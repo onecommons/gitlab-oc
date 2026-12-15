@@ -19,10 +19,83 @@ RSpec.shared_examples 'content publicly cached' do
   end
 end
 
+RSpec.shared_examples 'content cached with long-lived immutable header' do
+  it 'ensures content is cached immutably for 7 days' do
+    expect(subject['Cache-Control']).to eq('max-age=604800, public, immutable')
+  end
+end
+
+RSpec.shared_examples 'content cached with long-lived immutable private header' do
+  it 'ensures content is cached privately and immutably for 7 days' do
+    expect(subject['Cache-Control']).to eq('max-age=604800, private, immutable')
+  end
+end
+
 RSpec.describe UploadsController, feature_category: :groups_and_projects do
   include WorkhorseHelpers
 
   let!(:user) { create(:user, avatar: fixture_file_upload("spec/fixtures/dk.png", "image/png")) }
+
+  describe '#feature_category' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:model, :category) do
+      'user'                              | 'user_profile'
+      'achievements/achievement'          | 'user_profile'
+      'personal_snippet'                  | 'source_code_management'
+      nil                                 | 'source_code_management'
+      'abuse_report'                      | 'insider_threat'
+      'alert_management_metric_image'     | 'incident_management'
+      'appearance'                        | 'navigation'
+      'organizations/organization_detail' | 'organization'
+      'project'                           | 'groups_and_projects'
+      'group'                             | 'groups_and_projects'
+      'projects/topic'                    | 'groups_and_projects'
+      'note'                              | 'groups_and_projects'
+    end
+
+    with_them do
+      it 'returns the category for the upload model' do
+        allow(controller).to receive(:params).and_return(ActionController::Parameters.new(model: model))
+
+        expect(controller.feature_category).to eq(category)
+      end
+    end
+
+    context 'when requesting an upload' do
+      let_it_be(:project) { create(:project, :public, avatar: fixture_file_upload('spec/fixtures/dk.png', 'image/png')) }
+      let_it_be(:snippet) { create(:personal_snippet, :public) }
+      let_it_be(:snippet_upload) do
+        create(:upload, :personal_snippet_upload, :with_file, model: snippet, filename: 'rails_sample.jpg')
+      end
+
+      subject(:context_category) do
+        get :show, params: params
+
+        ::Gitlab::ApplicationContext.current_context_attribute(:feature_category)
+      end
+
+      context 'with a user avatar' do
+        let(:params) { { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png' } }
+
+        it { is_expected.to eq('user_profile') }
+      end
+
+      context 'with a personal snippet upload' do
+        let(:params) do
+          { model: 'personal_snippet', id: snippet.id, secret: snippet_upload.secret, filename: 'rails_sample.jpg' }
+        end
+
+        it { is_expected.to eq('source_code_management') }
+      end
+
+      context 'with a project avatar' do
+        let(:params) { { model: 'project', mounted_as: 'avatar', id: project.id, filename: 'dk.png' } }
+
+        it { is_expected.to eq('groups_and_projects') }
+      end
+    end
+  end
 
   describe 'POST #authorize' do
     it_behaves_like 'handle uploads authorize' do
@@ -263,6 +336,89 @@ RSpec.describe UploadsController, feature_category: :groups_and_projects do
             end
           end
 
+          it_behaves_like 'content cached with long-lived immutable header' do
+            subject do
+              get :show,
+                params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png',
+                          v: user.updated_at.to_i.to_s }
+
+              response
+            end
+          end
+
+          it_behaves_like 'content publicly cached' do
+            subject do
+              get :show,
+                params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png', v: '1234567890' }
+
+              response
+            end
+          end
+
+          context 'when a non-avatar upload has a forged ?v= parameter' do
+            it_behaves_like 'content not cached' do
+              subject do
+                upload = create(:upload, :personal_snippet_upload, :with_file,
+                  model: create(:personal_snippet, :public))
+                get :show,
+                  params: { model: 'personal_snippet', mounted_as: 'avatar', id: upload.model.id, secret: upload.secret,
+                            filename: File.basename(upload.path), v: '1234567890' }
+
+                response
+              end
+            end
+          end
+
+          context 'when the avatar is in object storage' do
+            let(:proxy_download) { false }
+
+            before do
+              stub_uploads_object_storage(AvatarUploader, proxy_download: proxy_download)
+              user.avatar.migrate!(ObjectStorage::Store::REMOTE)
+            end
+
+            subject do
+              get :show,
+                params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png',
+                          v: user.reload.updated_at.to_i.to_s }
+
+              response
+            end
+
+            context 'when proxy_download is disabled' do
+              it 'redirects to the pre-signed object storage URL' do
+                expect(subject).to have_gitlab_http_status(:found)
+              end
+
+              # The pre-signed URL expires: caching the redirect for 7 days would
+              # make browsers replay an expired URL.
+              it_behaves_like 'content publicly cached'
+            end
+
+            context 'when proxy_download is enabled' do
+              let(:proxy_download) { true }
+
+              it_behaves_like 'content cached with long-lived immutable header'
+            end
+
+            context 'when a scaled image is requested with proxy_download disabled' do
+              subject do
+                get :show,
+                  params: { model: 'user', mounted_as: 'avatar', id: user.id, filename: 'dk.png', width: '64',
+                            v: user.reload.updated_at.to_i.to_s }
+
+                response
+              end
+
+              it 'emits a scaled-image Workhorse senddata instruction' do
+                expect(subject).to have_gitlab_http_status(:ok)
+                expect(subject.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with('send-scaled-img:')
+              end
+
+              it_behaves_like 'content cached with long-lived immutable header'
+            end
+          end
+
           # Exercises SendFileUpload#send_upload's image-scaling branch through a
           # real controller (the unit spec stubs verify_workhorse_api!; this runs
           # the real WorkhorseAuthenticatable guard and the JWT injection harness).
@@ -343,6 +499,16 @@ RSpec.describe UploadsController, feature_category: :groups_and_projects do
           it_behaves_like 'content 5 min private cached with revalidation' do
             subject do
               get :show, params: { model: 'project', mounted_as: 'avatar', id: project.id, filename: 'dk.png' }
+
+              response
+            end
+          end
+
+          it_behaves_like 'content cached with long-lived immutable private header' do
+            subject do
+              get :show,
+                params: { model: 'project', mounted_as: 'avatar', id: project.id, filename: 'dk.png',
+                          v: project.updated_at.to_i.to_s }
 
               response
             end

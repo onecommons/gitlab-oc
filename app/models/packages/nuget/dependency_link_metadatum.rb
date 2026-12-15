@@ -14,6 +14,6 @@ class Packages::Nuget::DependencyLinkMetadatum < ApplicationRecord
   def ensure_nuget_package_type
     return if dependency_link&.package&.nuget?
 
-    errors.add(:base, _('Package type must be NuGet'))
+    errors.add(:base, format(_('Package type must be %{package_type}'), package_type: 'NuGet'))
   end
 end

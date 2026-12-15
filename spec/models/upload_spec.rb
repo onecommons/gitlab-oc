@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Upload do
+RSpec.describe Upload, feature_category: :geo_replication do
   describe 'associations' do
     it { is_expected.to belong_to(:model) }
   end
@@ -394,9 +394,5 @@ RSpec.describe Upload do
 
       upload
     end
-  end
-
-  it_behaves_like 'it has loose foreign keys' do
-    let(:factory_name) { :upload }
   end
 end

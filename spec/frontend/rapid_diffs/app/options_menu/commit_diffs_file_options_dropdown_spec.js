@@ -1,4 +1,5 @@
 import Vue, { nextTick } from 'vue';
+import { GlIcon } from '@gitlab/ui';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
@@ -23,12 +24,13 @@ describe('CommitDiffFileOptionsDropdown', () => {
         newPath: 'file.js',
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
       provide: { store },
     });
   };
 
   const findToggleCommentButton = () => wrapper.findByTestId('toggle-comment-button');
+  const findToggleCommentIcon = () => findToggleCommentButton().findComponent(GlIcon);
 
   beforeEach(() => {
     pinia = createTestingPinia({ stubActions: false });
@@ -75,6 +77,7 @@ describe('CommitDiffFileOptionsDropdown', () => {
 
     it('shows "Hide comments" when discussions are visible', () => {
       expect(findToggleCommentButton().text()).toBe('Hide comments on this file');
+      expect(findToggleCommentIcon().props('name')).toBe('eye-slash');
     });
 
     it('shows "Show comments" when discussions are hidden', async () => {
@@ -83,6 +86,7 @@ describe('CommitDiffFileOptionsDropdown', () => {
       await nextTick();
 
       expect(findToggleCommentButton().text()).toBe('Show comments on this file');
+      expect(findToggleCommentIcon().props('name')).toBe('comments');
     });
   });
 

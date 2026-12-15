@@ -19,9 +19,7 @@ module API
         end
       end
 
-      expose :conan_package_name, if: ->(package) { package.conan? } do |package|
-        package.name
-      end
+      expose :conan_package_name, if: ->(package) { package.conan? }, &:name
 
       expose :version, documentation: { type: 'String', example: '1.0.3' }
       expose :package_type, documentation: { type: 'String', example: 'npm' }
@@ -32,7 +30,7 @@ module API
           package_path(package)
         end
 
-        expose :delete_api_path, if: can_destroy(:package, &:project) do |package|
+        expose :delete_api_path, if: can_delete(:package, &:project) do |package|
           expose_url api_v4_projects_packages_path(package_id: package.id, id: package.project_id)
         end
       end
@@ -47,19 +45,25 @@ module API
       expose :project_path, documentation: { type: 'String', example: 'gitlab/foo/bar' }, if: ->(obj, opts) do
         opts[:group] && Ability.allowed?(opts[:user], :read_project, obj.project)
       end
-      expose :tags
+      expose :tags, documentation: { type: 'Hash', is_array: true }
 
       expose :pipeline, if: ->(package, opts) {
-        package.last_build_info && can_read_pipeline?(package, opts)
-      }, using: Package::Pipeline
+        can_read_pipeline?(package, opts) && last_build_info(package, opts)
+      }, using: Package::Pipeline do |package, opts|
+        last_build_info(package, opts).pipeline
+      end
 
       expose :pipelines, if: ->(package, opts) {
-        package.pipelines.present? && can_read_pipeline?(package, opts)
-      }, using: Package::Pipeline do |_|
+        can_read_pipeline?(package, opts) && last_build_info(package, opts)
+      }, using: Package::Pipeline, documentation: { is_array: true } do |_package, _opts|
         EMPTY_PIPELINES
       end
 
-      expose :versions, using: ::API::Entities::PackageVersion, unless: ->(_, opts) { opts[:collection] }
+      expose :versions, using: ::API::Entities::PackageVersion, unless: ->(_, opts) {
+        opts[:collection]
+      }, documentation: { is_array: true } do |package, opts|
+        opts[:versions] || package.versions
+      end
 
       private
 
@@ -71,9 +75,17 @@ module API
         return false unless Ability.allowed?(opts[:user], :read_pipeline, package.project)
 
         # The pipeline can belong to another project when published with a cross-project CI_JOB_TOKEN.
-        pipeline = package.pipeline
+        pipeline = last_build_info(package, opts)&.pipeline
         pipeline.nil? || pipeline.project_id == package.project_id ||
           Ability.allowed?(opts[:user], :read_pipeline, pipeline)
+      end
+
+      # List endpoints pass the newest build info of every package on the page so that
+      # rendering does not query build infos package by package.
+      def last_build_info(package, opts)
+        return opts[:last_build_infos][package.id] if opts[:last_build_infos]
+
+        package.last_build_info
       end
     end
   end

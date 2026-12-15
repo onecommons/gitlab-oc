@@ -30,7 +30,7 @@ class Packages::Nuget::Metadatum < ApplicationRecord
 
   delegate :version, to: :package, prefix: true
 
-  scope :normalized_version_in, ->(version) { where(normalized_version: version.downcase) }
+  scope :normalized_version_in, ->(version) { where(normalized_version: normalized_lookup_version(version)) }
 
   private
 

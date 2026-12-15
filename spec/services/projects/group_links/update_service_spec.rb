@@ -61,6 +61,11 @@ RSpec.describe Projects::GroupLinks::UpdateService, '#execute', feature_category
             expect(result[:status]).to eq(:success)
           end.to change { link.reload.group_access }.to(group_link_params[:group_access])
         end
+
+        it_behaves_like 'leaves the project refresh to the refresh queue' do
+          let(:refresh_action) { subject }
+          let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+        end
       end
 
       context 'updating both expires_at and group_access' do

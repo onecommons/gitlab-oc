@@ -8,7 +8,7 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
   let_it_be(:maintainer) { create(:user) }
   let_it_be(:developer)  { create(:user) }
   let_it_be(:reporter)   { create(:user) }
-  let_it_be(:project)    { create(:project, :repository, :private, namespace: maintainer.namespace, maintainers: maintainer, developers: developer, reporters: reporter) }
+  let_it_be(:project)    { create(:project, :small_repo, :private, namespace: maintainer.namespace, maintainers: maintainer, developers: developer, reporters: reporter) }
 
   let(:service)      { described_class.new(project, current_user, before: 30.days.ago, dry_run: dry_run) }
   let(:dry_run)      { false }
@@ -80,6 +80,18 @@ RSpec.describe Environments::ScheduleToDeleteReviewAppsService, feature_category
           expect(new_stopped_other_env.auto_delete_at).to be_nil
           expect(old_active_other_env.auto_delete_at).to be_nil
           expect(already_deleting_env.auto_delete_at).to eq(already_deleting_time)
+        end
+      end
+
+      context "when the user cannot delete one of the environments" do
+        before do
+          stub_ability(current_user, old_stopped_review_env, delete_environment: false)
+        end
+
+        it "returns it as unprocessable" do
+          expect(subject.status).to eq(:bad_request)
+          expect(subject.unprocessable_entries).to contain_exactly(old_stopped_review_env)
+          expect(old_stopped_review_env.reload.auto_delete_at).to be_nil
         end
       end
 

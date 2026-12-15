@@ -77,7 +77,7 @@ describe('RefTrackingList component', () => {
     queryHandler,
     trackMutationHandler,
     untrackMutationHandler,
-    glFeatures = {},
+    refTrackingAvailable = false,
     maxTrackedRefs = MAX_TRACKED_REFS,
   } = {}) => {
     wrapper = shallowMountExtended(RefTrackingList, {
@@ -89,7 +89,7 @@ describe('RefTrackingList component', () => {
       provide: {
         projectFullPath: 'namespace/project',
         maxTrackedRefs,
-        glFeatures,
+        refTrackingAvailable,
       },
       stubs: {
         GlCard,
@@ -101,7 +101,7 @@ describe('RefTrackingList component', () => {
   const findTitle = () => wrapper.findByTestId('tracked-refs-title');
   const findCountBadge = () => wrapper.findByTestId('tracked-refs-header').findComponent(GlBadge);
   const findTrackNewRefButton = () =>
-    wrapper.findByTestId('tracked-refs-header').findComponent(GlButton);
+    wrapper.findByTestId('track-new-ref-button-tooltip').findComponent(GlButton);
   const getTrackNewRefButtonTooltip = () => {
     return wrapper.findByTestId('track-new-ref-button-tooltip').element.getAttribute('title');
   };
@@ -112,10 +112,10 @@ describe('RefTrackingList component', () => {
   const findUntrackConfirmation = () => wrapper.findComponent(RefUntrackingConfirmation);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findTrackingSelection = () => wrapper.findComponent(RefTrackingSelection);
-  const findBetaBadge = () => wrapper.findByTestId('tracked-refs-beta-badge');
-  const findBetaPopover = () =>
-    wrapper.findComponentByTestId('tracked-refs-beta-popover', GlPopover);
-  const findBetaDocsLink = () => findBetaPopover().findComponent(GlLink);
+  const findInfoButton = () => wrapper.findComponentByTestId('tracked-refs-info-button', GlButton);
+  const findInfoPopover = () =>
+    wrapper.findComponentByTestId('tracked-refs-info-popover', GlPopover);
+  const findInfoDocsLink = () => findInfoPopover().findComponent(GlLink);
 
   const triggerUntrackRefItem = async (refToUntrack) => {
     findRefListItems().at(0).vm.$emit('untrack', refToUntrack);
@@ -699,57 +699,68 @@ describe('RefTrackingList component', () => {
     });
   });
 
-  describe('VAC Open Beta indicators', () => {
-    const withFfOn = { vulnerabilitiesAcrossContexts: true };
-
-    describe('when the vulnerabilitiesAcrossContexts feature flag is on', () => {
+  describe('tracked refs info popover', () => {
+    describe('when ref tracking is available', () => {
       beforeEach(async () => {
-        createComponent({ glFeatures: withFfOn });
+        createComponent({ refTrackingAvailable: true });
         await waitForPromises();
       });
 
-      it('renders the Beta badge', () => {
-        expect(findBetaBadge().exists()).toBe(true);
-        expect(findBetaBadge().text()).toBe('Beta');
+      it('does not render a Beta badge', () => {
+        expect(wrapper.findByTestId('tracked-refs-header').text()).not.toContain('Beta');
       });
 
-      it('renders the Beta popover targeting the Beta badge', () => {
-        expect(findBetaPopover().exists()).toBe(true);
-        expect(findBetaPopover().props('target')).toBe('tracked-refs-beta-badge');
+      it('renders the info button with an accessible label', () => {
+        expect(findInfoButton().props('icon')).toBe('information-o');
+        expect(findInfoButton().attributes('aria-label')).toBe('About tracked refs');
       });
 
-      it('links to the vulnerabilities docs from the Beta popover', () => {
-        expect(findBetaDocsLink().attributes('href')).toBe(
-          helpPagePath('user/application_security/vulnerability_report/_index.md'),
+      it('renders the info popover targeting the info button', () => {
+        expect(findInfoPopover().props('target')).toBe('tracked-refs-info-button');
+        expect(findInfoPopover().props('title')).toBe('Track vulnerabilities across refs');
+      });
+
+      it('links to the vulnerabilities docs from the info popover', () => {
+        expect(findInfoDocsLink().attributes('href')).toBe(
+          helpPagePath('user/application_security/vulnerability_report/_index.md', {
+            anchor: 'tracking-vulnerabilities-across-contexts',
+          }),
+        );
+        expect(findInfoDocsLink().text()).toBe('Learn more.');
+      });
+
+      it('describes the tracked-ref limit in the info popover', () => {
+        expect(findInfoPopover().text()).toContain(
+          `You can track up to ${MAX_TRACKED_REFS} refs per project, including the default branch.`,
         );
       });
 
-      it('describes the tracked-ref limit in the Beta popover', () => {
-        expect(findBetaPopover().text()).toContain(
-          `you're limited to ${MAX_TRACKED_REFS} refs per project`,
-        );
-      });
-
-      it('reflects the injected maxTrackedRefs value in the Beta popover', async () => {
-        createComponent({ glFeatures: withFfOn, maxTrackedRefs: 10 });
+      it('reflects the injected maxTrackedRefs value in the info popover', async () => {
+        createComponent({ refTrackingAvailable: true, maxTrackedRefs: 10 });
         await waitForPromises();
 
-        expect(findBetaPopover().text()).toContain("you're limited to 10 refs per project");
+        expect(findInfoPopover().text()).toContain(
+          'You can track up to 10 refs per project, including the default branch.',
+        );
+      });
+
+      it('does not mention Beta in the info popover', () => {
+        expect(findInfoPopover().text()).not.toContain('Beta');
       });
     });
 
-    describe('when the vulnerabilitiesAcrossContexts feature flag is off', () => {
+    describe('when ref tracking is unavailable', () => {
       beforeEach(async () => {
-        createComponent({ glFeatures: {} });
+        createComponent({ refTrackingAvailable: false });
         await waitForPromises();
       });
 
-      it('does not render the Beta badge', () => {
-        expect(findBetaBadge().exists()).toBe(false);
+      it('does not render the info button', () => {
+        expect(findInfoButton().exists()).toBe(false);
       });
 
-      it('does not render the Beta popover', () => {
-        expect(findBetaPopover().exists()).toBe(false);
+      it('does not render the info popover', () => {
+        expect(findInfoPopover().exists()).toBe(false);
       });
     });
   });

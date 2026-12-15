@@ -132,7 +132,7 @@ export default {
       default: false,
     },
   },
-  emits: ['label-removed', 'onDropdownClose', 'toggle-collapse', 'update-selected-labels'],
+  emits: ['label-removed', 'toggle-collapse', 'update-selected-labels'],
   data() {
     return {
       contentIsOnViewport: true,
@@ -195,7 +195,7 @@ export default {
 
     this.updateLabelsSetState();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('mousedown', this.handleDocumentMousedown);
     document.removeEventListener('click', this.handleDocumentClick);
   },
@@ -214,9 +214,9 @@ export default {
         const filterTouchedLabelsFn = (label) => label.touched;
         const filterSetLabelsFn = (label) => label.set;
         const labels = this.isDropdownVariantEmbedded
-          ? state.labels.filter(filterSetLabelsFn)
-          : state.labels.filter(filterTouchedLabelsFn);
-        this.handleDropdownClose(labels, state.labels.filter(filterTouchedLabelsFn));
+          ? state.labels.filter((label) => filterSetLabelsFn(label))
+          : state.labels.filter((label) => filterTouchedLabelsFn(label));
+        this.handleDropdownClose(labels);
       }
     },
     /**
@@ -279,11 +279,10 @@ export default {
         isInDropdownContents
       );
     },
-    handleDropdownClose(labels, touchedLabels) {
+    handleDropdownClose(labels) {
       // Only emit label updates if there are any
       // labels to update on UI.
       if (labels.length) this.$emit('update-selected-labels', labels);
-      this.$emit('onDropdownClose', touchedLabels);
     },
     handleCollapsedValueClick() {
       this.$emit('toggle-collapse');

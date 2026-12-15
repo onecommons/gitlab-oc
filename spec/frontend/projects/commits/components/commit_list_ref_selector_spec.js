@@ -21,7 +21,6 @@ describe('CommitListRefSelector', () => {
     currentRef = '',
     currentRefType = 'heads',
     routePath = '/dev/README.md',
-    routeParams = {},
   } = {}) => {
     wrapper = shallowMountExtended(CommitListRefSelector, {
       provide: {
@@ -40,7 +39,6 @@ describe('CommitListRefSelector', () => {
           path: routePath,
           params: {
             path: filePath,
-            ...routeParams,
           },
         },
       },

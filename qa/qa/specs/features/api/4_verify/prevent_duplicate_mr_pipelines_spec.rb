@@ -264,7 +264,7 @@ module QA
       end
 
       def wait_for_new_pipelines(project, count_before, expected_new:)
-        Support::Waiter.wait_until(max_duration: 60, sleep_interval: 3,
+        Support::Waiter.wait_until(max_duration: 60, sleep_interval: 1,
           message: "Wait for #{expected_new} new pipeline(s)") do
           project.pipelines.size >= count_before + expected_new
         end

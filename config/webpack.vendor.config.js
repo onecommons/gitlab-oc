@@ -1,7 +1,5 @@
 const path = require('path');
 const webpack = require('webpack');
-const { YarnCheck } = require('yarn-check-webpack-plugin');
-const { resolutions } = require('../package.json');
 const vendorDllHash = require('./helpers/vendor_dll_hash');
 
 const ROOT_PATH = path.resolve(__dirname, '..');
@@ -29,7 +27,6 @@ module.exports = {
       '@apollo/client/core',
       '@gitlab/at.js',
       'core-js',
-      'dexie',
       'dompurify',
       'echarts',
       'jed',
@@ -42,7 +39,6 @@ module.exports = {
       'source-map',
       'three',
       'vue',
-      'vuex',
     ],
   },
 
@@ -58,26 +54,6 @@ module.exports = {
     new webpack.DllPlugin({
       path: path.join(dllCachePath, '[name].dll.manifest.json'),
       name: '[name]_[hash]',
-    }),
-    new YarnCheck({
-      rootDirectory: ROOT_PATH,
-      exclude: new RegExp(
-        [
-          /*
-          @gitlab/noop is a tool to remove parts of our dependency tree. By it's
-          nature it might not be installed into a folder itself and that would
-          confuse this webpack plugin
-          */
-          '@gitlab/noop',
-          /**
-           * This Webpack plugin complains when packages have the wrong versions.
-           * It doesn't seem like it considers yarn resolutions, so we just do it
-           * with this manually
-           */
-          ...Object.keys(resolutions).map((name) => name.split('/').reverse()[0]),
-        ].join('|'),
-      ),
-      forceKill: true,
     }),
   ],
 

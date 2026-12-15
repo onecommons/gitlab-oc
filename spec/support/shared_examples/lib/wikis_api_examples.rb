@@ -44,6 +44,8 @@ RSpec.shared_examples_for 'wikis API returns list of wiki pages' do
 end
 
 RSpec.shared_examples_for 'wikis API returns wiki page' do
+  include WikiHelpers
+
   subject(:request) { get api(url, user), params: params }
 
   shared_examples 'returns wiki page' do
@@ -86,7 +88,7 @@ RSpec.shared_examples_for 'wikis API returns wiki page' do
     before do
       wiki.update_page(page.page, content: new_content, message: 'updated page')
 
-      expect(page.count_versions).to eq(2)
+      expect(wiki_page_versions(page).size).to eq(2)
 
       request
     end
@@ -230,5 +232,79 @@ RSpec.shared_examples_for 'wiki API uploads wiki attachment' do
 
     expect(response).to have_gitlab_http_status(:created)
     expect(json_response).to eq result_hash.deep_stringify_keys
+  end
+end
+
+RSpec.shared_examples_for 'wiki API rate limits unauthenticated reads' do
+  let(:current_user) { nil }
+  let(:reader) { create(:user) }
+
+  it_behaves_like 'rate limited endpoint', rate_limit_key: :wiki_read_unauthenticated do
+    def request
+      get api(wiki_read_path(container))
+    end
+
+    def request_with_second_scope
+      get api(wiki_read_path(other_container))
+    end
+  end
+
+  context 'when the limit is reached', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 2)
+    end
+
+    it 'blocks further unauthenticated requests to the same wiki only' do
+      2.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      get api(wiki_read_path(container))
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+
+      get api(wiki_read_path(other_container))
+      expect(response).to have_gitlab_http_status(:ok)
+
+      get api(wiki_read_path(container), reader)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+  end
+
+  context 'when the limit is disabled in application settings', :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 0)
+    end
+
+    it 'does not block requests' do
+      3.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+  end
+
+  context 'when wiki_read_unauthenticated_rate_limit_enforce is enabled for another wiki only', :freeze_time,
+    :clean_gitlab_redis_rate_limiting do
+    before do
+      stub_feature_flags(wiki_read_unauthenticated_rate_limit_enforce: other_container)
+      stub_application_setting(wiki_read_request_limit_unauthenticated: 2)
+    end
+
+    it 'does not block unauthenticated reads over the limit' do
+      3.times do
+        get api(wiki_read_path(container))
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+    end
+
+    it 'blocks unauthenticated reads over the limit on the wiki it is enabled for' do
+      3.times { get api(wiki_read_path(other_container)) }
+
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+    end
   end
 end

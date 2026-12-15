@@ -139,8 +139,7 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
       before do
         params[:execute_project_hooks] = false
 
-        allow(project).to receive(:has_active_hooks?).and_return(true)
-        allow(project).to receive(:has_active_integrations?).and_return(true)
+        allow(project).to receive_messages(has_active_hooks?: true, has_active_integrations?: true)
       end
 
       it 'does not execute hooks and integrations' do
@@ -197,7 +196,10 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
         allow(Ci::CreatePipelineService).to receive(:new).and_call_original
         expect(Ci::CreatePipelineService)
           .to receive(:new)
-          .with(project, user, pipeline_params.merge(push_options: push_options.deep_stringify_keys))
+          .with(project, user, pipeline_params.merge(
+            push_options: push_options.deep_stringify_keys,
+            pipeline_creation_request: anything
+          ))
           .and_call_original
 
         expect { subject.execute }.to change { Ci::Pipeline.count }.by(1)
@@ -238,7 +240,10 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
       it 'triggers an async pipeline creation' do
         expect(Ci::CreatePipelineService)
           .to receive(:new)
-                .with(project, user, pipeline_params.merge(push_options: push_options&.deep_stringify_keys))
+                .with(project, user, pipeline_params.merge(
+                  push_options: push_options&.deep_stringify_keys,
+                  pipeline_creation_request: anything
+                ))
                 .and_return(pipeline_service)
         expect(subject).not_to receive(:log_pipeline_errors)
 
@@ -353,7 +358,7 @@ RSpec.describe Git::BaseHooksService, feature_category: :source_code_management 
     context 'when KAS is disabled' do
       let(:kas_enabled) { false }
 
-      it do
+      it 'does not enqueue the notification worker' do
         expect(Clusters::Agents::NotifyGitPushWorker).not_to receive(:perform_async)
 
         subject.execute

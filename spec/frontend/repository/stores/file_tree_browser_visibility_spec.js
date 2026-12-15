@@ -101,13 +101,13 @@ describe('useFileTreeBrowserVisibility', () => {
   });
 
   describe('collapseForBlame', () => {
-    it('sets fileTreeBrowserIsExpanded to false and persists to localStorage', () => {
+    it('collapses the tree without saving to localStorage', () => {
       store.fileTreeBrowserIsExpanded = true;
 
       store.collapseForBlame();
 
       expect(store.fileTreeBrowserIsExpanded).toBe(false);
-      expect(localStorage.setItem).toHaveBeenCalledWith(FILE_TREE_BROWSER_VISIBILITY, 'false');
+      expect(localStorage.setItem).not.toHaveBeenCalled();
     });
 
     it('sets fileTreeBrowserIsPeekOn to false', () => {
@@ -116,6 +116,73 @@ describe('useFileTreeBrowserVisibility', () => {
       store.collapseForBlame();
 
       expect(store.fileTreeBrowserIsPeekOn).toBe(false);
+    });
+
+    it('keeps the state from before the first collapse when called again', () => {
+      store.fileTreeBrowserIsExpanded = true;
+
+      store.collapseForBlame();
+      store.collapseForBlame();
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(true);
+    });
+  });
+
+  describe('restoreAfterBlame', () => {
+    it('keeps the tree collapsed when the viewport became compact during blame', () => {
+      store.fileTreeBrowserIsExpanded = true;
+      store.collapseForBlame();
+      mockMainContainerStore.isCompact = true;
+
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(false);
+    });
+
+    it.each([true, false])(
+      'restores the expanded state from before blame (%s) without saving to localStorage',
+      (expanded) => {
+        store.fileTreeBrowserIsExpanded = expanded;
+        store.collapseForBlame();
+
+        store.restoreAfterBlame();
+
+        expect(store.fileTreeBrowserIsExpanded).toBe(expanded);
+        expect(localStorage.setItem).not.toHaveBeenCalled();
+      },
+    );
+
+    it('does nothing when the tree was not collapsed for blame', () => {
+      store.fileTreeBrowserIsExpanded = true;
+
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(true);
+    });
+
+    it('keeps the user choice when they toggled the tree during blame', () => {
+      store.fileTreeBrowserIsExpanded = false;
+      store.collapseForBlame();
+      store.toggleFileTreeBrowserIsExpanded();
+
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(true);
+      expect(localStorage.setItem).toHaveBeenCalledWith(FILE_TREE_BROWSER_VISIBILITY, 'true');
+    });
+
+    it('restores the stored preference when it loads while collapsed for blame', () => {
+      localStorage.setItem(FILE_TREE_BROWSER_VISIBILITY, 'true');
+      store.collapseForBlame();
+
+      store.loadFileTreeBrowserExpandedFromLocalStorage();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(false);
+
+      store.restoreAfterBlame();
+
+      expect(store.fileTreeBrowserIsExpanded).toBe(true);
     });
   });
 

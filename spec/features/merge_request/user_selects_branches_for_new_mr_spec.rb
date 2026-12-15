@@ -68,7 +68,7 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
     fill_in "merge_request_title", with: "Orphaned MR test"
     click_button "Create merge request"
 
-    page.within 'main' do
+    page.within '.panel-header-inner-actions' do
       click_button 'Code'
       click_button "Check out branch"
     end
@@ -150,25 +150,52 @@ RSpec.describe 'Merge request > User selects branches for new MR', :js, feature_
     expect(page).not_to have_content('The form contains the following error')
   end
 
-  context 'when a new merge request has a pipeline' do
-    let!(:pipeline) do
-      create(:ci_pipeline, sha: project.commit('fix').id, ref: 'fix', project: project)
+  context 'when the commits of a new merge request have pipelines', feature_category: :continuous_integration do
+    let_it_be(:head_commit) { project.commit('fix') }
+
+    # `fix` is two commits ahead of `master`, so the compare holds both commits.
+    let_it_be(:head_pipeline) { create(:ci_pipeline, project: project, ref: 'fix', sha: head_commit.id) }
+    let_it_be(:older_pipeline) { create(:ci_pipeline, project: project, ref: 'fix', sha: head_commit.parent_id) }
+
+    # Created last, so its id is never a prefix of the other ids in the page text.
+    let_it_be(:tag_pipeline) do
+      create(:ci_pipeline, project: project, ref: 'v1.0.0', tag: true, sha: head_commit.id)
     end
 
-    it 'shows pipelines for a new merge request' do
-      visit project_new_merge_request_path(
-        project,
-        merge_request: { target_branch: 'master', source_branch: 'fix' })
+    let(:new_merge_request_path) do
+      project_new_merge_request_path(project, merge_request: { target_branch: 'master', source_branch: 'fix' })
+    end
 
-      page.within('.merge-request') do
-        click_link 'Pipelines'
+    it 'limits the count on the Pipelines tab' do
+      stub_const('Projects::MergeRequests::ApplicationController::PIPELINE_DISPLAY_LIMIT', 1)
 
-        expect(page).to have_content "##{pipeline.id}"
+      visit new_merge_request_path
 
-        within('.merge-request-tabs') do
-          expect(page).to have_link('Pipelines 1')
-        end
+      expect(find('a[data-action="pipelines"] .gl-tab-counter-badge')).to have_text('1+', exact: true)
+    end
+
+    it 'lists the branch pipelines of every commit in the compare' do
+      visit new_merge_request_path
+
+      expect(page).to have_css('li.new-tab.active')
+      expect(page).to have_css('a[data-action="new"][aria-current="page"]')
+
+      # The sidebar has a Pipelines link too, so click the tab itself.
+      find('a[data-action="pipelines"]').click
+
+      expect(page).to have_css('li.pipelines-tab.active')
+      expect(page).to have_css('a[data-action="pipelines"][aria-current="page"]')
+      expect(page).to have_no_css('a[data-action="new"][aria-current="page"]')
+
+      within('#pipelines') do
+        expect(page).to have_content("##{head_pipeline.id}")
+        expect(page).to have_content("##{older_pipeline.id}")
+        expect(page).to have_selector('[data-testid="pipeline-table-row"]', count: 2)
+        expect(page).not_to have_content("##{tag_pipeline.id}")
       end
+
+      # The list can send its own count once it loads. It must match the count the server rendered.
+      expect(find('a[data-action="pipelines"] .gl-tab-counter-badge')).to have_text('2', exact: true)
     end
   end
 

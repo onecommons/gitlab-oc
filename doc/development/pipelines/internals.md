@@ -106,7 +106,8 @@ if these variables are not defined, those jobs are skipped entirely.
 
 #### `GLCI_MEDIUM_RUNNER_REQUIRED`
 
-This variable enables system (feature) test jobs that require runners with at least 4 cores and 16 GB of RAM.
+This variable enables jobs that require runners with at least 4 cores and 16 GB of RAM. These jobs are the
+system (feature) test jobs.
 Chrome version 133+ requires additional compute resources to run reliably. Otherwise, system test
 jobs become unpredictably unstable due to insufficient resources for the PostgreSQL database and
 Rails application.
@@ -114,10 +115,10 @@ Rails application.
 Define this variable in the CI/CD settings and set it to a runner tag that has at least 4 cores and 16 GB of RAM.
 For complete configuration details, see the [testing section](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/207000#testing) of the MR that introduced this variable.
 
-When not defined (default is empty string), system test jobs are not run.
+When not defined (default is empty string), the jobs that request this tag are not run.
 This prevents resource-intensive tests from running in environments without sufficient runner capacity, such as contributors' personal forks.
 
-Required for environments where system tests need to run, including:
+Required for environments where these jobs need to run, including:
 
 - The canonical `gitlab-org/gitlab` project
 - The GitLab Community fork
@@ -147,7 +148,7 @@ The current stages are:
 - `post-qa`: This stage includes jobs that build reports or gather data from
   the `qa` stage's jobs (for example, Review App performance report).
 - `pages`: This stage includes a job that deploys the various reports as
-  GitLab Pages (for example, [`coverage-ruby`](https://gitlab-org.gitlab.io/gitlab/coverage-ruby/),
+  GitLab Pages (for example, the [Knapsack RSpec timing report](https://gitlab-org.gitlab.io/gitlab/knapsack/report-master.json)),
   and `webpack-report` (found at `https://gitlab-org.gitlab.io/gitlab/webpack-report/`, but there is
   [an issue with the deployment](https://gitlab.com/gitlab-org/gitlab/-/issues/233458)).
 - `notify`: This stage includes jobs that notify various failures to Slack.
@@ -224,11 +225,8 @@ that are scoped to a single [configuration keyword](../../ci/yaml/_index.md#job-
 | `.yarn-cache` | Allows a job to use a default `cache` definition suitable for frontend jobs that do a `yarn install`. |
 | `.assets-compile-cache` | Allows a job to use a default `cache` definition suitable for frontend jobs that compile assets. |
 | `.use-pg16` | Allows a job to use the `postgres` 16, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg16-ee` | Same as `.use-pg16` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-pg17` | Allows a job to use the `postgres` 17, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg17-ee` | Same as `.use-pg17` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-pg18` | Allows a job to use the `postgres` 18, `redis`, and `rediscluster` services (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific versions of the services). |
-| `.use-pg18-ee` | Same as `.use-pg18` but also use an `elasticsearch` service (see [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for the specific version of the service). |
 | `.use-buildx` | Allows a job to use the `docker buildx` tool to build Docker images. |
 | `.as-if-foss` | Simulate the FOSS project by setting the `FOSS_ONLY='1'` CI/CD variable. |
 | `.use-docker-in-docker` | Allows a job to use Docker in Docker. For more details, see the [handbook about CI/CD configuration](https://handbook.gitlab.com/handbook/engineering/gitlab-repositories/#cicd-configuration). |
@@ -296,13 +294,31 @@ and included in `rules` definitions via [YAML anchors](../../ci/yaml/yaml_optimi
 
 ## Custom exit codes
 
-The table below lists custom exit codes we use to auto-retry (see the retry rules in [GitLab global CI configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) for its definition):
+The table below lists custom exit codes we use to auto-retry jobs, or to allow jobs to fail.
+The retry rules are defined in the [GitLab global CI configuration](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml),
+and the allowed failures in `allow_failure:exit_codes` of the jobs that use them:
 
-| Exit code | Description |
-|-----------|-------------|
-| 201       | low disk space |
+| Exit code | Description | Configured in |
+|-----------|-------------|---------------|
+| 22        | curl received an HTTP status of 400 or higher while a job downloaded its scripts from the Repository Files API, after its own `--retry` attempts were exhausted. | [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) (`.fast-no-clone-job`) |
+| 112       | known flaky test detected; retry the whole job | [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) (`.default-retry`), restated in `.rspec-base` and `.fast-no-clone-job` |
+| 139       | `SIGSEGV` (`128 + 11`) from the Ruby VM, most often `parallel_rspec`. The process crashed, so no spec results were written and the in-job spec retry cannot run. Root cause tracked in [work item 753](https://gitlab.com/gitlab-org/quality/analytics/team/-/work_items/753). | [`.gitlab/ci/rails/shared.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/rails/shared.gitlab-ci.yml) (`.rspec-base`) |
+| 201       | low disk space | [`.gitlab/ci/global.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/global.gitlab-ci.yml) (`.default-retry`), restated in `.rspec-base` and `.fast-no-clone-job` |
+| 202       | Not retried, allowed to fail: the undercoverage check found changes without coverage in a merge request pipeline where it doesn't block the pipeline. | [`.gitlab/ci/rails.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/rails.gitlab-ci.yml) (`rspec:coverage`) |
+| 202       | Not retried, allowed to fail: memory used on boot is notably higher than on the default branch. | [`.gitlab/ci/memory.gitlab-ci.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab/ci/memory.gitlab-ci.yml) (`memory-on-boot`) |
 
-This list can be expanded as new failure patterns emerge. To avoid conflicts, please use exit codes in the range 201-255.
+This list can be expanded as new failure patterns emerge.
+To avoid conflicts, use exit codes in the range 201-255.
+
+This range applies only to exit codes we assign ourselves.
+Some retried exit codes come from the tools we run, so we can't choose them:
+
+- `22`: curl exits with this code when `--fail` is set and the server returns an HTTP error (status 400 or higher).
+- `139`: when a signal kills a child process, the shell reports `128 + signal`.
+  `139` is `128 + 11` (`SIGSEGV`).
+
+`.rspec-base` and `.fast-no-clone-job` set their own `exit_codes` lists, and `extends` replaces arrays.
+When you add a code to `.default-retry`, also add it to `.rspec-base` and `.fast-no-clone-job`.
 
 ## Best Practices
 
@@ -312,8 +328,8 @@ This list can be expanded as new failure patterns emerge. To avoid conflicts, pl
 
 #### Key takeaways
 
-- If you need to **extend a hash**, you should use `extends`
-- If you need to **extend an array**, you'll need to use `!reference`, or `YAML anchors` as last resort
+- If you need to extend a hash, you should use `extends`
+- If you need to extend an array, you'll need to use `!reference`, or `YAML anchors` as last resort
 - For more complex cases (for example, extend hash inside array, extend array inside hash, ...), you'll have to use `!reference` or `YAML anchors`
 
 #### What can `extends` and `YAML anchors` do?
@@ -454,6 +470,7 @@ After:
 
 - This pattern does not work if a script relies on `git` to access the repository, because we don't have the repository without cloning or fetching.
 - The job using this pattern needs to have `curl` available.
+- Do not list `scripts/utils.sh` in `FILES_TO_DOWNLOAD`: `.fast-no-clone-job` always downloads it in its `before_script`, so listing it again downloads the same file a second time.
 - If you need to run `bundle install` in the job (even using `BUNDLE_ONLY`), you need to:
   - Download the gems that are stored in the `gitlab-org/gitlab` project.
     - You can use the `download_local_gems` shell command for that purpose.
@@ -462,15 +479,14 @@ After:
 #### Where is this pattern used?
 
 - For now, we use this pattern for the following jobs, and those do not block private repositories:
-  - `rspec:coverage` for:
-    - `config/bundler_setup.rb`
-    - `Gemfile`
-    - `Gemfile.lock`
-    - `scripts/merge-simplecov`
-    - `spec/simplecov_env_core.rb`
-    - `spec/simplecov_env.rb`
+  - `set-pipeline-name` for:
+    - `scripts/pipeline/set_pipeline_name.rb`
+  - `pre-merge-checks` for:
+    - `scripts/pipeline/pre_merge_checks.rb`
   - `prepare-as-if-foss-env` for:
     - `scripts/setup/generate-as-if-foss-env.rb`
+  - `retrieve-tests-metadata` for:
+    - `scripts/setup/tests-metadata.rb`
 
 Additionally, `scripts/utils.sh` is always downloaded from the API when this pattern is used (this file contains the code for `.fast-no-clone-job`).
 

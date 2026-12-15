@@ -131,8 +131,10 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
     it 'calls the API if no issue keys are found, but there are service IDs' do
       allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-        allow(entity).to receive(:issue_keys).and_return([])
-        allow(entity).to receive(:service_ids_from_integration_configuration).and_return([{ associationType: 'serviceIdOrKeys', values: ['foo'] }])
+        allow(entity).to receive_messages(
+          issue_keys: [],
+          service_ids_from_integration_configuration: [{ associationType: 'serviceIdOrKeys', values: ['foo'] }]
+        )
       end
 
       expect(subject).to receive(:post).with(
@@ -144,8 +146,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
     it 'does not call the API if no issue keys or service IDs are found' do
       allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-        allow(entity).to receive(:issue_keys).and_return([])
-        allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+        allow(entity).to receive_messages(issue_keys: [], service_ids_from_integration_configuration: [])
       end
 
       expect(subject).not_to receive(:post)
@@ -175,8 +176,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
       before do
         allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-          allow(entity).to receive(:issue_keys).and_return(issue_keys)
-          allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+          allow(entity).to receive_messages(issue_keys: issue_keys, service_ids_from_integration_configuration: [])
         end
 
         allow(subject).to receive(:post).and_return(success_response)
@@ -198,8 +198,7 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
 
       before do
         allow_next_instances_of(Atlassian::JiraConnect::Serializers::DeploymentEntity, nil) do |entity|
-          allow(entity).to receive(:issue_keys).and_return(issue_keys)
-          allow(entity).to receive(:service_ids_from_integration_configuration).and_return([])
+          allow(entity).to receive_messages(issue_keys: issue_keys, service_ids_from_integration_configuration: [])
         end
       end
 
@@ -1013,6 +1012,24 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
         end
       end
     end
+
+    context 'when an organization administrator is on an Atlassian Government Cloud site' do
+      let(:base_url) { 'https://gitlab-test.atlassian-us-gov-mod.net' }
+      let(:account_id) { '12345' }
+
+      before do
+        stub_full_request("#{base_url}/rest/api/3/user?accountId=#{account_id}&expand=groups")
+          .to_return(
+            status: 200,
+            body: { groups: { items: [{ name: 'org-admins' }] } }.to_json,
+            headers: { 'Content-Type': 'application/json' }
+          )
+      end
+
+      it 'returns a Jira admin' do
+        expect(described_class.new(base_url, 'sample_secret').user_info(account_id)).to be_jira_admin
+      end
+    end
   end
 
   describe '#parse_jira_error_messages' do
@@ -1089,6 +1106,55 @@ RSpec.describe Atlassian::JiraConnect::Client, feature_category: :integrations d
       it 'returns invalid error format' do
         expect(subject).to match_array(['Unknown error'])
       end
+    end
+  end
+
+  # Regression test for https://gitlab.com/gitlab-org/gitlab/-/work_items/565633
+  # Jira rejected the whole sync with "Invalid binary character '#xD83D'" (the
+  # UTF-16 high surrogate of an emoji) when free-text fields contained emoji.
+  describe '#post' do
+    let(:path) { '/rest/devinfo/0.10/bulk' }
+    let(:url) { "https://gitlab-test.atlassian.net#{path}" }
+
+    def stub_post(&body_matcher)
+      stub_full_request(url, method: :post)
+        .with(&body_matcher)
+        .to_return(status: 202, body: {}.to_json, headers: { 'Content-Type' => 'application/json' })
+    end
+
+    it 'strips characters Atlassian rejects from the request body' do
+      stub = stub_post do |req|
+        req.body.include?('"name":"ship  it"') &&
+          req.body.match(::Atlassian::Jira::PayloadSanitizer::INVALID_CHARS).nil?
+      end
+
+      subject.send(:post, path, { repositories: [{ name: 'ship 🚝 it' }] })
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'preserves valid multi-byte characters' do
+      stub = stub_post { |req| req.body.include?('"name":"café-ñ"') }
+
+      subject.send(:post, path, { repositories: [{ name: 'café-ñ' }] })
+
+      expect(stub).to have_been_requested
+    end
+
+    it 'strips rejected characters from payloads serialized by Grape entities' do
+      # Grape entities serialize to a SimpleDelegator (NestingExposure::OutputBuilder),
+      # which must not escape sanitization: https://gitlab.com/gitlab-org/gitlab/-/merge_requests/245813#note_3625655389
+      emoji_project = create(:project, :public, name: 'ship 🚝 it', namespace: project.namespace)
+      repo = ::Atlassian::JiraConnect::Serializers::RepositoryEntity.represent(emoji_project)
+
+      stub = stub_post do |req|
+        req.body.include?('"name":"ship  it"') &&
+          req.body.match(::Atlassian::Jira::PayloadSanitizer::INVALID_CHARS).nil?
+      end
+
+      subject.send(:post, path, { repositories: [repo] })
+
+      expect(stub).to have_been_requested
     end
   end
 end

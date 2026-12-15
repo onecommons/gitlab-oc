@@ -43,6 +43,25 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
       end
     end
 
+    context 'with `sort: similarity`' do
+      let_it_be(:closest_match) { create(:group, :private, name: 'analytics', developers: user) }
+      let_it_be(:weaker_match) { create(:group, :private, name: 'analytics reporting', developers: user) }
+
+      let(:params) { { search: 'analytics', sort: 'similarity', all_available: false } }
+
+      it 'ranks the closest match first' do
+        expect(subject.map(&:name)).to eq(['analytics', 'analytics reporting'])
+      end
+
+      context 'when all available groups are requested' do
+        let(:params) { { search: 'analytics', sort: 'similarity', all_available: true } }
+
+        it 'falls back to id_desc' do
+          expect(subject.map(&:name)).to eq(['analytics reporting', 'analytics'])
+        end
+      end
+    end
+
     context 'with `ids` argument' do
       let_it_be(:other_group) { create(:group, name: 'other-group') }
 
@@ -240,6 +259,47 @@ RSpec.describe Resolvers::GroupsResolver, feature_category: :groups_and_projects
 
         it 'returns only groups not aimed for deletion' do
           expect(subject).to contain_exactly(public_group, regular_group)
+        end
+      end
+    end
+
+    describe 'finder selection' do
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: false)
+        end
+
+        it 'uses GroupsFinder' do
+          expect(GroupsFinder).to receive(:new).and_call_original
+          expect(Namespaces::GroupsFinder).not_to receive(:new)
+
+          subject
+        end
+      end
+
+      context 'when namespaces_advanced_groups_finder is enabled' do
+        before do
+          stub_feature_flags(namespaces_advanced_groups_finder: true)
+        end
+
+        it 'uses Namespaces::GroupsFinder' do
+          expect(Namespaces::GroupsFinder).to receive(:new).and_call_original
+
+          subject
+        end
+
+        it 'returns the same groups' do
+          private_group.add_developer(user)
+
+          expect(subject).to contain_exactly(public_group, private_group)
+        end
+
+        context 'with a search term' do
+          let(:params) { { search: 'public' } }
+
+          it 'returns the same groups' do
+            expect(subject).to contain_exactly(public_group)
+          end
         end
       end
     end

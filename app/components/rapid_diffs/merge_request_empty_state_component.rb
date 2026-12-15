@@ -30,10 +30,8 @@ module RapidDiffs
       )
     end
 
-    # Mirrors MergeRequestNoteableEntity/MergeRequestPollWidgetEntity: the
-    # "Create commit" link is only offered when the user can push to the
-    # source branch. When they cannot, no link (and therefore no button) is
-    # rendered.
+    # Mirrors MergeRequestNoteableEntity/MergeRequestPollWidgetEntity: the "Create commit"
+    # link (and its button) is only rendered when the user can push to the source branch.
     def new_blob_path
       return unless merge_request.present(current_user: helpers.current_user).can_push_to_source_branch?
 

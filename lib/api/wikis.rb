@@ -20,7 +20,7 @@ module API
           type: String,
           values: Wiki::VALID_USER_MARKUPS.keys.map(&:to_s),
           default: 'markdown',
-          desc: 'Format of a wiki page. Available formats are markdown, rdoc, asciidoc and org'
+          desc: 'Format of the wiki page.'
       end
     end
 
@@ -31,6 +31,7 @@ module API
                       when :groups then :group
                       when :projects then :project
                       end
+      tier = ::API::Helpers::WikisHelpers.wiki_resource_tier(container_resource)
       resource container_resource, requirements: WIKI_ENDPOINT_REQUIREMENTS do
         after_validation do
           @container = Gitlab::Lazy.new { find_container(container_resource) }
@@ -46,12 +47,14 @@ module API
           is_array true
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
-          optional :with_content, type: Boolean, default: false, desc: "Include pages' content"
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
+          optional :with_content, type: Boolean, default: false, desc: 'If `true`, includes the content of each wiki page.'
         end
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :read_wiki, boundary_type: boundary_type
         get ':id/wikis', urgency: :low do
           authorize! :read_wiki, container
+          check_unauthenticated_wiki_read_rate_limit!
 
           entity = params[:with_content] ? Entities::WikiPage : Entities::WikiPageBasic
 
@@ -70,7 +73,7 @@ module API
             page.last_version = last_commit if last_commit
           end
 
-          present pages, options
+          present pages, **options
         end
 
         desc "Retrieve a wiki page for a #{boundary_type}" do
@@ -82,15 +85,17 @@ module API
           tags %w[wikis]
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
-          requires :slug, type: String, desc: 'The slug of a wiki page'
-          optional :version, type: String, desc: 'The version hash of a wiki page'
-          optional :render_html, type: Boolean, default: false, desc: 'Render content to HTML'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
+          requires :slug, type: String, desc: 'URL-encoded slug of the wiki page, a unique string such as `dir%2Fpage_name`.'
+          optional :version, type: String, desc: 'Version SHA of the wiki page.'
+          optional :render_html, type: Boolean, default: false, desc: 'If `true`, returns the rendered HTML of the wiki page.'
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :read_wiki, boundary_type: boundary_type
         get ':id/wikis/:slug', requirements: { slug: /.+/ }, urgency: :low do
           authorize! :read_wiki, container
+          check_unauthenticated_wiki_read_rate_limit!
 
           options = {
             with: Entities::WikiPage,
@@ -98,7 +103,7 @@ module API
             current_user: current_user
           }
 
-          present wiki_page(params[:version]), options
+          present wiki_page(params[:version]), **options
         end
 
         desc "Create a wiki page for a #{boundary_type}" do
@@ -112,15 +117,16 @@ module API
           tags %w[wikis]
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
-          requires :title, type: String, desc: 'Title of a wiki page'
-          optional :front_matter, type: Hash,  desc: 'Object that contains YAML frontmatter' do
-            optional :title, type: String, desc: 'Frontmatter title of a wiki page'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
+          requires :title, type: String, desc: 'Title of the wiki page.'
+          optional :front_matter, type: Hash,  desc: 'YAML front matter of the wiki page.' do
+            optional :title, type: String, desc: 'Title in the front matter of the wiki page.'
           end
-          requires :content, type: String, desc: 'Content of a wiki page'
+          requires :content, type: String, desc: 'Content of the wiki page.'
           use :common_wiki_page_params
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :create_wiki, boundary_type: boundary_type
         post ':id/wikis' do
           authorize! :create_wiki, container
@@ -136,7 +142,8 @@ module API
         end
 
         desc "Update a wiki page for a #{boundary_type}" do
-          detail "Updates a specified wiki page for a #{boundary_type}."
+          detail "Updates a specified wiki page for a #{boundary_type}. At least one of `content`, `title`, or `format` " \
+            "is required."
           success Entities::WikiPage
           failure [
             { code: 400, message: 'Validation error' },
@@ -146,16 +153,17 @@ module API
           tags %w[wikis]
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
-          optional :title, type: String, desc: 'Title of a wiki page'
-          optional :front_matter, type: Hash,  desc: 'Object that contains YAML frontmatter' do
-            optional :title, type: String, desc: 'Frontmatter title of a wiki page'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
+          optional :title, type: String, desc: 'Title of the wiki page.'
+          optional :front_matter, type: Hash,  desc: 'YAML front matter of the wiki page.' do
+            optional :title, type: String, desc: 'Title in the front matter of the wiki page.'
           end
-          optional :content, type: String, desc: 'Content of a wiki page'
+          optional :content, type: String, desc: 'Content of the wiki page.'
           use :common_wiki_page_params
           at_least_one_of :content, :title, :format
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :update_wiki, boundary_type: boundary_type
         put ':id/wikis/:slug', requirements: { slug: /.+/ } do
           authorize! :create_wiki, container
@@ -182,13 +190,14 @@ module API
           tags %w[wikis]
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
-          requires :slug, type: String, desc: 'The slug of a wiki page'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
+          requires :slug, type: String, desc: 'URL-encoded slug of the wiki page, a unique string such as `dir%2Fpage_name`.'
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :delete_wiki, boundary_type: boundary_type
         delete ':id/wikis/:slug', requirements: { slug: /.+/ } do
-          authorize! :admin_wiki, container
+          authorize! :delete_wiki, container
 
           response = WikiPages::DestroyService
             .new(container: container, current_user: current_user)
@@ -210,11 +219,12 @@ module API
           tags %w[wikis]
         end
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the group or project'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the group or project.'
           requires :file, types: [Rack::Multipart::UploadedFile, ::API::Validations::Types::WorkhorseFile], desc: 'The attachment file to be uploaded', documentation: { type: 'file' }
-          optional :branch, type: String, desc: 'The name of the branch'
+          optional :branch, type: String, desc: 'The name of the branch. Defaults to the wiki repository default branch.'
         end
 
+        route_setting :tier, tier if tier
         route_setting :authorization, permissions: :upload_wiki_attachment, boundary_type: boundary_type
         post ":id/wikis/attachments" do
           authorize! :create_wiki, container

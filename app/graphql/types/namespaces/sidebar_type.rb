@@ -5,6 +5,8 @@ module Types
     class SidebarType < BaseObject # rubocop:disable Graphql/AuthorizeTypes -- parent is already authorized
       graphql_name 'NamespaceSidebar'
 
+      authorize_granular_token parent_authorizes: :read_namespace
+
       alias_method :namespace, :object
 
       field :open_issues_count,
@@ -35,7 +37,7 @@ module Types
       def open_merge_requests_count
         case namespace
         when Group
-          ::Groups::MergeRequestsCountService.new(namespace, context[:current_user]).count
+          group_open_merge_requests_count
         when ::Namespaces::ProjectNamespace
           ::Projects::OpenMergeRequestsCountService.new(namespace.project).count
         end
@@ -45,6 +47,15 @@ module Types
         ::Groups::OpenIssuesCountService.new(namespace, context[:current_user], fast_timeout: true).count
       rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- used with fast_read_statement_timeout to prevent this count from slowing down the rest of the request
         Gitlab::ErrorTracking.log_exception(e, group_id: namespace.id, query: 'group_sidebar_issues_count')
+        nil
+      end
+
+      def group_open_merge_requests_count
+        ::Groups::MergeRequestsCountService.new(
+          namespace, context[:current_user], fast_timeout: mr_and_epic_counts_fast_timeout?
+        ).count
+      rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- used with fast_read_statement_timeout to prevent this count from slowing down the rest of the request
+        Gitlab::ErrorTracking.log_exception(e, group_id: namespace.id, query: 'group_sidebar_merge_requests_count')
         nil
       end
 
@@ -62,6 +73,12 @@ module Types
       rescue ActiveRecord::QueryCanceled => e # rubocop:disable Database/RescueQueryCanceled -- used with fast_read_statement_timeout to prevent this count from slowing down the rest of the request
         Gitlab::ErrorTracking.log_exception(e, group_id: namespace.id, query: 'group_sidebar_work_items_count')
         nil
+      end
+
+      private
+
+      def mr_and_epic_counts_fast_timeout?
+        Feature.enabled?(:group_sidebar_mr_and_epic_counts_fast_timeout, namespace.root_ancestor)
       end
     end
   end

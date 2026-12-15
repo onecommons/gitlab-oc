@@ -9,12 +9,12 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { Mousetrap } from '~/lib/mousetrap';
 import { FOCUS_FILE_TREE_BROWSER_FILTER_BAR, keysFor } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import { useFileTreeBrowserVisibility } from '~/repository/stores/file_tree_browser_visibility';
 import { useConfigurePathHelpers } from 'helpers/configure_path_helpers';
 import HighlightedText from '~/vue_shared/components/highlighted_text.vue';
 
-jest.mock('~/behaviors/shortcuts/shortcuts_toggle');
+jest.mock('~/behaviors/shortcuts/shortcuts_disabled');
 
 describe('FileTreeSearch', () => {
   let wrapper;
@@ -71,8 +71,9 @@ describe('FileTreeSearch', () => {
   const triggerFilesLoad = async (mockFiles = defaultMockFiles) => {
     createComponent();
     axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, mockFiles);
-    findSearchInput().trigger('focus');
+    await findSearchInput().setValue('a');
     await waitForPromises();
+    await findSearchInput().setValue('');
   };
 
   const triggerSearch = async (searchText) => {
@@ -86,7 +87,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('focuses the search input field and triggers tracking event when shortcut is triggered and is enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
 
       const mousetrapInstance = wrapper.vm.mousetrap;
@@ -101,7 +102,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('binds and unbinds mousetrap shortcut when shortcuts are enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       const bindSpy = jest.spyOn(Mousetrap.prototype, 'bind');
       const unbindSpy = jest.spyOn(Mousetrap.prototype, 'unbind');
       createComponent();
@@ -116,7 +117,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('does not bind mousetrap shortcut when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
+      keyboardShortcutsDisabled.mockReturnValue(true);
       const bindSpy = jest.spyOn(Mousetrap.prototype, 'bind');
       createComponent();
 
@@ -124,7 +125,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('renders shortcut key and search input with correct aria-keyshortcuts when shortcuts are enabled', () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       createComponent();
 
       expect(findShortcutKey().text()).toBe(keysFor(FOCUS_FILE_TREE_BROWSER_FILTER_BAR)[0]);
@@ -134,7 +135,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('hides shortcut key after user enters text in the search input field', async () => {
-      shouldDisableShortcuts.mockReturnValue(false);
+      keyboardShortcutsDisabled.mockReturnValue(false);
       createComponent();
       await triggerSearch('users');
 
@@ -142,7 +143,7 @@ describe('FileTreeSearch', () => {
     });
 
     it('does not set aria-keyshortcuts attribute when shortcuts are disabled', () => {
-      shouldDisableShortcuts.mockReturnValue(true);
+      keyboardShortcutsDisabled.mockReturnValue(true);
       createComponent();
 
       expect(findSearchInput().attributes('aria-keyshortcuts')).toBeUndefined();
@@ -418,35 +419,60 @@ describe('FileTreeSearch', () => {
       expect(axiosMock.history.get).toHaveLength(0);
     });
 
-    it('loads files on search input focus only once', async () => {
+    it('does not load files on search input focus', async () => {
+      findSearchInput().trigger('focus');
+      findSearchInput().trigger('blur');
       findSearchInput().trigger('focus');
       await waitForPromises();
 
-      findSearchInput().trigger('focus');
+      expect(axiosMock.history.get).toHaveLength(0);
+    });
+
+    it('loads files on the first search input only once', async () => {
+      await triggerSearch('u');
+      await triggerSearch('us');
+      await waitForPromises();
+
+      await triggerSearch('use');
       await waitForPromises();
 
       expect(axiosMock.history.get).toHaveLength(1);
       expect(axiosMock.history.get[0].url).toBe('/namespace/project/-/files/master');
     });
 
-    it('hides loading icon after files are loaded', async () => {
-      await findSearchInput().trigger('focus');
+    it('shows loading icon until files are loaded, then shows results for the query', async () => {
+      await triggerSearch('users');
+
+      expect(findLoadingIcon().exists()).toBe(true);
+
       await waitForPromises();
 
       expect(findLoadingIcon().exists()).toBe(false);
+      expect(findResultItems()).toHaveLength(4);
     });
 
     it('displays error message while searching if the files fails to load', async () => {
       createComponent();
 
       axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
-      findSearchInput().trigger('focus');
-      await waitForPromises();
-
       await triggerSearch('users');
+      await waitForPromises();
 
       expect(findLoadErrorMessage().text()).toBe('Something went wrong while loading the files');
       expect(findResultsList().exists()).toBe(false);
+    });
+
+    it('retries loading files on the next search input after a failure', async () => {
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(500);
+      await triggerSearch('user');
+      await waitForPromises();
+
+      axiosMock.onGet(`/namespace/project/-/files/master`).reply(200, defaultMockFiles);
+      await triggerSearch('users');
+      await waitForPromises();
+
+      expect(axiosMock.history.get).toHaveLength(2);
+      expect(findResultItems()).toHaveLength(4);
     });
 
     describe('with a relative URL root', () => {
@@ -458,7 +484,7 @@ describe('FileTreeSearch', () => {
       });
 
       it('requests the file list under the relative URL root', async () => {
-        findSearchInput().trigger('focus');
+        await triggerSearch('users');
         await waitForPromises();
 
         expect(axiosMock.history.get).toHaveLength(1);

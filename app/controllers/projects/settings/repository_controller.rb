@@ -6,20 +6,23 @@ module Projects
       include Gitlab::Utils::StrongMemoize
 
       layout 'project_settings'
-      before_action :authorize_admin_project!
+      before_action :authorize_admin_project!, except: :create_deploy_token
+      before_action :authorize_create_deploy_token!, only: :create_deploy_token
       before_action :define_variables, only: [:create_deploy_token]
 
       before_action do
         push_frontend_ability(ability: :admin_project, resource: @project, user: current_user)
-        push_frontend_ability(ability: :admin_protected_branch, resource: @project, user: current_user)
+        push_frontend_ability(ability: :update_protected_branch, resource: @project, user: current_user)
       end
 
-      feature_category :source_code_management, [:show, :cleanup, :update]
+      feature_category :repository_services, [:show, :cleanup, :update]
       feature_category :continuous_delivery, [:create_deploy_token]
       urgency :low, [:show, :create_deploy_token]
 
       def show
-        render_show
+        respond_to do |format|
+          format.html { render_show }
+        end
       end
 
       def cleanup
@@ -148,11 +151,25 @@ module Projects
       end
 
       def project_params_attributes
-        [
+        attributes = [
           :issue_branch_template,
           :default_branch,
           :autoclose_referenced_issues
         ]
+
+        project_setting_attributes = []
+
+        if can?(current_user, :update_git_rate_limit, project)
+          project_setting_attributes.concat(ProjectSetting::GIT_THROTTLE_COLUMNS.values)
+        end
+
+        if Feature.enabled?(:ignore_negated_issue_closing_keywords, project)
+          project_setting_attributes << :ignore_negated_closing_keywords
+        end
+
+        attributes << { project_setting_attributes: project_setting_attributes } if project_setting_attributes.any?
+
+        attributes
       end
 
       def protectable_tags_for_dropdown

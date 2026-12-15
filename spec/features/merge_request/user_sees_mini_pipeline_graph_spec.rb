@@ -6,8 +6,8 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
   let(:project) { create(:project, :public, :repository) }
   let(:user) { project.creator }
   let(:merge_request) { create(:merge_request, source_project: project, head_pipeline: pipeline) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project, ref: 'master', status: 'running', sha: project.commit.id) }
-  let(:build) { create(:ci_build, pipeline: pipeline, stage: 'test') }
+  let(:pipeline) { create(:ci_pipeline, project: project, ref: 'master', status: 'running', sha: project.commit.id) }
+  let(:build) { create(:ci_build, pipeline: pipeline) }
 
   dropdown_selector = '[data-testid="pipeline-mini-graph-dropdown"]'
 
@@ -36,8 +36,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
       create(:ci_build, :manual, pipeline: pipeline, when: 'manual')
     end
 
-    # TODO: https://gitlab.com/gitlab-org/gitlab-foss/issues/48034
-    xit 'avoids repeated database queries' do
+    it 'avoids repeated database queries', skip: 'https://gitlab.com/gitlab-org/gitlab-foss/issues/48034' do
       before = ActiveRecord::QueryRecorder.new { visit_merge_request(format: :json, serializer: 'widget') }
 
       job = create(:ci_build, :success, :trace_artifact, pipeline: pipeline)
@@ -64,7 +63,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
     it 'shows tooltip when hovered' do
       toggle.hover
 
-      expect(page).to have_selector('.tooltip')
+      expect(page).to have_selector('.gl-tooltip')
     end
   end
 
@@ -110,7 +109,7 @@ RSpec.describe 'Merge request < User sees pipeline mini graph', :js, feature_cat
       it 'shows tooltip when hovered' do
         job_item.hover
 
-        expect(page).to have_selector('.tooltip')
+        expect(page).to have_selector('.gl-tooltip')
       end
     end
   end

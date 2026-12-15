@@ -48,7 +48,7 @@ RSpec.describe Gitlab::Throttle do
 
     context 'when the setting is present' do
       let(:response_text) do
-        'Rate limit exceeded; see https://docs.gitlab.com/ee/user/gitlab_com/#gitlabcom-specific-rate-limits for more details'
+        'Rate limit exceeded; see https://docs.gitlab.com/user/gitlab_com/rate_limits/ for more details'
       end
 
       before do
@@ -77,6 +77,22 @@ RSpec.describe Gitlab::Throttle do
     end
   end
 
+  describe '.throttle_authenticated_mcp_options', feature_category: :rate_limiting do
+    before do
+      stub_application_setting(
+        throttle_authenticated_mcp_requests_per_period: 50,
+        throttle_authenticated_mcp_period_in_seconds: 30
+      )
+    end
+
+    it 'returns correct options' do
+      options = described_class.throttle_authenticated_mcp_options
+
+      expect(options[:limit].call).to eq(50)
+      expect(options[:period].call).to eq(30)
+    end
+  end
+
   describe '.throttle_authenticated_dependency_proxy_options' do
     before do
       stub_application_setting(
@@ -90,6 +106,66 @@ RSpec.describe Gitlab::Throttle do
 
       expect(options[:limit].call).to eq(50)
       expect(options[:period].call).to eq(30)
+    end
+  end
+
+  describe 'the per-project Git throttle options', feature_category: :rate_limiting do
+    let_it_be(:project, refind: true) { create(:project) }
+
+    let(:instance_limit) { 600 }
+
+    # What Labkit hands a limit callable: the request's facts, where the rule that
+    # matched has already resolved the override key.
+    def facts(fact, key)
+      { fact => key }
+    end
+
+    after do
+      Gitlab::RateLimit::ProjectThrottleLimits.expire!
+    end
+
+    where(:options_method, :fact, :column) do
+      [
+        [:throttle_unauthenticated_git_http_project_options, :unauthenticated_git_http_project,
+          :throttle_unauthenticated_git_http_requests_per_period],
+        [:throttle_authenticated_git_http_project_options, :authenticated_git_http_project,
+          :throttle_authenticated_git_http_requests_per_period],
+        [:throttle_authenticated_git_lfs_project_options, :authenticated_git_lfs_project,
+          :throttle_authenticated_git_lfs_requests_per_period]
+      ]
+    end
+
+    with_them do
+      subject(:limit) { described_class.public_send(options_method)[:limit] }
+
+      before do
+        stub_application_setting(column => instance_limit)
+        Gitlab::RateLimit::ProjectThrottleLimits.expire!
+      end
+
+      it 'resolves the project override when the fact carries its key' do
+        project.project_setting.update!(column => 5)
+        Gitlab::RateLimit::ProjectThrottleLimits.expire!
+
+        expect(limit.call(facts(fact, project.full_path.downcase))).to eq(5)
+      end
+
+      it 'clamps an override above the instance limit' do
+        project.project_setting.update!(column => instance_limit + 100)
+        Gitlab::RateLimit::ProjectThrottleLimits.expire!
+
+        expect(limit.call(facts(fact, project.full_path.downcase))).to eq(instance_limit)
+      end
+
+      it 'falls back to the instance limit when the fact is nil' do
+        expect(limit.call(facts(fact, nil))).to eq(instance_limit)
+      end
+
+      # Labkit resolves a zero-arity callable without a context; a proc binds nil,
+      # and that must not activate an override.
+      it 'falls back to the instance limit without a context' do
+        expect(limit.call(nil)).to eq(instance_limit)
+      end
     end
   end
 end

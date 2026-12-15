@@ -7,6 +7,8 @@ module Types
       graphql_name 'CiGroupEnvironmentScope'
       description 'CI/CD environment scope for a group.'
 
+      authorize_granular_token parent_authorizes: :read_variable
+
       connection_type_class Types::Ci::GroupEnvironmentScopeConnectionType
 
       field :name, GraphQL::Types::String,

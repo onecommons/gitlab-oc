@@ -3,9 +3,10 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::ImportExport::ImportFailureService, feature_category: :importers do
+  subject { described_class.new(importable) }
+
   let(:importable) { create(:project, :builds_enabled, :issues_disabled, name: 'project', path: 'project') }
   let(:label) { create(:label) }
-  let(:subject) { described_class.new(importable) }
   let(:action) { "save_relation" }
   let(:relation_key) { "labels" }
   let(:relation_index) { 0 }

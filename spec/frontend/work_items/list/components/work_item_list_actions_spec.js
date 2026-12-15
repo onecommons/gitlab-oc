@@ -1,5 +1,5 @@
 import { GlDisclosureDropdown } from '@gitlab/ui';
-import { createMockDirective } from 'helpers/vue_mock_directive';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import WorkItemListActions from '~/work_items/list/components/work_item_list_actions.vue';
 import WorkItemCsvExportModal from '~/work_items/list/components/work_items_csv_export_modal.vue';
@@ -36,8 +36,6 @@ describe('WorkItemsListActions component', () => {
         calendarPath: null,
         canImportWorkItems: false,
         canAdminProject: false,
-        isGroupIssuesList: false,
-        isEpicsList: false,
         ...injectedProperties,
       },
       propsData: {
@@ -58,6 +56,18 @@ describe('WorkItemsListActions component', () => {
   const findRssLink = () => wrapper.findByTestId('subscribe-rss');
   const findCalendarLink = () => wrapper.findByTestId('subscribe-calendar');
   const findWorkItemByEmail = () => wrapper.findComponent(WorkItemByEmail);
+
+  it('renders a small horizontal ellipsis toggle labelled "More actions"', () => {
+    wrapper = createComponent();
+
+    expect(findDropdown().props()).toMatchObject({
+      icon: 'ellipsis_h',
+      size: 'small',
+      toggleText: 'More actions',
+    });
+    expect(findDropdown().attributes('title')).toBe('More actions');
+    expect(getBinding(findDropdown().element, 'gl-tooltip').modifiers.bottom).toBe(true);
+  });
 
   describe('import/export options', () => {
     describe('when projectImportJiraPath is provided', () => {
@@ -208,59 +218,6 @@ describe('WorkItemsListActions component', () => {
       wrapper = createComponent({ rssPath: null }, { urlParams: { state: 'opened' } });
 
       expect(findRssLink().exists()).toBe(false);
-    });
-
-    describe('default type parameters', () => {
-      it('excludes epics for group issues page using negative filter', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: true, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
-        const href = rssLink.attributes('href');
-
-        // Check that epic is excluded using negative filter
-        expect(href).toContain('not%5Btype%5D%5B%5D=epic');
-      });
-
-      it('adds type=epic for group epics page', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: false, isEpicsList: true },
-        );
-
-        const rssLink = findRssLink();
-        expect(rssLink.attributes('href')).toContain('type%5B%5D=epic');
-      });
-
-      it('does not add default type for project work items page', () => {
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams: {}, isGroupIssuesList: false, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
-        expect(rssLink.attributes('href')).toBe(baseRssPath);
-      });
-
-      it('merges default type exclusion with user-provided urlParams', () => {
-        const urlParams = {
-          assignee_username: 'john-doe',
-        };
-
-        wrapper = createComponent(
-          { rssPath: baseRssPath },
-          { urlParams, isGroupIssuesList: true, isEpicsList: false },
-        );
-
-        const rssLink = findRssLink();
-        const href = rssLink.attributes('href');
-
-        // Check that both default type exclusion and user params are present
-        expect(href).toContain('assignee_username=john-doe');
-        expect(href).toContain('not%5Btype%5D%5B%5D=epic');
-      });
     });
 
     describe('error handling', () => {

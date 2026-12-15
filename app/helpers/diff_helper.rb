@@ -1,6 +1,8 @@
 # frozen_string_literal: true
 
 module DiffHelper
+  DIFF_METADATA_ACTIONS = %w[diffs_metadata diff_files_metadata diffs_stats].freeze
+
   def mark_inline_diffs(old_line, new_line)
     old_diffs, new_diffs = Gitlab::Diff::InlineDiff.new(old_line, new_line).inline_diffs
 
@@ -31,16 +33,21 @@ module DiffHelper
     options = { ignore_whitespace_change: hide_whitespace?, expanded: diffs_expanded?, use_extra_viewer_as_main: true }
 
     if action_name == 'diff_for_path' || action_name == 'diff_by_file_hash'
+      diff_params = params.permit(:old_path, :new_path, :file_identifier)
+
       options[:expanded] = true
-      options[:paths] = params.values_at(:old_path, :new_path)
+      options[:paths] = diff_params.values_at(:old_path, :new_path)
       options[:use_extra_viewer_as_main] = false
 
-      if params[:file_identifier]&.include?('.ipynb')
+      if diff_params[:file_identifier]&.include?('.ipynb')
         options[:max_patch_bytes_for_file_extension] = {
           '.ipynb' => 1.megabyte
         }
       end
     end
+
+    # These responses have no diff lines; unrendered notebooks report the raw .ipynb line counts.
+    options[:use_extra_viewer_as_main] = false if DIFF_METADATA_ACTIONS.include?(action_name)
 
     options
   end
@@ -359,15 +366,6 @@ module DiffHelper
       data: { view_type: name } do
       title
     end
-  end
-
-  def commit_diff_whitespace_link(project, commit, options)
-    url = project_commit_path(project, commit.id, params_with_whitespace)
-    toggle_whitespace_link(url, options)
-  end
-
-  def commit_diff_whitespace_url(project, commit)
-    project_commit_path(project, commit.id, params_with_whitespace)
   end
 
   def diff_compare_whitespace_link(project, from, to, options)

@@ -44,7 +44,6 @@ RSpec.describe 'Merge request > Review drawer navigation to a draft comment', :j
   before do
     user.update!(view_diffs_file_by_file: file_by_file)
     sign_in(user)
-    set_cookie('rapid_diffs_enabled', 'true')
     start_review_with_draft
   end
 

@@ -2,10 +2,10 @@
 
 require "spec_helper"
 
-RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
-  let_it_be_with_refind(:project) { create(:project, :repository) }
+RSpec.describe Projects::UpdatePagesService, factory_default: :keep, feature_category: :pages do
+  let_it_be(:namespace) { create_default(:namespace).freeze }
+  let_it_be_with_refind(:project) { create(:project, :small_repo) }
 
-  let_it_be(:old_pipeline) { create(:ci_pipeline, project: project, sha: project.commit('HEAD').sha) }
   let_it_be(:pipeline) { create(:ci_pipeline, project: project, sha: project.commit('HEAD').sha) }
 
   let(:options) { {} }
@@ -39,8 +39,7 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
   RSpec.shared_examples 'pages size limit is' do |size_limit|
     context "when size is below the limit" do
       before do
-        allow(metadata).to receive(:total_size).and_return(size_limit - 1.megabyte)
-        allow(metadata).to receive(:entries).and_return([])
+        allow(metadata).to receive_messages(total_size: size_limit - 1.megabyte, entries: [])
       end
 
       it 'updates pages correctly' do
@@ -56,8 +55,7 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
 
     context "when size is above the limit" do
       before do
-        allow(metadata).to receive(:total_size).and_return(size_limit + 1.megabyte)
-        allow(metadata).to receive(:entries).and_return([])
+        allow(metadata).to receive_messages(total_size: size_limit + 1.megabyte, entries: [])
       end
 
       it 'limits the maximum size of gitlab pages' do
@@ -124,6 +122,12 @@ RSpec.describe Projects::UpdatePagesService, feature_category: :pages do
         expect { expect(service.execute[:status]).to eq(:success) }
           .to change { project.pages_deployed? }
           .from(false).to(true)
+      end
+
+      it 'reads artifacts metadata only twice' do
+        expect(build).to receive(:artifacts_metadata_entry).twice.and_call_original
+
+        expect(service.execute[:status]).to eq(:success)
       end
 
       it 'creates pages_deployment' do

@@ -29,6 +29,30 @@ describe('DiffsStoreUtils', () => {
     });
   });
 
+  describe('updateLineInFile', () => {
+    it('passes each matching line, its filtered index, and matching lines to the updater', () => {
+      const first = { line_code: 'match' };
+      const unrelated = { line_code: 'other' };
+      const second = { line_code: 'match' };
+      const file = { highlighted_diff_lines: [first, unrelated, second] };
+      const calls = [];
+
+      utils.updateLineInFile(file, 'match', (line, index, lines) => {
+        calls.push([line, index, lines]);
+        Object.assign(line, { discussionsExpanded: true });
+      });
+
+      expect(calls).toEqual([
+        [first, 0, [first, second]],
+        [second, 1, [first, second]],
+      ]);
+      expect(calls[0][2]).toBe(calls[1][2]);
+      expect(first.discussionsExpanded).toBe(true);
+      expect(second.discussionsExpanded).toBe(true);
+      expect(unrelated.discussionsExpanded).toBeUndefined();
+    });
+  });
+
   describe('findIndexInInlineLines', () => {
     const expectSet = (method, lines, invalidLines) => {
       expect(method(lines, { oldLineNumber: 3, newLineNumber: 5 })).toEqual(4);
@@ -267,28 +291,24 @@ describe('DiffsStoreUtils', () => {
 
   describe('trimFirstCharOfLineContent', () => {
     it('trims the line when it starts with a space', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent({ rich_text: ' diff' })).toEqual({
         rich_text: 'diff',
       });
     });
 
     it('trims the line when it starts with a +', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent({ rich_text: '+diff' })).toEqual({
         rich_text: 'diff',
       });
     });
 
     it('trims the line when it starts with a -', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent({ rich_text: '-diff' })).toEqual({
         rich_text: 'diff',
       });
     });
 
     it('does not trims the line when it starts with a letter', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent({ rich_text: 'diff' })).toEqual({
         rich_text: 'diff',
       });
@@ -299,14 +319,12 @@ describe('DiffsStoreUtils', () => {
         rich_text: ' diff',
       };
 
-      // eslint-disable-next-line import/no-deprecated
       utils.trimFirstCharOfLineContent(lineObj);
 
       expect(lineObj).toEqual({ rich_text: ' diff' });
     });
 
     it('handles a undefined or null parameter', () => {
-      // eslint-disable-next-line import/no-deprecated
       expect(utils.trimFirstCharOfLineContent()).toEqual({});
     });
   });

@@ -1,16 +1,21 @@
 import { GlAlert, GlLink, GlSprintf, GlLoadingIcon } from '@gitlab/ui';
 import { EditorContent, Editor } from '@tiptap/vue-2';
-import { nextTick } from 'vue';
+import { markRaw, nextTick } from 'vue';
+import * as Y from 'yjs';
+import { Awareness } from 'y-protocols/awareness';
 import MockAdapter from 'axios-mock-adapter';
 import axios from '~/lib/utils/axios_utils';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { iframeProviders } from 'helpers/iframe_providers';
 import { CONTENT_EDITOR_PASTE } from '~/vue_shared/constants';
 import markdownEditorEventHub from '~/vue_shared/components/markdown/eventhub';
 import ContentEditor from '~/content_editor/components/content_editor.vue';
+import { ContentEditor as ContentEditorService } from '~/content_editor/services/content_editor';
 import ContentEditorAlert from '~/content_editor/components/content_editor_alert.vue';
 import ContentEditorProvider from '~/content_editor/components/content_editor_provider.vue';
 import EditorStateObserver from '~/content_editor/components/editor_state_observer.vue';
 import CodeBlockBubbleMenu from '~/content_editor/components/bubble_menus/code_block_bubble_menu.vue';
+import IframeInsertBubbleMenu from '~/content_editor/components/bubble_menus/iframe_insert_bubble_menu.vue';
 import AlertBubbleMenu from '~/content_editor/components/bubble_menus/alert_bubble_menu.vue';
 import LinkBubbleMenu from '~/content_editor/components/bubble_menus/link_bubble_menu.vue';
 import MediaBubbleMenu from '~/content_editor/components/bubble_menus/media_bubble_menu.vue';
@@ -67,10 +72,26 @@ describe('ContentEditor', () => {
     mock.restore();
   });
 
-  it('triggers initialized event', () => {
-    createWrapper();
+  describe('initialized event', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
 
-    expect(wrapper.emitted('initialized')).toHaveLength(1);
+    describe('before the tiptap editor is created', () => {
+      it('does not emit initialized', () => {
+        expect(wrapper.emitted('initialized')).toBeUndefined();
+      });
+    });
+
+    describe('when the tiptap editor is created', () => {
+      beforeEach(() => {
+        jest.runOnlyPendingTimers();
+      });
+
+      it('emits initialized', () => {
+        expect(wrapper.emitted('initialized')).toHaveLength(1);
+      });
+    });
   });
 
   it('renders EditorContent component and provides tiptapEditor instance', async () => {
@@ -162,10 +183,6 @@ describe('ContentEditor', () => {
         expect(findLoadingIndicator().exists()).toBe(false);
       });
 
-      it('emits loadingSuccess event', () => {
-        expect(wrapper.emitted('loadingSuccess')).toHaveLength(1);
-      });
-
       it('shows placeholder text', () => {
         expect(wrapper.text()).toContain('Enter some text here...');
       });
@@ -191,10 +208,6 @@ describe('ContentEditor', () => {
         expect(findLoadingIndicator().exists()).toBe(false);
       });
 
-      it('emits loadingError event', () => {
-        expect(wrapper.emitted('loadingError')).toHaveLength(1);
-      });
-
       it('displays error alert indicating that the content editor failed to load', () => {
         expect(findContentEditorAlert().text()).toContain(
           'An error occurred while trying to render the rich text editor. Please try again.',
@@ -204,7 +217,7 @@ describe('ContentEditor', () => {
       describe('when clicking the retry button in the loading error alert and loading succeeds', () => {
         beforeEach(async () => {
           renderMarkdown.mockResolvedValueOnce({ body: 'hello markdown' });
-          await wrapper.findComponent(GlAlert).vm.$emit('primaryAction');
+          await wrapper.findComponent(GlAlert).vm.$emit('primary-action');
         });
 
         it('hides the loading error alert', () => {
@@ -216,6 +229,62 @@ describe('ContentEditor', () => {
 
           expect(findEditorContent().props().editor.isEditable).toBe(true);
         });
+      });
+    });
+  });
+
+  describe('when loading markdown', () => {
+    let setSerializedContent;
+
+    const findTiptapEditor = () => findEditorContent().props('editor');
+
+    beforeEach(async () => {
+      renderMarkdown.mockResolvedValue({ body: '<p>hello</p>' });
+      setSerializedContent = jest.spyOn(ContentEditorService.prototype, 'setSerializedContent');
+
+      createWrapper({ markdown: 'hello' });
+      await waitForPromises();
+    });
+
+    it('loads the initial markdown outside the undo history', () => {
+      expect(setSerializedContent).toHaveBeenCalledTimes(1);
+      expect(setSerializedContent.mock.calls[0]).toEqual(['hello', undefined]);
+    });
+
+    it('loads a changed markdown prop as an undoable replacement', async () => {
+      await wrapper.setProps({ markdown: 'replaced' });
+
+      expect(setSerializedContent).toHaveBeenCalledWith('replaced', { addToHistory: true });
+    });
+
+    describe('when a changed markdown prop fails to load and Retry succeeds', () => {
+      beforeEach(async () => {
+        renderMarkdown.mockRejectedValueOnce(new Error());
+        await wrapper.setProps({ markdown: 'replaced' });
+        await waitForPromises();
+
+        renderMarkdown.mockResolvedValueOnce({ body: '<p>replaced</p>' });
+        await wrapper.findComponent(GlAlert).vm.$emit('primary-action');
+        await waitForPromises();
+      });
+
+      it('loads the replacement as undoable on both attempts', () => {
+        expect(setSerializedContent.mock.calls).toEqual([
+          ['hello', undefined],
+          ['replaced', { addToHistory: true }],
+          ['replaced', { addToHistory: true }],
+        ]);
+      });
+
+      it('restores the previous content when undo is pressed', () => {
+        const tiptapEditor = findTiptapEditor();
+
+        expect(tiptapEditor.state.doc.textContent).toBe('replaced');
+
+        expect(tiptapEditor.commands.undo()).toBe(true);
+        expect(tiptapEditor.state.doc.textContent).toBe('hello');
+
+        expect(tiptapEditor.commands.undo()).toBe(false);
       });
     });
   });
@@ -282,6 +351,52 @@ describe('ContentEditor', () => {
     });
   });
 
+  describe('when collaborating', () => {
+    let collaborationProvider;
+
+    beforeEach(async () => {
+      const doc = new Y.Doc();
+
+      collaborationProvider = markRaw({
+        doc,
+        awareness: new Awareness(doc),
+        whenSynced: Promise.resolve({ seed: false }),
+        seed: jest.fn(),
+        seeded: false,
+      });
+      createWrapper({ markdown: 'Saved page', collaborationProvider });
+
+      await waitForPromises();
+    });
+
+    it('does not report or expose the document before it is seeded', () => {
+      findEditorStateObserver().vm.$emit('doc-update');
+
+      expect(wrapper.emitted('change')).toBeUndefined();
+      expect(wrapper.vm.getSerializedContent()).toBeNull();
+    });
+
+    it('stays read-only and loading until the seed arrives', async () => {
+      expect(findEditorContent().props('editor').isEditable).toBe(false);
+      expect(findLoadingIndicator().exists()).toBe(true);
+
+      collaborationProvider.seeded = true;
+      collaborationProvider.doc.getMap('seed').set('complete', true);
+      await nextTick();
+
+      expect(findEditorContent().props('editor').isEditable).toBe(true);
+      expect(findLoadingIndicator().exists()).toBe(false);
+    });
+
+    it('reports and exposes a seeded document, even when it is empty', () => {
+      collaborationProvider.seeded = true;
+      findEditorStateObserver().vm.$emit('doc-update');
+
+      expect(wrapper.emitted('change')).toEqual([[{ markdown: '' }]]);
+      expect(wrapper.vm.getSerializedContent()).toBe('');
+    });
+  });
+
   describe('when editorStateObserver emits keydown event', () => {
     it('bubbles up event', () => {
       const event = new Event('keydown');
@@ -304,6 +419,30 @@ describe('ContentEditor', () => {
     createWrapper();
 
     expect(wrapper.findComponent(component).exists()).toBe(true);
+  });
+
+  describe('when iframe rendering is enabled', () => {
+    beforeEach(() => {
+      window.gon = {
+        iframe_rendering_providers: iframeProviders(),
+      };
+
+      createWrapper();
+    });
+
+    it('renders the iframe insert bubble menu', () => {
+      expect(wrapper.findComponent(IframeInsertBubbleMenu).exists()).toBe(true);
+    });
+  });
+
+  describe('when iframe rendering is disabled', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('does not render the iframe insert bubble menu', () => {
+      expect(wrapper.findComponent(IframeInsertBubbleMenu).exists()).toBe(false);
+    });
   });
 
   it('renders an editor mode dropdown', () => {
@@ -405,6 +544,15 @@ describe('ContentEditor', () => {
     });
   });
 
+  it('updates the thread participants when they change', async () => {
+    const update = jest.spyOn(ContentEditorService.prototype, 'updateThreadParticipants');
+    createWrapper({ threadParticipants: ['arlie'] });
+
+    await wrapper.setProps({ threadParticipants: ['deloras', 'arlie'] });
+
+    expect(update).toHaveBeenCalledWith(['deloras', 'arlie']);
+  });
+
   describe('immersive mode', () => {
     beforeEach(() => {
       createWrapper({ immersive: true });
@@ -430,6 +578,27 @@ describe('ContentEditor', () => {
 
     it('renders an editor mode dropdown', () => {
       expect(wrapper.findComponent(EditorModeSwitcher).exists()).toBe(true);
+    });
+  });
+
+  describe.each([true, false])('when readableWidth is %s', (readableWidth) => {
+    beforeEach(async () => {
+      createWrapper({ markdown: '', readableWidth });
+      await nextTick();
+    });
+
+    it('sets the readable width class on the editable element accordingly', () => {
+      expect(findEditorDom().classList.contains('md-readable-width')).toBe(readableWidth);
+    });
+
+    it('places the placeholder in the readable text column accordingly', () => {
+      expect(wrapper.find('.placeholder').classes('md-readable-width-column')).toBe(readableWidth);
+    });
+
+    it('insets the formatting toolbar to the readable text column accordingly', () => {
+      expect(wrapper.findComponent(FormattingToolbar).classes('md-readable-width-inset')).toBe(
+        readableWidth,
+      );
     });
   });
 });

@@ -11,7 +11,12 @@ module Packages
       def execute
         return packages_class.none unless @params[:package_name].present?
 
-        packages.limit_recent(@params[:limit] || MAX_PACKAGES_COUNT)
+        result = packages.limit_recent(@params[:limit] || MAX_PACKAGES_COUNT)
+        version = @params[:package_version]
+        # Equivalent packages share a normalized release version, so the newest of them stays first.
+        return result if version.blank? || ::Packages::Nuget::Metadatum.normalized_release_version?(version)
+
+        result.order_exact_version_first(version)
       end
 
       private

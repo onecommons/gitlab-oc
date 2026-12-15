@@ -69,7 +69,7 @@ export default {
               variant: 'danger',
             });
           } else {
-            this.$toast.show(this.$options.i18n.success);
+            this.$toast.show(s__('Environments|Pod deleted successfully'));
             this.$emit('pod-deleted');
           }
         })
@@ -83,13 +83,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('Environments|Delete %{podName}?'),
-    description: s__(
-      'Environments|Are you sure you want to delete %{podName}? This action cannot be undone.',
-    ),
     buttonPrimary: s__('Environments|Delete pod'),
-    buttonCancel: __('Cancel'),
-    success: s__('Environments|Pod deleted successfully'),
     error: __('Error: '),
   },
   DELETE_POD_MODAL_ID: 'delete-pod-modal',
@@ -103,21 +97,27 @@ export default {
     @hide="hideModal"
   >
     <template #modal-title>
-      <gl-sprintf :message="$options.i18n.title">
+      <gl-sprintf :message="s__('Environments|Delete %{podName}?')">
         <template #podName>
           <strong>{{ pod.name }}</strong>
         </template>
       </gl-sprintf>
     </template>
 
-    <gl-sprintf :message="$options.i18n.description">
+    <gl-sprintf
+      :message="
+        s__(
+          'Environments|Are you sure you want to delete %{podName}? This action cannot be undone.',
+        )
+      "
+    >
       <template #podName>
         <strong>{{ pod.name }}</strong>
       </template>
     </gl-sprintf>
 
     <template #modal-footer>
-      <gl-button @click="hideModal">{{ $options.i18n.buttonCancel }} </gl-button>
+      <gl-button @click="hideModal">{{ __('Cancel') }} </gl-button>
 
       <gl-button
         :loading="isLoading"

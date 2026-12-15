@@ -73,17 +73,17 @@ class IssuableBaseService < ::BaseContainerService
   def can_admin_issuable?(issuable)
     ability_name = :"admin_#{issuable.to_ability_name}"
 
-    can?(current_user, ability_name, issuable)
+    Ability.allowed?(current_user, ability_name, issuable)
   end
 
   def can_set_issuable_metadata?(issuable)
     ability_name = :"set_#{issuable.to_ability_name}_metadata"
 
-    can?(current_user, ability_name, issuable)
+    Ability.allowed?(current_user, ability_name, issuable)
   end
 
   def can_set_confidentiality?(issuable)
-    can?(current_user, :set_confidentiality, issuable)
+    Ability.allowed?(current_user, :set_confidentiality, issuable)
   end
 
   def filter_params(issuable)
@@ -118,12 +118,10 @@ class IssuableBaseService < ::BaseContainerService
   def filter_assignees_using_checks(issuable, id_key)
     return if params[id_key].blank?
 
-    unless issuable.allows_multiple_assignees?
-      params[id_key] = params[id_key].first(1)
-    end
+    params[id_key] = params[id_key].first(1) unless issuable.allows_multiple_assignees?
 
     assignee_ids = User.id_in(params[id_key]).select do |assignee|
-      link_composite_identity(assignee) if assignee.composite_identity_enforced? && assignee.service_account?
+      link_composite_identity(assignee) if assignee.composite_ai_service_account?
 
       user_can_read?(issuable, assignee)
     end.map(&:id)
@@ -140,7 +138,7 @@ class IssuableBaseService < ::BaseContainerService
   def user_can_read?(issuable, user)
     ability_name = :"read_#{issuable.to_ability_name}"
 
-    can?(user, ability_name, issuable.resource_parent)
+    Ability.allowed?(user, ability_name, issuable.resource_parent)
   end
 
   def link_composite_identity(user)
@@ -194,6 +192,8 @@ class IssuableBaseService < ::BaseContainerService
   # If the description has not been edited, then just remove any quick actions
   # in the current description.
   def merge_quick_actions_into_params!(issuable, params:, only: nil)
+    return if current_user&.support_bot?
+
     target_description = params.fetch(:description, issuable.description)
 
     description, command_params = QuickActions::InterpretService.new(
@@ -204,6 +204,9 @@ class IssuableBaseService < ::BaseContainerService
 
     # Avoid a description already set on an issuable to be overwritten by a nil
     params[:description] = description if description && description != target_description
+
+    # `/internal_note` only applies to comments; strip and ignore it in descriptions.
+    command_params.delete(:internal_note)
 
     params.merge!(command_params)
   end
@@ -314,10 +317,7 @@ class IssuableBaseService < ::BaseContainerService
 
     old_associations = associations_before_update(issuable)
 
-    # We need to set the lock version early in case some of the callbacks below does a save
-    # that increments the lock version. This will prevent a stale lock version when we get to
-    # the `#assign_attributes` call below.
-    issuable.lock_version = params.delete(:lock_version) if params.key?(:lock_version)
+    stale_lock_version = stale_lock_version_param?(issuable)
 
     handle_quick_actions(issuable)
     filter_params(issuable)
@@ -338,6 +338,8 @@ class IssuableBaseService < ::BaseContainerService
       issuable_saved = issuable.with_transaction_returning_status do
         @callbacks.each(&:before_update)
 
+        verify_lock_version!(issuable, stale_lock_version)
+
         # Do not touch when saving the issuable if only changes position within a list. We should call
         # this method at this point to capture all possible changes.
         should_touch = update_timestamp?(issuable)
@@ -348,8 +350,7 @@ class IssuableBaseService < ::BaseContainerService
       end
 
       if issuable_saved
-        @callbacks.each(&:after_update_commit)
-        @callbacks.each(&:after_save_commit)
+        run_update_commit_callbacks(issuable)
 
         create_system_notes(
           issuable, old_labels: old_associations[:labels], old_milestone: old_associations[:milestone]
@@ -382,15 +383,52 @@ class IssuableBaseService < ::BaseContainerService
   # Overridden in child class
   def trigger_update_subscriptions(issuable, old_associations); end
 
+  # Runs before anything saves, while the issuable still has its loaded version. The caller's version
+  # is only compared, never assigned, because saves with the lock off would write it.
+  def stale_lock_version_param?(issuable)
+    return false unless params.key?(:lock_version)
+
+    params.delete(:lock_version).to_i != issuable.lock_version
+  end
+
+  # Issuable only locks saves that change the title or description, so only those reject a stale version.
+  # Rails still checks the loaded version against the database on save.
+  def verify_lock_version!(issuable, stale_lock_version)
+    return unless stale_lock_version && issuable.locking_enabled?
+
+    raise ActiveRecord::StaleObjectError.new(issuable, 'update')
+  end
+
   def transaction_update(issuable, opts = {})
     touch = opts[:save_with_touch] || false
 
     issuable.save(touch: touch).tap do |saved|
       if saved
+        @update_save_mutations = issuable.send(:mutations_before_last_save) # rubocop:disable GitlabSecurity/PublicSend -- no public API to read it
         @callbacks.each(&:after_update)
         @callbacks.each(&:after_save)
       end
     end
+  end
+
+  def run_update_commit_callbacks(issuable)
+    restore_changes_from_update_save(issuable)
+
+    each_callback_restoring_changes(issuable, &:after_update_commit)
+    each_callback_restoring_changes(issuable, &:after_save_commit)
+  end
+
+  def each_callback_restoring_changes(issuable)
+    @callbacks.each do |callback|
+      yield callback
+      restore_changes_from_update_save(issuable)
+    end
+  end
+
+  # Callbacks can save or touch the issuable again (for example, a system note touching it), which replaces
+  # previous_changes. Commit callbacks, system notes and resource events must see the update's own changes.
+  def restore_changes_from_update_save(issuable)
+    issuable.instance_variable_set(:@mutations_before_last_save, @update_save_mutations)
   end
 
   def transaction_create(issuable)
@@ -586,6 +624,7 @@ class IssuableBaseService < ::BaseContainerService
     raise ActiveRecord::RecordNotFound unless issuable_before || issuable_after
 
     issuable_position.move_between(issuable_before, issuable_after)
+    @repositioned = true
   end
 
   def has_changes?(issuable, old_labels: [], old_assignees: [], old_reviewers: [])
@@ -666,7 +705,7 @@ class IssuableBaseService < ::BaseContainerService
 
   def filter_contact_params(issuable)
     return if params.slice(:add_contacts, :remove_contacts).empty?
-    return if can?(current_user, :set_issue_crm_contacts, issuable)
+    return if Ability.allowed?(current_user, :set_issue_crm_contacts, issuable)
 
     params.extract!(:add_contacts, :remove_contacts)
   end

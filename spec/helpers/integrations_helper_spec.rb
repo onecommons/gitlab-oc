@@ -60,6 +60,7 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
         :project_id,
         :group_id,
         :manual_activation,
+        :propagatable,
         :activated,
         :activate_disabled,
         :type,
@@ -93,7 +94,9 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     let(:slack_app_fields) do
       [
         :upgrade_slack_url,
-        :should_upgrade_slack
+        :should_upgrade_slack,
+        :should_upgrade_slack_for_duo,
+        :slack_app_update_help_path
       ]
     end
 
@@ -107,8 +110,10 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
       end
 
       before do
-        allow(helper).to receive(:slack_auth_project_settings_slack_url).and_return(redirect_url)
-        allow(helper).to receive(:current_user).and_return(build(:user))
+        allow(helper).to receive_messages(
+          slack_auth_project_settings_slack_url: redirect_url,
+          current_user: build(:user)
+        )
       end
 
       it { is_expected.to include(*fields, *slack_app_fields) }
@@ -137,6 +142,18 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
           expect(subject[:should_upgrade_slack]).to eq 'false'
         end
       end
+
+      it 'includes the help path for updating the Slack app' do
+        expect(subject[:slack_app_update_help_path]).to eq(
+          help_page_path('administration/settings/slack_app.md', anchor: 'update-the-gitlab-for-slack-app')
+        )
+      end
+
+      context 'on GitLab.com', :saas do
+        it 'does not include the help path for updating the Slack app' do
+          expect(subject[:slack_app_update_help_path]).to be_nil
+        end
+      end
     end
 
     context 'with Jenkins integration' do
@@ -153,6 +170,14 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
       specify do
         expect(subject[:redirect_to]).to eq('/services')
       end
+
+      specify do
+        expect(subject[:propagatable]).to eq('true')
+      end
+
+      it 'links correctly to documentation on default integration settings' do
+        expect(subject[:learn_more_path]).to end_with('#choose-default-or-custom-settings-for-an-integration')
+      end
     end
 
     context 'with Jira integration' do
@@ -167,8 +192,10 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     let(:integration) { build_stubbed(:jira_integration) }
     let(:fields) do
       [
-        edit_path: edit_admin_application_settings_integration_path(integration),
-        overrides_path: overrides_admin_application_settings_integration_path(integration, format: :json)
+        {
+          edit_path: edit_admin_application_settings_integration_path(integration),
+          overrides_path: overrides_admin_application_settings_integration_path(integration, format: :json)
+        }
       ]
     end
 
@@ -181,49 +208,11 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     let(:integration) { build(:jenkins_integration, project: project) }
     let(:integrations) { [integration] }
 
-    before do
-      allow(helper).to receive(:current_user).and_return(build(:user))
-    end
-
     subject { helper.integration_list_data(integrations, project: project) }
 
     it 'returns a hash with integrations' do
       parsed = Gitlab::Json.safe_parse(subject[:integrations])
       expect(parsed.first).to include('title' => integration.title)
-    end
-
-    it 'returns a hash with is_admin flag' do
-      expect(subject[:is_admin]).to eq('false')
-    end
-
-    context 'when current_user is a regular user' do
-      before do
-        allow(helper).to receive(:current_user).and_return(build(:user))
-      end
-
-      it 'returns is_admin as false' do
-        expect(subject[:is_admin]).to eq('false')
-      end
-    end
-
-    context 'when current_user is an admin' do
-      before do
-        allow(helper).to receive(:current_user).and_return(build(:admin))
-      end
-
-      it 'returns is_admin as true' do
-        expect(subject[:is_admin]).to eq('true')
-      end
-    end
-
-    context 'when current_user is nil' do
-      before do
-        allow(helper).to receive(:current_user).and_return(nil)
-      end
-
-      it 'returns is_admin as empty string' do
-        expect(subject[:is_admin]).to eq('')
-      end
     end
   end
 
@@ -276,18 +265,140 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     end
   end
 
+  describe '#integration_level' do
+    subject(:level) { helper.send(:integration_level, integration) }
+
+    context 'with a project integration' do
+      let(:integration) { build_stubbed(:jira_integration, project: project) }
+
+      it { is_expected.to eq('project') }
+    end
+
+    context 'with a group integration' do
+      let(:integration) { build_stubbed(:jira_integration, :group, group: build_stubbed(:group)) }
+
+      it { is_expected.to eq('group') }
+    end
+
+    context 'with an instance integration in the default organization' do
+      let_it_be(:organization) { create(:organization, :default) } # rubocop:disable Gitlab/RSpec/AvoidCreateDefaultOrganization -- the helper branches on the default organization so we need to test this
+      let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
+
+      it { is_expected.to eq('instance') }
+    end
+
+    context 'with an instance integration in a custom organization' do
+      let_it_be(:organization) { create(:organization) }
+      let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
+
+      it { is_expected.to eq('organization') }
+    end
+  end
+
+  describe 'organization-scoped paths' do
+    let_it_be(:organization) { create(:organization) }
+    let(:integration) { build_stubbed(:jira_integration, :instance, organization: organization) }
+
+    describe '#scoped_integrations_path' do
+      it 'returns the organization admin path' do
+        expect(helper.scoped_integrations_path(organization: organization))
+          .to eq(organization_admin_settings_integrations_path(organization))
+      end
+    end
+
+    describe '#scoped_integration_path' do
+      it 'returns the organization admin path' do
+        expect(helper.scoped_integration_path(integration, organization: organization))
+          .to eq(organization_admin_settings_integration_path(organization, integration))
+      end
+    end
+
+    describe '#scoped_edit_integration_path' do
+      it 'returns the organization admin path' do
+        expect(helper.scoped_edit_integration_path(integration, organization: organization))
+          .to eq(edit_organization_admin_settings_integration_path(organization, integration))
+      end
+    end
+
+    describe '#scoped_overrides_integration_path' do
+      it 'returns the organization admin path and keeps extra options' do
+        expect(helper.scoped_overrides_integration_path(integration, organization: organization, format: :json))
+          .to eq(overrides_organization_admin_settings_integration_path(organization, integration, format: :json))
+      end
+    end
+
+    describe '#scoped_test_integration_path' do
+      it 'returns the organization admin path' do
+        expect(helper.scoped_test_integration_path(integration, organization: organization))
+          .to eq(test_organization_admin_settings_integration_path(organization, integration))
+      end
+    end
+
+    describe '#scoped_reset_integration_path' do
+      it 'returns the organization admin path' do
+        expect(helper.scoped_reset_integration_path(integration, organization: organization))
+          .to eq(reset_organization_admin_settings_integration_path(organization, integration))
+      end
+
+      it 'returns an empty string for a new integration' do
+        expect(helper.scoped_reset_integration_path(build(:jira_integration, :instance), organization: organization))
+          .to eq('')
+      end
+    end
+
+    describe '#integration_form_data' do
+      before do
+        allow(helper).to receive(:request).and_return(double(referer: '/services'))
+      end
+
+      it 'uses organization admin paths' do
+        expect(helper.integration_form_data(integration, organization: organization)).to include(
+          cancel_path: organization_admin_settings_integrations_path(organization),
+          test_path: test_organization_admin_settings_integration_path(organization, integration),
+          reset_path: reset_organization_admin_settings_integration_path(organization, integration),
+          form_path: organization_admin_settings_integration_path(organization, integration)
+        )
+      end
+
+      it 'reports the organization level' do
+        expect(helper.integration_form_data(integration, organization: organization))
+          .to include(integration_level: 'organization')
+      end
+    end
+
+    describe '#integration_overrides_data' do
+      it 'uses organization admin paths' do
+        expect(helper.integration_overrides_data(integration, organization: organization)).to include(
+          edit_path: edit_organization_admin_settings_integration_path(organization, integration),
+          overrides_path: overrides_organization_admin_settings_integration_path(
+            organization, integration, format: :json
+          )
+        )
+      end
+    end
+
+    describe '#integration_list_data' do
+      it 'uses organization admin edit paths' do
+        parsed = Gitlab::Json.safe_parse(helper.integration_list_data([integration],
+          organization: organization)[:integrations])
+
+        expect(parsed.first).to include(
+          'edit_path' => edit_organization_admin_settings_integration_path(organization, integration)
+        )
+      end
+    end
+  end
+
   describe '#add_to_slack_link' do
     subject(:slack_link) { helper.add_to_slack_link(project, 'A12345') }
 
     let(:query) { Rack::Utils.parse_query(URI.parse(slack_link).query) }
 
     before do
-      allow(helper).to receive(:form_authenticity_token).and_return('a token')
-      allow(helper).to receive(:current_user).and_return(build(:user))
+      allow(helper).to receive_messages(form_authenticity_token: 'a token', current_user: build(:user))
     end
 
     it 'returns the endpoint URL with all needed params' do
-      stub_feature_flags(slack_duo_agent: false)
       expect(helper).to receive(:slack_auth_project_settings_slack_url).and_return('http://redirect')
       expect(slack_link).to include('&state=a%20token')
       expect(slack_link).to start_with(Integrations::SlackInstallation::BaseService::SLACK_AUTHORIZE_URL)
@@ -300,26 +411,10 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
       )
     end
 
-    context 'when the slack_duo_agent flag is disabled' do
-      before do
-        stub_feature_flags(slack_duo_agent: false)
-        allow(helper).to receive(:slack_auth_project_settings_slack_url).and_return('http://redirect')
-      end
+    it 'requests the base SCOPES' do
+      allow(helper).to receive(:slack_auth_project_settings_slack_url).and_return('http://redirect')
 
-      it 'requests the base SCOPES' do
-        expect(query).to include('scope' => SlackIntegration::SCOPES.join(','))
-      end
-    end
-
-    context 'when the slack_duo_agent flag is enabled for current_user' do
-      before do
-        stub_feature_flags(slack_duo_agent: true)
-        allow(helper).to receive(:slack_auth_project_settings_slack_url).and_return('http://redirect')
-      end
-
-      it 'requests the DUO_SCOPES' do
-        expect(query).to include('scope' => SlackIntegration::DUO_SCOPES.join(','))
-      end
+      expect(query).to include('scope' => SlackIntegration::SCOPES.join(','))
     end
 
     context 'when passed a group' do
@@ -372,7 +467,14 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     end
   end
 
-  describe '#gitlab_slack_application_data' do
+  describe '#slack_integration_destroy_confirm_message' do
+    it 'asks to confirm unlinking the Slack workspace' do
+      expect(helper.slack_integration_destroy_confirm_message(build(:gitlab_slack_application_integration)))
+        .to start_with('<p>Are you sure you want to unlink this Slack Workspace from this integration?')
+    end
+  end
+
+  describe '#gitlab_slack_application_data', :with_current_organization do
     let_it_be(:projects) { create_list(:project, 3) }
 
     def relation
@@ -380,8 +482,7 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     end
 
     before do
-      allow(helper).to receive(:current_user).and_return(build(:user))
-      allow(helper).to receive(:new_session_path).and_return('http://session-path')
+      allow(helper).to receive_messages(current_user: build(:user), new_session_path: 'http://session-path')
     end
 
     it 'includes the required keys' do
@@ -389,6 +490,8 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
 
       expect(additions.keys).to include(
         :projects,
+        :groups,
+        :instance_workspace,
         :sign_in_path,
         :is_signed_in,
         :slack_link_path,
@@ -408,6 +511,58 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
     it 'serializes nil projects without error' do
       expect(helper.gitlab_slack_application_data(nil)).to include(projects: '[]')
     end
+
+    context 'with project avatars' do
+      let_it_be(:project_with_repository) { create(:project, :repository) }
+      let_it_be(:project_with_avatar) { create(:project, :with_avatar) }
+
+      def serialized_projects
+        relation = Project.id_in([project_with_repository, project_with_avatar]).inc_routes
+
+        Gitlab::Json::SafeParser.parse(helper.gitlab_slack_application_data(relation)[:projects]).index_by { |p| p['id'] }
+      end
+
+      it 'does not call Gitaly', :request_store do
+        expect { serialized_projects }.not_to change { Gitlab::GitalyClient.get_request_count }
+      end
+
+      it 'serializes uploaded avatars only' do
+        projects = serialized_projects
+
+        expect(projects[project_with_avatar.id]).to include(
+          'name' => project_with_avatar.name,
+          'name_with_namespace' => project_with_avatar.name_with_namespace,
+          'avatar_url' => project_with_avatar.avatar_path
+        )
+        expect(projects[project_with_repository.id]['avatar_url']).to be_nil
+      end
+    end
+
+    context 'with groups to install on' do
+      let_it_be(:groups) { create_list(:group, 2) }
+
+      def group_relation
+        Group.id_in(groups.pluck(:id)).with_route
+      end
+
+      it 'lists each group with its name and avatar' do
+        data = Gitlab::Json::SafeParser.parse(helper.gitlab_slack_application_data(nil, group_relation)[:groups])
+
+        expect(data).to match_array(groups.map do |group|
+          { 'id' => group.id, 'full_name' => group.full_name, 'avatar_url' => group.avatar_url }
+        end)
+      end
+
+      it 'does not suffer from N+1 performance issues' do
+        baseline = ActiveRecord::QueryRecorder.new { helper.gitlab_slack_application_data(nil, group_relation.limit(1)) }
+
+        expect { helper.gitlab_slack_application_data(nil, group_relation) }.not_to exceed_query_limit(baseline)
+      end
+    end
+
+    it 'lists no groups and no instance workspace without groups' do
+      expect(helper.gitlab_slack_application_data(relation)).to include(groups: '[]', instance_workspace: nil)
+    end
   end
 
   describe '#integration_webhook_event_human_name' do
@@ -417,8 +572,8 @@ RSpec.describe IntegrationsHelper, feature_category: :integrations do
       :tag_push_events | 'Tag push events'
       :note_events | 'Comments'
       :confidential_note_events | 'Confidential comments'
-      :issues_events | 'Issue events'
-      :confidential_issues_events | 'Confidential issue events'
+      :issues_events | 'Work item events'
+      :confidential_issues_events | 'Confidential work item events'
       :subgroup_events | 'Subgroup events'
       :member_events | 'Member events'
       :merge_requests_events | 'Merge request events'

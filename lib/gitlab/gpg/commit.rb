@@ -3,6 +3,8 @@
 module Gitlab
   module Gpg
     class Commit < Gitlab::Repositories::BaseSignedCommit
+      include Gitlab::Repositories::ProjectScopedSignature
+
       def update_signature!(cached_signature)
         update_cached_signature!(cached_signature, gpg_signature.gpg_key)
       end

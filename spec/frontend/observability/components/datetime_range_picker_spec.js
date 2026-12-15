@@ -130,6 +130,13 @@ describe('DatetimeRangePicker', () => {
     expect(wrapper.emitted().input).toBeUndefined();
   });
 
+  it('labels the time inputs for screen readers', () => {
+    createComponent(defaultProps);
+
+    expect(findStartTimeInput().attributes('aria-label')).toBe('Start time');
+    expect(findEndTimeInput().attributes('aria-label')).toBe('End time');
+  });
+
   it('sets the state props of the underlying components', () => {
     createComponent({ ...defaultProps, state: false });
 

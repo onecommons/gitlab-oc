@@ -12,7 +12,6 @@ import getIssuesQuery from 'ee_else_ce/issues/dashboard/queries/get_issues.query
 import IssueCardStatistics from 'ee_else_ce/work_items/list/components/issue_card_statistics.vue';
 import IssueCardTimeInfo from 'ee_else_ce/work_items/list/components/issue_card_time_info.vue';
 import {
-  convertNumberToGid,
   convertToApiParams,
   convertToSearchQuery,
   convertToUrlParams,
@@ -59,25 +58,32 @@ import {
 } from '~/vue_shared/components/filtered_search_bar/constants';
 import IssuableList from '~/vue_shared/issuable/list/components/issuable_list_root.vue';
 import { DEFAULT_PAGE_SIZE, issuableListTabs } from '~/vue_shared/issuable/list/constants';
-import glFeatureFlagMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import NewResourceDropdown from '~/vue_shared/components/new_resource_dropdown/new_resource_dropdown.vue';
 import { AutocompleteCache } from '../utils';
 
-const UserToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue');
-const EmojiToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue');
-const LabelToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue');
-const DateToken = () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue');
-const MilestoneToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue');
-const WorkItemTypeToken = () =>
-  import('~/vue_shared/components/filtered_search_bar/tokens/work_item_type_token.vue');
+const UserToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/user_token.vue'),
+);
+const EmojiToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/emoji_token.vue'),
+);
+const LabelToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/label_token.vue'),
+);
+const DateToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/date_token.vue'),
+);
+const MilestoneToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/milestone_token.vue'),
+);
+const WorkItemTypeToken = defineAsyncComponent(
+  () => import('~/vue_shared/components/filtered_search_bar/tokens/work_item_type_token.vue'),
+);
 
 export default {
   name: 'IssuesDashboardApp',
-  i18n: { ...i18n, pageTitle: __('Work items') },
+  i18n: { ...i18n },
   issuableListTabs,
   components: {
     GlDisclosureDropdown,
@@ -94,7 +100,6 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glFeatureFlagMixin()],
   inject: [
     'autocompleteAwardEmojisPath',
     'autocompleteUsersPath',
@@ -105,11 +110,8 @@ export default {
     'emptyStateWithoutFilterSvgPath',
     'hasBlockedIssuesFeature',
     'hasIssuableHealthStatusFeature',
-    'hasIssueDateFilterFeature',
     'hasIssueWeightsFeature',
-    'hasOkrsFeature',
-    'hasStatusFeature',
-    'hasQualityManagementFeature',
+    'hasStatusSortFeature',
     'hasScopedLabelsFeature',
     'hasStatusFeature',
     'initialSort',
@@ -191,18 +193,9 @@ export default {
   },
   computed: {
     apiFilterParams() {
-      const params = convertToApiParams(this.filterTokens, {
+      return convertToApiParams(this.filterTokens, {
         hasStatusFeature: this.hasStatusFeature,
       });
-      if (params.types) {
-        params.workItemTypeIds = convertNumberToGid(params.types);
-        delete params.types;
-      }
-      if (params.not?.types) {
-        params.not.workItemTypeIds = convertNumberToGid(params.not.types);
-        delete params.not.types;
-      }
-      return params;
     },
     dropdownItems() {
       return [
@@ -371,23 +364,21 @@ export default {
           recentSuggestionsStorageKey: 'dashboard-issues-recent-tokens-my_reaction',
         });
 
-        if (this.hasIssueDateFilterFeature) {
-          tokens.push({
-            type: TOKEN_TYPE_CREATED,
-            title: TOKEN_TITLE_CREATED,
-            icon: 'history',
-            token: DateToken,
-            operators: OPERATORS_AFTER_BEFORE,
-          });
+        tokens.push({
+          type: TOKEN_TYPE_CREATED,
+          title: TOKEN_TITLE_CREATED,
+          icon: 'history',
+          token: DateToken,
+          operators: OPERATORS_AFTER_BEFORE,
+        });
 
-          tokens.push({
-            type: TOKEN_TYPE_CLOSED,
-            title: TOKEN_TITLE_CLOSED,
-            icon: 'history',
-            token: DateToken,
-            operators: OPERATORS_AFTER_BEFORE,
-          });
-        }
+        tokens.push({
+          type: TOKEN_TYPE_CLOSED,
+          title: TOKEN_TITLE_CLOSED,
+          icon: 'history',
+          token: DateToken,
+          operators: OPERATORS_AFTER_BEFORE,
+        });
       }
 
       if (this.workItemTypes.length) {
@@ -420,7 +411,7 @@ export default {
         hasBlockedIssuesFeature: this.hasBlockedIssuesFeature,
         hasIssuableHealthStatusFeature: this.hasIssuableHealthStatusFeature,
         hasIssueWeightsFeature: this.hasIssueWeightsFeature,
-        hasStatusFeature: this.glFeatures.workItemStatusOnDashboard && this.hasStatusFeature,
+        hasStatusFeature: this.hasStatusSortFeature,
         hasManualSort: false,
       });
     },
@@ -548,7 +539,7 @@ export default {
 </script>
 
 <template>
-  <index-layout :heading="$options.i18n.pageTitle">
+  <index-layout :heading="__('Work items')">
     <template #actions>
       <new-resource-dropdown />
     </template>

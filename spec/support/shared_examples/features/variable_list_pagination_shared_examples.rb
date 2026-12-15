@@ -18,7 +18,7 @@ RSpec.shared_examples 'variable list pagination' do |variable_type|
     visit page_path
   end
 
-  it 'can navigate between pages' do
+  it 'navigates between pages and sorts variables alphabetically', :aggregate_failures do
     page.within('[data-testid="ci-variable-table"]') do
       expect(page).to have_selector('.js-ci-variable-row', count: first_page_count)
     end
@@ -33,11 +33,6 @@ RSpec.shared_examples 'variable list pagination' do |variable_type|
 
     page.within('[data-testid="ci-variable-table"]') do
       expect(page).to have_selector('.js-ci-variable-row', count: first_page_count)
-    end
-  end
-
-  it 'sorts variables alphabetically in ASC and DESC order' do
-    page.within('[data-testid="ci-variable-table"]') do
       expect(page).to have_selector('.js-ci-variable-row:nth-child(1) td[data-label="Key"]', text: variable.key)
       expect(page).to have_selector('.js-ci-variable-row:nth-child(20) td[data-label="Key"]', text: 'test_key_8')
     end

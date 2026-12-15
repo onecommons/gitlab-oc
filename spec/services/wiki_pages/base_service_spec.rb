@@ -12,7 +12,7 @@ RSpec.describe WikiPages::BaseService, feature_category: :wiki do
   end
 
   describe '#increment_usage' do
-    let(:subject) { bad_service_class.new(container: project, current_user: user) }
+    subject { bad_service_class.new(container: project, current_user: user) }
 
     context 'the class implements internal_event_name incorrectly' do
       let(:bad_service_class) do

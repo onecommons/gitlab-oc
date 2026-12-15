@@ -21,7 +21,6 @@ export default {
   },
   i18n: {
     title: s__('Environments|Open live environment'),
-    open: s__('Environments|Open'),
   },
 };
 </script>
@@ -37,6 +36,6 @@ export default {
     icon="external-link"
     rel="noopener noreferrer nofollow"
   >
-    {{ $options.i18n.open }}
+    {{ s__('Environments|Open') }}
   </gl-button>
 </template>

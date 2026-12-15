@@ -51,6 +51,35 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
+    it('returns false when tokens of the same type are in a different order', () => {
+      const anyLabelToken = { type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } };
+
+      expect(
+        filtersChanged({
+          filterTokens: [stateToken, anyLabelToken, labelToken],
+          baselineTokens: [stateToken, labelToken, anyLabelToken],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns false when multi-select values are in a different order', () => {
+      expect(
+        filtersChanged({
+          filterTokens: [{ type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } }],
+          baselineTokens: [{ type: 'label', value: { data: ['Rose', 'Blue'], operator: '||' } }],
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true when a multi-select value differs', () => {
+      expect(
+        filtersChanged({
+          filterTokens: [{ type: 'label', value: { data: ['Blue', 'Rose'], operator: '||' } }],
+          baselineTokens: [{ type: 'label', value: { data: ['Blue'], operator: '||' } }],
+        }),
+      ).toBe(true);
+    });
+
     it('ignores the current search-term operator (normalized to undefined before comparing)', () => {
       expect(
         filtersChanged({
@@ -166,11 +195,70 @@ describe('view change detection', () => {
       ).toBe(false);
     });
 
-    it('treats missing tracked keys as empty arrays and visibleGroups as null', () => {
+    it('returns true when tableColumnOrder differs', () => {
       expect(
         preferencesChanged({
-          currentPreferences: { hiddenMetadataKeys: [], visibleGroups: null },
+          currentPreferences: { tableColumnOrder: ['status', 'reference'] },
+          baselinePreferences: { tableColumnOrder: ['reference', 'status'] },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false when tableColumnOrder matches', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { tableColumnOrder: ['status', 'reference'] },
+          baselinePreferences: { tableColumnOrder: ['status', 'reference'] },
+        }),
+      ).toBe(false);
+    });
+
+    it('treats missing tracked keys as empty arrays, visibleGroups as null, and showEmptyGroups as true', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: {
+            hiddenMetadataKeys: [],
+            tableColumnOrder: [],
+            visibleGroups: null,
+            showEmptyGroups: true,
+          },
           baselinePreferences: {},
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true when showEmptyGroups differs', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { showEmptyGroups: false },
+          baselinePreferences: { showEmptyGroups: true },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false when showEmptyGroups matches', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { showEmptyGroups: false },
+          baselinePreferences: { showEmptyGroups: false },
+        }),
+      ).toBe(false);
+    });
+
+    it('returns true when groupSort differs', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { groupSort: 'desc' },
+          baselinePreferences: { groupSort: 'asc' },
+        }),
+      ).toBe(true);
+    });
+
+    it('returns false when groupSort matches', () => {
+      expect(
+        preferencesChanged({
+          currentPreferences: { groupSort: 'desc' },
+          baselinePreferences: { groupSort: 'desc' },
         }),
       ).toBe(false);
     });

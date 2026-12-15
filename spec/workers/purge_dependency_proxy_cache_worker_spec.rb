@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category: :virtual_registry do
+RSpec.describe PurgeDependencyProxyCacheWorker, feature_category: :virtual_registry do
   let_it_be(:user) { create(:admin) }
   let_it_be_with_refind(:blob) { create(:dependency_proxy_blob) }
   let_it_be_with_reload(:group) { blob.group }
@@ -20,8 +20,9 @@ RSpec.describe PurgeDependencyProxyCacheWorker, type: :worker, feature_category:
   describe '#perform' do
     shared_examples 'not expiring blobs and manifests' do
       it 'does not expire blobs and manifests', :aggregate_failures do
-        expect { subject }.not_to change { blob.status }
-        expect { subject }.not_to change { manifest.status }
+        expect { subject }
+          .to not_change { blob.status }
+          .and not_change { manifest.status }
         expect(subject).to be_nil
       end
     end

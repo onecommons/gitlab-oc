@@ -3,12 +3,12 @@
 require 'spec_helper'
 
 RSpec.describe Todo, feature_category: :notifications do
-  let_it_be_with_reload(:issue) { create(:issue) }
   let_it_be(:user) { create(:user) }
   let_it_be(:user2) { create(:user) }
   let_it_be(:group) { create(:group, developers: user) }
   let_it_be_with_reload(:project) { create(:project, :repository, developers: user) }
   let_it_be(:project2) { create(:project) }
+  let_it_be(:issue) { create(:issue, project: project) }
 
   describe 'relationships' do
     it { is_expected.to belong_to(:author).class_name("User") }
@@ -18,6 +18,8 @@ RSpec.describe Todo, feature_category: :notifications do
     it { is_expected.to belong_to(:target).touch(false) }
     it { is_expected.to belong_to(:user) }
     it { is_expected.to belong_to(:organization) }
+    it { is_expected.to have_one(:review_link).class_name('Todos::ReviewLink').inverse_of(:todo) }
+    it { is_expected.to have_one(:pipeline_link).class_name('Todos::PipelineLink').inverse_of(:todo) }
   end
 
   describe 'respond to' do
@@ -156,7 +158,7 @@ RSpec.describe Todo, feature_category: :notifications do
     end
 
     context 'when bypassing activerecord' do
-      let(:duo_code_review_bot) { Users::Internal.in_organization(user.organization_id).duo_code_review_bot }
+      let_it_be(:duo_code_review_bot) { Users::Internal.in_organization(user.organization_id).duo_code_review_bot }
 
       it 'prefers project_id' do
         todos_attributes = [{
@@ -295,13 +297,13 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '#done' do
     it 'changes state to done' do
-      todo = create(:todo, state: :pending)
+      todo = create(:todo, project: project, state: :pending, target: issue)
 
       expect { todo.done }.to change { todo.state }.from('pending').to('done')
     end
 
     it 'does not raise error when is already done' do
-      todo = create(:todo, state: :done)
+      todo = create(:todo, project: project, state: :done, target: issue)
 
       expect { todo.done }.not_to raise_error
     end
@@ -365,6 +367,48 @@ RSpec.describe Todo, feature_category: :notifications do
     end
   end
 
+  describe '#share_associations_with_note' do
+    let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project, author: user2) }
+    let_it_be(:todo) { create(:todo, user: user, project: project, target: issue, note: note, author: user2) }
+
+    it 'hands the to-do item records to the note without loading them again' do
+      todo = described_class.with_entity_associations.find(self.todo.id)
+
+      expect { todo.share_associations_with_note }.not_to exceed_all_query_limit(0)
+
+      expect(todo.note.noteable).to be(todo.target)
+      expect(todo.note.project).to be(todo.project)
+      expect(todo.note.author).to be(todo.author)
+      expect(todo.note).not_to be_changed
+    end
+
+    it 'does nothing when the to-do item has no note' do
+      todo = create(:todo, user: user, project: project, target: issue)
+
+      expect { todo.share_associations_with_note }.not_to raise_error
+    end
+
+    it 'leaves the note alone when its records are not the to-do item records' do
+      other_note = create(:note_on_issue, noteable: create(:issue, project: project2), project: project2, author: user)
+      other_todo = create(:todo, user: user, project: project, target: issue, note: other_note, author: user2)
+      todo = described_class.find(other_todo.id)
+
+      todo.share_associations_with_note
+
+      expect(todo.note.association(:noteable)).not_to be_loaded
+      expect(todo.note.association(:project)).not_to be_loaded
+      expect(todo.note.association(:author)).not_to be_loaded
+    end
+
+    it 'does not resolve the target of a commit to-do item' do
+      commit_todo = create(:on_commit_todo, user: user, project: project, note: create(:note_on_commit, project: project))
+
+      expect(commit_todo).not_to receive(:target)
+
+      commit_todo.share_associations_with_note
+    end
+  end
+
   describe '#target_reference' do
     shared_examples 'returns full_path' do
       specify do
@@ -400,6 +444,44 @@ RSpec.describe Todo, feature_category: :notifications do
     end
   end
 
+  describe '#pipeline_id' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be_with_refind(:todo) { create(:todo, :build_failed, project: project, user: user, target: merge_request) }
+
+    it 'is nil when no pipeline was recorded with the to-do' do
+      create(:ci_pipeline, :detached_merge_request_pipeline, merge_request: merge_request)
+
+      expect(todo.pipeline_id).to be_nil
+    end
+
+    it 'is nil for other to-do actions' do
+      other = create(:todo, :assigned, project: project, user: user, target: merge_request)
+      create(:todo_pipeline_link, todo: other)
+
+      expect(other.pipeline_id).to be_nil
+    end
+
+    context 'when the pipeline was recorded with the to-do' do
+      let_it_be(:pipeline) { create(:ci_pipeline, :detached_merge_request_pipeline, merge_request: merge_request) }
+
+      before do
+        create(:todo_pipeline_link, todo: todo, pipeline: pipeline)
+      end
+
+      it 'is the id of the recorded pipeline, whatever ran on the merge request since' do
+        create(:ci_pipeline, :detached_merge_request_pipeline, :success, merge_request: merge_request)
+
+        expect(todo.pipeline_id).to eq(pipeline.id)
+      end
+
+      it 'keeps the pipeline once the to-do is done' do
+        todo.done!
+
+        expect(todo.reload.pipeline_id).to eq(pipeline.id)
+      end
+    end
+  end
+
   describe '#target_url' do
     subject { todo.target_url }
 
@@ -412,7 +494,7 @@ RSpec.describe Todo, feature_category: :notifications do
     end
 
     context 'when the todo is coming from an issue' do
-      let_it_be_with_reload(:issue) { create(:issue, project: project) }
+      let_it_be(:issue) { create(:issue, project: project) }
       let(:issue_path) { ::Gitlab::UrlBuilder.instance.issue_path(issue) }
 
       context 'when coming from the issue itself' do
@@ -570,6 +652,106 @@ RSpec.describe Todo, feature_category: :notifications do
     end
   end
 
+  describe '#transfer_failure_reason' do
+    subject { todo.reload.transfer_failure_reason }
+
+    context 'when todo is not transfer_failed' do
+      let_it_be(:todo) { create(:todo, project: project, user: user, target: project) }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when todo is a project transfer failure' do
+      let_it_be(:todo) do
+        create(:todo, project: project, user: user, action: Todo::TRANSFER_FAILED, target: project)
+      end
+
+      it 'returns the error recorded on the project namespace' do
+        project_namespace = project.project_namespace
+        project_namespace.transfer_last_error = 'Namespace already taken'
+        project_namespace.namespace_details.save!
+
+        is_expected.to eq('Namespace already taken')
+      end
+
+      it 'returns nil when no error was recorded' do
+        is_expected.to be_nil
+      end
+    end
+
+    context 'when todo is a group transfer failure' do
+      let_it_be(:todo) do
+        create(:todo, project: nil, group: group, user: user, action: Todo::TRANSFER_FAILED, target: group)
+      end
+
+      it 'returns the error recorded on the group' do
+        group_record = Group.find(group.id)
+        group_record.transfer_last_error = 'Namespace already taken'
+        group_record.namespace_details.save!
+
+        is_expected.to eq('Namespace already taken')
+      end
+    end
+
+    context 'when the target no longer exists' do
+      let(:todo) { build_stubbed(:todo, action: Todo::TRANSFER_FAILED, target: nil) }
+
+      it 'returns nil' do
+        expect(todo.transfer_failure_reason).to be_nil
+      end
+    end
+  end
+
+  describe '#review and #review_id' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+    let_it_be(:reviewer) { create(:user) }
+    let_it_be_with_refind(:todo) do
+      create(:todo, :review_submitted, project: project, user: user, author: reviewer, target: merge_request)
+    end
+
+    def create_review(created_at: todo.created_at)
+      create(:review, author: reviewer, merge_request: merge_request, project: project, created_at: created_at)
+    end
+
+    it 'is nil when nothing ties a review to the to-do' do
+      expect(todo.review).to be_nil
+      expect(todo.review_id).to be_nil
+    end
+
+    it 'is nil for other to-do actions' do
+      review = create_review
+      other = create(:todo, :assigned, project: project, user: user, author: reviewer, target: merge_request)
+      create(:todo_review_link, todo: other, review: review)
+
+      expect(other.review).to be_nil
+      expect(other.review_id).to be_nil
+    end
+
+    it 'is the recorded review of a to-do that names the review decision' do
+      review = create_review
+      approved = create(:todo, :review_approved, project: project, user: user, author: reviewer, target: merge_request)
+      create(:todo_review_link, todo: approved, review: review)
+
+      expect(approved.review).to eq(review)
+      expect(approved.review_id).to eq(review.id)
+    end
+
+    context 'when the review was recorded with the to-do' do
+      let_it_be(:review) { create_review(created_at: todo.created_at - 1.day) }
+
+      before do
+        create(:todo_review_link, todo: todo, review: review)
+      end
+
+      it 'is the recorded review, whatever the reviewer did since' do
+        create_review(created_at: todo.created_at)
+
+        expect(todo.review).to eq(review)
+        expect(todo.review_id).to eq(review.id)
+      end
+    end
+  end
+
   describe '#transfer_failed_retry_url' do
     subject { todo.reload.transfer_failed_retry_url }
 
@@ -656,8 +838,8 @@ RSpec.describe Todo, feature_category: :notifications do
   end
 
   describe '#done?' do
-    let_it_be(:todo1) { create(:todo, state: :pending) }
-    let_it_be(:todo2) { create(:todo, state: :done) }
+    let_it_be(:todo1) { create(:todo, project: project, target: issue, state: :pending) }
+    let_it_be(:todo2) { create(:todo, project: project, target: issue, state: :done) }
 
     it 'returns true for todos with done state' do
       expect(todo2.done?).to be_truthy
@@ -670,9 +852,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_action' do
     it 'returns the todos for a given action' do
-      create(:todo, action: Todo::MENTIONED)
+      create(:todo, project: project, action: Todo::MENTIONED, target: issue)
 
-      todo = create(:todo, action: Todo::ASSIGNED)
+      todo = create(:todo, project: project, action: Todo::ASSIGNED, target: issue)
 
       expect(described_class.for_action(Todo::ASSIGNED)).to eq([todo])
     end
@@ -680,11 +862,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_author' do
     it 'returns the todos for a given author' do
-      user = create(:user)
-      user2 = create(:user)
-      todo = create(:todo, author: user)
+      todo = create(:todo, project: project, author: user, target: issue)
 
-      create(:todo, author: user2)
+      create(:todo, project: project, author: user2, target: issue)
 
       expect(described_class.for_author(user)).to eq([todo])
     end
@@ -692,9 +872,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_project' do
     it 'returns the todos for a given project' do
-      todo = create(:todo, project: project)
+      todo = create(:todo, project: project, target: issue)
 
-      create(:todo, project: project2)
+      create(:todo, project: project2, target: issue)
 
       expect(described_class.for_project(project)).to eq([todo])
     end
@@ -702,20 +882,20 @@ RSpec.describe Todo, feature_category: :notifications do
     it 'returns the todos for many projects' do
       project3 = create(:project)
 
-      todo1 = create(:todo, project: project)
-      todo2 = create(:todo, project: project2)
-      create(:todo, project: project3)
+      todo1 = create(:todo, project: project, target: issue)
+      todo2 = create(:todo, project: project2, target: issue)
+      create(:todo, project: project3, target: issue)
 
       expect(described_class.for_project([project2, project])).to contain_exactly(todo2, todo1)
     end
   end
 
   describe '.for_undeleted_projects' do
-    let(:project3) { create(:project) }
+    let_it_be(:project3) { create(:project) }
 
-    let!(:todo1) { create(:todo, project: project) }
-    let!(:todo2) { create(:todo, project: project2) }
-    let!(:todo3) { create(:todo, project: project3) }
+    let_it_be(:todo1) { create(:todo, project: project, target: issue) }
+    let!(:todo2) { create(:todo, project: project2, target: issue) }
+    let_it_be(:todo3) { create(:todo, project: project3, target: issue) }
 
     it 'returns the todos for a given project' do
       expect(described_class.for_undeleted_projects).to contain_exactly(todo1, todo2, todo3)
@@ -733,9 +913,9 @@ RSpec.describe Todo, feature_category: :notifications do
   describe '.for_group' do
     it 'returns the todos for a given group' do
       group2 = create(:group)
-      todo = create(:todo, group: group)
+      todo = create(:todo, project: nil, group: group, user: user, target: issue)
 
-      create(:todo, group: group2)
+      create(:todo, project: nil, group: group2, user: user, target: issue)
 
       expect(described_class.for_group(group)).to eq([todo])
     end
@@ -743,9 +923,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_type' do
     it 'returns the todos for a given target type' do
-      todo = create(:todo, target: issue)
+      todo = create(:todo, project: project, target: issue)
 
-      create(:todo, target: create(:merge_request))
+      create(:todo, project: project, target: create(:merge_request, source_project: project))
 
       expect(described_class.for_type(Issue.name)).to eq([todo])
     end
@@ -753,9 +933,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_target' do
     it 'returns the todos for a given target' do
-      todo = create(:todo, target: issue)
+      todo = create(:todo, project: project, target: issue)
 
-      create(:todo, target: create(:merge_request))
+      create(:todo, project: project, target: create(:merge_request, source_project: project))
 
       expect(described_class.for_type(Issue.name).for_target(todo.target))
         .to contain_exactly(todo)
@@ -764,9 +944,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_commit' do
     it 'returns the todos for a commit ID' do
-      todo = create(:todo, commit_id: '123')
+      todo = create(:todo, project: project, commit_id: '123', target: issue)
 
-      create(:todo, commit_id: '456')
+      create(:todo, project: project, commit_id: '456', target: issue)
 
       expect(described_class.for_commit('123')).to eq([todo])
     end
@@ -774,36 +954,78 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.not_in_users' do
     it 'returns the expected todos' do
-      user = create(:user)
-      user2 = create(:user)
-
-      todo1 = create(:todo, user: user)
-      todo2 = create(:todo, user: user)
-      create(:todo, user: user2)
+      todo1 = create(:todo, project: project, user: user, target: issue)
+      todo2 = create(:todo, project: project, user: user, target: issue)
+      create(:todo, project: project, user: user2, target: issue)
 
       expect(described_class.not_in_users(user2)).to contain_exactly(todo1, todo2)
     end
   end
 
   describe '.for_group_ids_and_descendants' do
-    it 'returns the todos for a group and its descendants' do
-      parent_group = group
-      child_group = create(:group, parent: parent_group)
+    let_it_be(:parent_group) { create(:group) }
+    let_it_be(:child_group) { create(:group, parent: parent_group) }
+    let_it_be(:other_group) { create(:group) }
+    let_it_be(:parent_project) { create(:project, group: parent_group) }
+    let_it_be(:child_project) { create(:project, group: child_group) }
+    let_it_be(:other_project) { create(:project, group: other_group) }
+    let_it_be(:personal_namespace) { create(:user_namespace) }
+    let_it_be(:personal_project) { create(:project, namespace: personal_namespace) }
 
-      todo1 = create(:todo, group: parent_group)
-      todo2 = create(:todo, group: child_group)
-      todos = described_class.for_group_ids_and_descendants([parent_group.id])
+    let_it_be(:parent_project_todo) { create(:todo, project: parent_project, user: user) }
+    let_it_be(:child_project_todo) { create(:todo, project: child_project, user: user) }
+    let_it_be(:parent_group_todo) { create(:todo, :with_group, group: parent_group, user: user) }
+    let_it_be(:child_group_todo) { create(:todo, :with_group, group: child_group, user: user) }
+    let_it_be(:other_project_todo) { create(:todo, project: other_project, user: user) }
+    let_it_be(:other_group_todo) { create(:todo, :with_group, group: other_group, user: user) }
+    let_it_be(:personal_project_todo) { create(:todo, project: personal_project, user: user) }
 
-      expect(todos).to contain_exactly(todo1, todo2)
+    let(:parent_hierarchy_todos) { [parent_project_todo, child_project_todo, parent_group_todo, child_group_todo] }
+
+    def filter(group_ids)
+      described_class.for_group_ids_and_descendants(group_ids)
+    end
+
+    it 'returns the project and group todos of the groups and their descendants', :aggregate_failures do
+      expect(filter([parent_group.id])).to match_array(parent_hierarchy_todos)
+      expect(filter([child_group.id])).to contain_exactly(child_project_todo, child_group_todo)
+    end
+
+    it 'returns the todos of every group when given several groups' do
+      expect(filter([parent_group.id, other_group.id]))
+        .to match_array(parent_hierarchy_todos + [other_project_todo, other_group_todo])
+    end
+
+    it 'returns each todo once when a group is a descendant of another given group' do
+      expect(filter([parent_group.id, child_group.id])).to match_array(parent_hierarchy_todos)
+    end
+
+    it 'accepts ids given as strings' do
+      expect(filter([parent_group.id.to_s])).to match_array(parent_hierarchy_todos)
+    end
+
+    it 'can be combined with a join on projects' do
+      expect(filter([parent_group.id]).for_undeleted_projects)
+        .to contain_exactly(parent_project_todo, child_project_todo)
+    end
+
+    it 'does not match personal namespaces' do
+      expect(filter([personal_namespace.id])).to be_empty
+    end
+
+    it 'returns no todos for ids that match no group', :aggregate_failures do
+      expect(filter([non_existing_record_id])).to be_empty
+      expect(filter([Gitlab::Database::MAX_BIGINT_VALUE + 1])).to be_empty
+      expect(filter(['not-an-id'])).to be_empty
     end
   end
 
   describe '.pending_for_expiring_ssh_keys' do
     it 'returns only todos matching the given key ids' do
-      todo1 = create(:todo, target_type: Key, target_id: 1, action: described_class::SSH_KEY_EXPIRING_SOON, state: :pending)
-      todo2 = create(:todo, target_type: Key, target_id: 2, action: described_class::SSH_KEY_EXPIRING_SOON, state: :pending)
-      create(:todo, target_type: Key, target_id: 3, action: described_class::SSH_KEY_EXPIRING_SOON, state: :done)
-      create(:todo, target_type: Issue, target_id: 1, action: described_class::ASSIGNED, state: :pending)
+      todo1 = create(:todo, project: project, target: issue, target_type: Key, target_id: 1, action: described_class::SSH_KEY_EXPIRING_SOON, state: :pending)
+      todo2 = create(:todo, project: project, target: issue, target_type: Key, target_id: 2, action: described_class::SSH_KEY_EXPIRING_SOON, state: :pending)
+      create(:todo, project: project, target: issue, target_type: Key, target_id: 3, action: described_class::SSH_KEY_EXPIRING_SOON, state: :done)
+      create(:todo, project: project, target: issue, target_type: Issue, target_id: 1, action: described_class::ASSIGNED, state: :pending)
       todos = described_class.pending_for_expiring_ssh_keys([1, 2, 3])
 
       expect(todos).to contain_exactly(todo1, todo2)
@@ -812,9 +1034,9 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.for_user' do
     it 'returns the expected todos' do
-      todo1 = create(:todo, user: user)
-      todo2 = create(:todo, user: user)
-      create(:todo, user: user2)
+      todo1 = create(:todo, project: project, user: user, target: issue)
+      todo2 = create(:todo, project: project, user: user, target: issue)
+      create(:todo, project: project, user: user2, target: issue)
 
       expect(described_class.for_user(user)).to contain_exactly(todo1, todo2)
     end
@@ -824,9 +1046,9 @@ RSpec.describe Todo, feature_category: :notifications do
     it 'returns todos that belongs to notes' do
       note_1 = create(:note, noteable: issue, project: issue.project)
       note_2 = create(:note, noteable: issue, project: issue.project)
-      todo_1 = create(:todo, note: note_1)
-      todo_2 = create(:todo, note: note_2)
-      create(:todo, note: create(:note))
+      todo_1 = create(:todo, project: project, note: note_1, target: issue)
+      todo_2 = create(:todo, project: project, note: note_2, target: issue)
+      create(:todo, project: project, note: create(:note, project: issue.project, noteable: issue), target: issue)
 
       expect(described_class.for_note([note_1, note_2])).to contain_exactly(todo_1, todo_2)
     end
@@ -834,10 +1056,10 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.pending_count_by_user_id' do
     before do
-      create(:todo, user: user, state: :pending)
-      create(:todo, user: user, state: :pending)
-      create(:todo, user: user, state: :done)
-      create(:todo, user: user2, state: :pending)
+      create(:todo, project: project, user: user, state: :pending, target: issue)
+      create(:todo, project: project, user: user, state: :pending, target: issue)
+      create(:todo, project: project, user: user, state: :done, target: issue)
+      create(:todo, project: project, user: user2, state: :pending, target: issue)
     end
 
     specify do
@@ -845,23 +1067,36 @@ RSpec.describe Todo, feature_category: :notifications do
     end
   end
 
+  describe '.for_organization' do
+    include_context 'with to-dos in two organizations'
+
+    it 'returns the project, group and parentless to-dos of the organization' do
+      expect(described_class.for_organization(organization_a.id)).to match_array(organization_a_todos)
+    end
+
+    it 'counts pending to-dos by user for the organization' do
+      expect(described_class.for_organization(organization_b.id).pending_count_by_user_id)
+        .to eq({ todos_user.id => 3 })
+    end
+  end
+
   describe '.any_for_target?' do
     it 'returns true if there are todos for a given target' do
-      todo = create(:todo)
+      todo = create(:todo, project: project, target: issue)
 
       expect(described_class.any_for_target?(todo.target)).to be(true)
     end
 
     it 'returns true if there is at least one todo for a given target with state pending' do
-      create(:todo, state: :done, target: issue)
-      create(:todo, state: :pending, target: issue)
+      create(:todo, project: project, state: :done, target: issue)
+      create(:todo, project: project, state: :pending, target: issue)
 
       expect(described_class.any_for_target?(issue)).to be(true)
     end
 
     it 'returns false if there are only todos for a given target with state done while searching for pending' do
-      create(:todo, state: :done, target: issue)
-      create(:todo, state: :done, target: issue)
+      create(:todo, project: project, state: :done, target: issue)
+      create(:todo, project: project, state: :done, target: issue)
 
       expect(described_class.any_for_target?(issue, :pending)).to be(false)
     end
@@ -873,7 +1108,7 @@ RSpec.describe Todo, feature_category: :notifications do
 
   describe '.batch_update' do
     it 'updates the state of todos' do
-      todo = create(:todo, :pending)
+      todo = create(:todo, :pending, project: project, target: issue)
       ids = described_class.batch_update(state: :done)
 
       todo.reload
@@ -883,13 +1118,21 @@ RSpec.describe Todo, feature_category: :notifications do
     end
 
     it 'does not update todos that already have the given state' do
-      create(:todo, :pending)
+      create(:todo, :pending, project: project, target: issue)
 
       expect(described_class.batch_update(state: :pending)).to be_empty
     end
 
+    it 'runs no UPDATE when no todo needs a change' do
+      create(:todo, :pending, project: project, target: issue)
+
+      recorder = ActiveRecord::QueryRecorder.new { described_class.batch_update(state: :pending) }
+
+      expect(recorder.log).to all(start_with('SELECT'))
+    end
+
     it 'updates updated_at' do
-      create(:todo, :pending)
+      create(:todo, :pending, project: project, target: issue)
 
       travel_to(1.day.from_now) do
         expected_update_date = Time.current.utc
@@ -902,9 +1145,9 @@ RSpec.describe Todo, feature_category: :notifications do
   end
 
   describe '.sort_by_snoozed_and_creation_dates' do
-    let_it_be(:todo1) { create(:todo) }
-    let_it_be(:todo2) { create(:todo, created_at: 3.hours.ago) }
-    let_it_be(:todo3) { create(:todo, snoozed_until: 1.hour.ago) }
+    let_it_be(:todo1) { create(:todo, project: project, target: issue) }
+    let_it_be(:todo2) { create(:todo, project: project, created_at: 3.hours.ago, target: issue) }
+    let_it_be(:todo3) { create(:todo, project: project, snoozed_until: 1.hour.ago, target: issue) }
 
     context 'when sorting by ascending date' do
       subject { described_class.sort_by_snoozed_and_creation_dates(direction: :asc) }
@@ -917,14 +1160,51 @@ RSpec.describe Todo, feature_category: :notifications do
 
       it { is_expected.to eq([todo1, todo3, todo2]) }
     end
+
+    context 'when to-dos share the same date' do
+      let_it_be(:same_date_todos) do
+        create_list(:todo, 3, project: project, target: issue, created_at: 1.day.ago.change(usec: 0))
+      end
+
+      where(:direction) { [:asc, :desc] }
+
+      with_them do
+        let(:todos) do
+          described_class.id_in(same_date_todos.map(&:id)).sort_by_snoozed_and_creation_dates(direction: direction)
+        end
+
+        let(:expected_order) do
+          by_id = same_date_todos.sort_by(&:id)
+          direction == :asc ? by_id : by_id.reverse
+        end
+
+        it 'breaks the tie by ID in the same direction' do
+          expect(todos).to eq(expected_order)
+        end
+
+        it 'returns every to-do once when keyset paginated' do
+          page = todos.keyset_paginate(per_page: 1)
+          paginated = page.records.to_a
+
+          while page.has_next_page? && paginated.size <= same_date_todos.size
+            page = todos.keyset_paginate(cursor: page.cursor_for_next_page, per_page: 1)
+            paginated.concat(page.records.to_a)
+          end
+
+          expect(paginated).to eq(expected_order)
+        end
+      end
+    end
   end
 
   describe '.distinct_user_ids' do
     subject { described_class.distinct_user_ids }
 
-    let_it_be(:todo) { create(:todo, user: user) }
-    let_it_be(:todo) { create(:todo, user: user) }
-    let_it_be(:todo) { create(:todo, user: user2) }
+    before_all do
+      create(:todo, project: project, user: user, target: issue)
+      create(:todo, project: project, user: user, target: issue)
+      create(:todo, project: project, user: user2, target: issue)
+    end
 
     it { is_expected.to contain_exactly(user.id, user2.id) }
   end
@@ -932,49 +1212,43 @@ RSpec.describe Todo, feature_category: :notifications do
   describe '.for_internal_notes' do
     it 'returns todos created from internal notes' do
       internal_note = create(:note, confidential: true)
-      todo = create(:todo, note: internal_note)
-      create(:todo)
+      todo = create(:todo, project: project, note: internal_note, target: issue)
+      create(:todo, project: project, target: issue)
 
       expect(described_class.for_internal_notes).to contain_exactly(todo)
     end
   end
 
-  shared_context 'with todos authored by banned and unbanned users' do
-    let(:unbanned_author_pending_todo) { create(:todo, :pending) }
-    let(:unbanned_author_done_todo) { create(:todo, :done) }
-    let(:banned_user) { create(:user, :banned) }
-    let(:banned_author_pending_todo) { create(:todo, :pending, author: banned_user) }
-    let(:banned_author_done_todo) { create(:todo, :done, author: banned_user) }
-  end
+  context 'with todos authored by banned and unbanned users' do
+    let_it_be(:unbanned_author_pending_todo) { create(:todo, :pending, project: project, target: issue) }
+    let_it_be(:unbanned_author_done_todo) { create(:todo, :done, project: project, target: issue) }
+    let_it_be(:banned_user) { create(:user, :banned) }
+    let_it_be(:banned_author_pending_todo) { create(:todo, :pending, project: project, author: banned_user, target: issue) }
+    let_it_be(:banned_author_done_todo) { create(:todo, :done, project: project, author: banned_user, target: issue) }
 
-  describe '.without_banned_user' do
-    include_context 'with todos authored by banned and unbanned users'
-
-    it 'only returns todos that are not authored by a banned user' do
-      expect(described_class.without_banned_user).to contain_exactly(unbanned_author_pending_todo, unbanned_author_done_todo)
+    describe '.without_banned_user' do
+      it 'only returns todos that are not authored by a banned user' do
+        expect(described_class.without_banned_user).to contain_exactly(unbanned_author_pending_todo, unbanned_author_done_todo)
+      end
     end
-  end
 
-  describe '.pending_without_hidden' do
-    include_context 'with todos authored by banned and unbanned users'
-
-    it 'only returns todos that are not pending and authored by a banned user' do
-      expect(described_class.pending_without_hidden).to contain_exactly(unbanned_author_pending_todo)
+    describe '.pending_without_hidden' do
+      it 'only returns todos that are not pending and authored by a banned user' do
+        expect(described_class.pending_without_hidden).to contain_exactly(unbanned_author_pending_todo)
+      end
     end
-  end
 
-  describe '.all_without_hidden' do
-    include_context 'with todos authored by banned and unbanned users'
-
-    it 'only returns todos that are not pending and authored by a banned user' do
-      expect(described_class.all_without_hidden).to contain_exactly(unbanned_author_pending_todo, unbanned_author_done_todo, banned_author_done_todo)
+    describe '.all_without_hidden' do
+      it 'only returns todos that are not pending and authored by a banned user' do
+        expect(described_class.all_without_hidden).to contain_exactly(unbanned_author_pending_todo, unbanned_author_done_todo, banned_author_done_todo)
+      end
     end
   end
 
   describe 'snoozed and not_snoozed scopes' do
-    let_it_be(:snoozed_todo) { create(:todo, snoozed_until: 1.day.from_now) }
-    let_it_be(:unsnoozed_todo) { create(:todo, snoozed_until: 1.day.ago) }
-    let_it_be(:never_snoozed_todo) { create(:todo, snoozed_until: nil) }
+    let_it_be(:snoozed_todo) { create(:todo, project: project, snoozed_until: 1.day.from_now, target: issue) }
+    let_it_be(:unsnoozed_todo) { create(:todo, project: project, snoozed_until: 1.day.ago, target: issue) }
+    let_it_be(:never_snoozed_todo) { create(:todo, project: project, snoozed_until: nil, target: issue) }
 
     describe '.snoozed' do
       it 'only returns todos that are currently snoozed' do

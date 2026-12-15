@@ -76,8 +76,9 @@ export const workItemAncestorsQueryResponse = {
       id: 'gid://gitlab/WorkItem/1',
       title: 'Test',
       titleHtml: 'Test',
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasParent: true,
@@ -117,54 +118,23 @@ export const workItemAncestorsQueryResponse = {
                   name: 'Issue',
                   iconName: 'work-item-issue',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: false,
                     parent: null,
                   },
-                ],
+                },
               },
             ],
           },
         },
-      ],
+      },
     },
   },
 };
-
-// Mirror of `workItemAncestorsQueryResponse` but with the hierarchy widget moved
-// from `widgets[]` to the `features.hierarchy` field.
-export const workItemAncestorsFeaturesQueryResponse = (() => {
-  const {
-    widgets: [hierarchyWidget],
-    ...workItemBase
-  } = workItemAncestorsQueryResponse.data.workItem;
-
-  return {
-    data: {
-      workItem: {
-        ...workItemBase,
-        features: {
-          __typename: 'WorkItemFeatures',
-          hierarchy: {
-            ...hierarchyWidget,
-            ancestors: {
-              nodes: hierarchyWidget.ancestors.nodes.map(({ widgets, ...node }) => ({
-                ...node,
-                features: {
-                  __typename: 'WorkItemFeatures',
-                  hierarchy: widgets[0],
-                },
-              })),
-            },
-          },
-        },
-      },
-    },
-  };
-})();
 
 export const workItemInaccessibleAncestorsQueryResponse = {
   data: {
@@ -173,8 +143,9 @@ export const workItemInaccessibleAncestorsQueryResponse = {
       id: 'gid://gitlab/WorkItem/1',
       title: 'Test',
       titleHtml: 'Test',
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasParent: true,
@@ -183,7 +154,7 @@ export const workItemInaccessibleAncestorsQueryResponse = {
             nodes: [],
           },
         },
-      ],
+      },
     },
   },
 };
@@ -195,8 +166,9 @@ export const workItemMultipleInaccessibleAncestorsQueryResponse = {
       id: 'gid://gitlab/WorkItem/1',
       title: 'Test',
       titleHtml: 'Test',
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasParent: true,
@@ -236,8 +208,9 @@ export const workItemMultipleInaccessibleAncestorsQueryResponse = {
                   name: 'Issue',
                   iconName: 'work-item-issue',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: true,
@@ -245,7 +218,7 @@ export const workItemMultipleInaccessibleAncestorsQueryResponse = {
                       id: 'gid://gitlab/WorkItem/445',
                     },
                   },
-                ],
+                },
               },
               {
                 id: 'gid://gitlab/WorkItem/445',
@@ -263,19 +236,20 @@ export const workItemMultipleInaccessibleAncestorsQueryResponse = {
                   name: 'Issue',
                   iconName: 'work-item-issue',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: true,
                     parent: null,
                   },
-                ],
+                },
               },
             ],
           },
         },
-      ],
+      },
     },
   },
 };
@@ -293,8 +267,9 @@ export const workItemThreeAncestorsQueryResponse = {
         name: 'Task',
         iconName: 'work-item-task',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasParent: true,
@@ -334,14 +309,15 @@ export const workItemThreeAncestorsQueryResponse = {
                   name: 'Issue',
                   iconName: 'work-item-issue',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: false,
                     parent: null,
                   },
-                ],
+                },
               },
               {
                 id: 'gid://gitlab/WorkItem/445',
@@ -359,14 +335,15 @@ export const workItemThreeAncestorsQueryResponse = {
                   name: 'Issue',
                   iconName: 'work-item-issue',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: false,
                     parent: null,
                   },
-                ],
+                },
               },
               {
                 id: 'gid://gitlab/WorkItem/446',
@@ -384,19 +361,20 @@ export const workItemThreeAncestorsQueryResponse = {
                   name: 'Epic',
                   iconName: 'work-item-epic',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     __typename: 'WorkItemWidgetHierarchy',
                     type: 'HIERARCHY',
                     hasParent: false,
                     parent: null,
                   },
-                ],
+                },
               },
             ],
           },
         },
-      ],
+      },
     },
   },
 };
@@ -414,8 +392,9 @@ export const workItemEmptyAncestorsQueryResponse = {
         name: 'Task',
         iconName: 'work-item-task',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasParent: false,
@@ -424,7 +403,7 @@ export const workItemEmptyAncestorsQueryResponse = {
             nodes: [],
           },
         },
-      ],
+      },
     },
   },
 };

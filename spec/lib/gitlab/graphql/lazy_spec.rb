@@ -25,7 +25,9 @@ RSpec.describe Gitlab::Graphql::Lazy, feature_category: :api do
     it 'only evaluates once' do
       expect(value).to receive(:x).once
 
-      expect(subject.force).to eq(subject.force)
+      first_result = subject.force
+
+      expect(subject.force).to eq(first_result)
     end
 
     it 'deals with nested laziness' do
@@ -37,7 +39,7 @@ RSpec.describe Gitlab::Graphql::Lazy, feature_category: :api do
   describe '.with_value' do
     let(:inner) { described_class.new { value.x } }
 
-    subject { described_class.with_value(inner) { |x| x.to_s } }
+    subject { described_class.with_value(inner, &:to_s) }
 
     it 'defers the application of a block to a value' do
       expect(value).not_to receive(:x)

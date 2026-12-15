@@ -421,7 +421,6 @@ describe('Create Timelog Form', () => {
             },
           },
         },
-        useWorkItemFeatures: false,
       });
     });
 
@@ -442,32 +441,6 @@ describe('Create Timelog Form', () => {
             },
           },
         },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-      mountComponent({
-        props: { workItemId: 'gid://gitlab/WorkItem/1', workItemType: 'Task' },
-        providedProps: { issuableType: null, glFeatures: { workItemFeaturesField: true } },
-      });
-
-      findGlFormInput().vm.$emit('input', '2d');
-      submitForm();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timelog: {
-              spentAt: null,
-              summary: '',
-              timeSpent: '2d',
-            },
-          },
-        },
-        useWorkItemFeatures: true,
       });
     });
   });

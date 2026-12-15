@@ -1,5 +1,5 @@
 ---
-stage: Create
+stage: GitLab Dedicated
 group: Import
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 title: Add new relations to the direct transfer importer
@@ -253,7 +253,7 @@ module BulkImports
     class Stage < ::BulkImports::Stage
       private
 
-       def config
+      def config
         {
           project: {
             pipeline: BulkImports::Projects::Pipelines::ProjectPipeline,
@@ -269,7 +269,8 @@ module BulkImports
             minimum_source_version: '19.3.0',
             stage: 2
           }
-       end
+        }
+      end
     end
   end
 end
@@ -367,7 +368,7 @@ module BulkImports
         include Pipeline
 
         transformer Common::Transformers::ProhibitedAttributesTransformer
-        transformer Common::Transformers::MemberAttributesTransformer
+        transformer Import::BulkImports::Common::Transformers::SourceUserMemberAttributesTransformer
 
         def extract(context)
           graphql_extractor.extract(context)

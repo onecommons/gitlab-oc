@@ -50,6 +50,11 @@ RSpec.describe Projects::GroupLinks::CreateService, '#execute', feature_category
 
       it_behaves_like 'shareable'
 
+      it_behaves_like 'leaves the project refresh to the refresh queue' do
+        let(:refresh_action) { subject.execute }
+        let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+      end
+
       context 'when sharing it to a group with OWNER access' do
         let(:opts) do
           {

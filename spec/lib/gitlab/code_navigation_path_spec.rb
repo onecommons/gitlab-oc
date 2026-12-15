@@ -20,6 +20,13 @@ RSpec.describe Gitlab::CodeNavigationPath, feature_category: :source_code_manage
       let_it_be(:project) { create(:project, :empty_repo) }
 
       it { is_expected.to be_nil }
+
+      it 'does not look up commits or pipelines' do
+        expect(project.repository).not_to receive(:commits)
+        expect(project).not_to receive(:ci_pipelines)
+
+        subject
+      end
     end
 
     context 'when a pipeline exist for a sha' do

@@ -47,7 +47,7 @@ module Gitlab
     end
 
     def image?
-      ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.bmp', '.webp'].include?(extname.downcase)
+      ['.png', '.jpg', '.jpeg', '.gif', '.svg', '.bmp', '.webp', '.avif'].include?(extname.downcase)
     end
 
     # Internal: Lookup mime type for extension.
@@ -61,7 +61,7 @@ module Gitlab
         guesses = ::MIME::Types.type_for(extname.to_s)
 
         # Prefer text mime types over binary
-        @_mime_type = guesses.detect { |type| type.ascii? } || guesses.first
+        @_mime_type = guesses.detect(&:ascii?) || guesses.first
       end
     end
     # rubocop:enable Gitlab/ModuleWithInstanceVariables
@@ -137,15 +137,15 @@ module Gitlab
     end
 
     def ruby_encoding
-      if hash = find_encoding
-        hash[:ruby_encoding]
-      end
+      return unless hash = find_encoding
+
+      hash[:ruby_encoding]
     end
 
     def encoding
-      if hash = find_encoding
-        hash[:encoding]
-      end
+      return unless hash = find_encoding
+
+      hash[:encoding]
     end
 
     def empty?

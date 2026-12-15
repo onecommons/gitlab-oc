@@ -12,6 +12,7 @@ RSpec.describe 'User edits Release', :js, feature_category: :continuous_delivery
   let(:release_link) { create(:release_link, release: release) }
 
   before do
+    stub_feature_flags(page_breadcrumbs_in_top_bar: false)
     project.add_developer(user)
 
     sign_in(user)

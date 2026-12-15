@@ -35,7 +35,7 @@ export default {
     };
   },
   computed: {
-    ...mapState(useDiffsView, ['totalFilesCount']),
+    ...mapState(useDiffsView, ['totalFilesCount', 'currentDiffFileHash']),
     ...mapState(useDiffsList, ['loadedFiles']),
     ...mapState(useFileBrowser, ['fileBrowserDrawerVisible']),
   },
@@ -44,7 +44,7 @@ export default {
       this.openedOnce = true;
     },
   },
-  beforeDestroy() {
+  beforeUnmount() {
     useFileBrowser().setFileBrowserDrawerVisibility(false);
   },
   methods: {
@@ -80,8 +80,10 @@ export default {
           :loaded-files="loadedFiles"
           :total-files-count="totalFilesCount"
           :group-blobs-list-items="groupBlobsListItems"
+          :current-diff-file-id="currentDiffFileHash"
           :linked-file-path="linkedFilePath"
           @click-file="clickFile"
+          @select-file="close"
           @toggle-folder="toggleFolder"
         />
       </template>

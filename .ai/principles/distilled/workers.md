@@ -1,6 +1,6 @@
 ---
-source_checksum: 902d91f6d44a1c63
-distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
+source_checksum: c6c6cee3a4246223
+distilled_at_sha: afe7e52b56c35810bcdf48113e8db76b04c90341
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -11,10 +11,11 @@ distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
 ### Worker Class Structure
 
 - Include `ApplicationWorker` instead of `Sidekiq::Worker` in all workers.
+- DO NOT put business logic in workers; load records from the job arguments, call a service, and add job-specific data to the job log.
 - Set `data_consistency` explicitly on every worker (RuboCop enforces this).
 - Define a known `feature_category` on every Sidekiq worker.
 - Mark workers as `idempotent!` unless there is a documented reason they cannot be.
-- Use `deduplicate :until_executing` (default) or `:until_executed` alongside `idempotent!`; pass `including_scheduled: true` if future-scheduled jobs should also be deduplicated.
+- Use `deduplicate :until_executing` (default) or `:until_executed` alongside `idempotent!`; pass `including_scheduled: true` if future-scheduled jobs should also be deduplicated; pass `if_deduplicated: :reschedule_once` with `:until_executed` to re-run the job once after the running job finishes when deduplication occurred, ensuring the latest result is always produced.
 - DO NOT mark a worker as both `urgency :high` and `worker_has_external_dependencies!`.
 - DO NOT mark a worker as both `urgency :high` and `worker_resource_boundary :memory`.
 - Prepend `::Geo::SkipSecondary` to workers that attempt database writes if they can be enqueued on Geo secondary sites.
@@ -41,6 +42,14 @@ distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
 - Use only boolean (fully on/off) feature flags when rolling out a concurrency limit — DO NOT use percentage-based rollouts with `Feature.current_request`.
 - Use a lambda returning `nil` or `0` to disable the limit; use a negative number to pause execution.
 - Use `max_concurrency_limit_percentage` to override the default shard capacity percentage when the GitLab.com default is not appropriate for the worker.
+- Enable the `sidekiq_concurrency_limit_enqueue_<WorkerName>` flag (disabled by default) as a boolean, not a percentage rollout, to let web and API enqueue checks use the published shard-derived default limit.
+- Enable `sidekiq_concurrency_limit_use_free_slots_<WorkerName>` (disabled by default) only for workers whose jobs do not depend on each other's order, because new jobs can then run before older deferred jobs; it has no effect while the worker's `concurrency_limit_scope` is on. Stub it to `false` in specs that test the default ordering behavior.
+- Treat `concurrency_limit_scope` as an experiment: adopt it behind a feature flag of the worker (set with `enabled:`) so it can be turned off.
+- Use `concurrency_limit_scope(:root_namespace | :project | :user, max_percentage:, limit:, enabled:)` to cap each top-level group, project, or user at a share of the worker's limit; set `max_percentage:`, `limit:` (a lambda), or both (the lower applies; a `limit` of `0` or less is ignored); check the optional `enabled:` feature flag against `:instance` only. The global `sidekiq_concurrency_limit_scope` flag is enabled by default.
+- Use `:root_namespace` for high-volume scoped workers until https://gitlab.com/gitlab-org/gitlab/-/work_items/640202 is resolved. The sampler scans every queued scope, and `:project` can queue a scope for each project.
+- Schedule jobs of a scoped worker with the application context of the group, project, or user they belong to (for example, `bulk_perform_async_with_contexts`), because the scope counts jobs by `meta.root_namespace`, `meta.project`, or `meta.gl_user_id`; jobs without that context are bound only by the worker's limit. Group and project scopes are keyed by path, so jobs enqueued before a rename or transfer count separately from later jobs.
+- Stub `disable_sidekiq_concurrency_limit_scope_<WorkerName>: false` in the specs of a scoped worker (unstubbed flags are enabled in tests, which turns the scope off).
+- Define concurrency hooks as worker class methods, `self.on_concurrency_limit_deferred(args)` and `self.on_concurrency_limit_resumed(args)`, and keep them cheap and idempotent. They run inline, can run more than once for the same job, and do not run while the job waits (state with a TTL can expire); hook errors are tracked, not raised.
 
 ### Job Urgency
 
@@ -66,7 +75,8 @@ distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
 ### Compatibility Across Updates
 
 - Add new arguments to `perform` with a default value first (Release M), update call sites in Release M+1, remove the default in Release M+2.
-- Deprecate removed arguments with a default of `nil` and a comment before removing them across two releases.
+- Pass a new argument inside the existing parameter hash when the worker already uses one (no multi-release rollout needed); workers without a parameter hash must go through the multi-step release to add it first.
+- Deprecate removed arguments with a default of `nil` and a comment (Release M), stop passing them in `perform_async` (Release M+1), and remove them from the worker class at the next major release.
 - Control new worker scheduling with a feature flag to avoid scheduling before Sidekiq deployment completes.
 - When removing a worker: make `perform` a no-op in Release M, add a standard (not post-deployment) migration using `sidekiq_remove_jobs` with `disable_ddl_transaction!` in Release M+1, delete the class in Release M+2.
 - Use `sidekiq_queue_migrate` in a **post-deployment migration** (not a standard migration) when renaming queues.
@@ -95,18 +105,21 @@ distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
 
 - Use `loggable_arguments` to explicitly allowlist non-numeric arguments that are safe to log; DO NOT rely on default logging for string arguments containing sensitive data.
 - Wrap job scheduling in `with_context` or use `bulk_perform_async_with_contexts` / `bulk_perform_in_with_contexts` when scheduling from cron workers to propagate correct context.
+- Add a code comment when disabling the Sidekiq context RuboCop cops: for `Scalability/BulkPerformWithContext`, identify the parent `ApplicationContext` the jobs inherit and where it is established; for `Scalability/CronWorkerContext`, identify where the worker provides context or explain why no contextual metadata applies.
 - Pre-load the route for namespaces and projects (`.with_route`) before passing them to context helpers.
-- Identify deferred jobs in logs by `job_status: deferred`, `job_deferred_by` (`feature_flag` or `database_health_check`), and `deferred_count` (the number of times the job has been deferred).
+- Identify deferred jobs in logs by `job_status: deferred`, `job_deferred_by` (`feature_flag` or `database_health_check`), and `deferred_count` (the number of times the job has been deferred). For deferred `ActionMailer::MailDeliveryJob` jobs, use `deferred_mailer` to identify the mailer and method.
 
 ### Deferring Workers
 
 - Opt in to automatic database-health deferral by calling `defer_on_database_health_signal` with `gitlab_schema`, `tables` (used by the autovacuum indicator), and `delay_by` (defaults to 5 seconds), in that parameter order.
 - When the schema and tables are not known in advance, pass a block to `defer_on_database_health_signal` that receives the job arguments and returns the `[schema, tables]` to check; the middleware evaluates it when the job is fetched.
+- Pass `indicators: Gitlab::Database::HealthStatus::GLOBAL_INDICATORS` to `defer_on_database_health_signal` for workers that must not pause while autovacuum runs on their tables (`tables` has no effect when the autovacuum indicator is excluded).
 - Override `self.defer_on_database_health_signal?` to control when deferral applies, for example to gate it behind a feature flag.
-- Expect deferral delays to escalate: the first deferral waits `delay_by`, each consecutive deferral while the stop signal persists doubles the delay up to a 30-minute cap, with up to 10% random jitter subtracted so jobs deferred together do not retry simultaneously — this incremental delay is behind the `incremental_database_health_defer_delay` feature flag (disabled by default).
+- Expect deferral delays to escalate: the first deferral waits `delay_by`, each consecutive deferral while the stop signal persists doubles the delay up to a 30-minute cap, with up to 10% random jitter subtracted so jobs deferred together do not retry simultaneously.
 
 ### LimitedCapacity::Worker
 
+- DO NOT use `LimitedCapacity::Worker` to throttle normal Sidekiq workers that take arguments; use `concurrency_limit` instead.
 - Implement `perform_work`, `remaining_work_count`, and `max_running_jobs` when using `LimitedCapacity::Worker`.
 - Schedule `LimitedCapacity::Worker` subclasses via `perform_with_capacity`, not `perform_async`; always pass the same `*args` on every invocation.
 - Handle all exceptions inside `perform_work`; DO NOT let the job raise, as retries are disabled and failures reduce running capacity until the cron worker refills slots.
@@ -118,6 +131,7 @@ distilled_at_sha: 18bec1426aecafc1e6f6e47896f845e2690b2bf8
 
 ### Pause Control
 
+- Use one of the existing strategies in `lib/gitlab/sidekiq_middleware/pause_control/strategies/` or define a custom strategy there and register it in `lib/gitlab/sidekiq_middleware/pause_control.rb` when adding `pause_control` to a worker.
 - When removing a `pause_control` middleware from a worker, set the strategy to `:deprecated` first and wait until a required stop before removing it completely, to ensure all paused jobs are resumed correctly.
 
 ### Tests

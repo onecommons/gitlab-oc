@@ -1,6 +1,6 @@
 ---
 stage: Plan
-group: Knowledge
+group: Planner Intelligence
 info: Any user with at least the Maintainer role can merge updates to this content. For details, see <https://docs.gitlab.com/development/development_processes/#development-guidelines-review>.
 description: The Banzai pipeline and parsing.
 title: The Banzai pipeline and parsing
@@ -83,11 +83,11 @@ formatting is available in titles, see [work item and merge request titles](../.
 It's important to not only have the filters run as fast as possible, but to ensure that they don't take too long in general.
 For this we use several techniques:
 
-- For certain filters that can take a long time, we use a Ruby timeout with `Gitlab::RenderTimeout.timeout` in [TimeoutFilterHandler](https://gitlab.com/gitlab-org/gitlab/blob/master/lib/banzai/filter/concerns/timeout_filter_handler.rb).
+- For certain filters that can take a long time, we use a Ruby timeout with `Gitlab::RenderTimeout.timeout` in `Banzai::Filter::Concerns::TimeoutFilterHandler`.
   This allows us to interrupt the actual processing if it takes too long.
   In general, using Ruby `timeout` is [not considered safe](https://jvns.ca/blog/2015/11/27/why-rubys-timeout-is-dangerous-and-thread-dot-raise-is-terrifying/).
   We therefore only use it when absolutely necessary, preferring to fix an actual performance problem rather than using a timeout.
-- [PipelineTimingCheck](https://gitlab.com/gitlab-org/gitlab/blob/master/lib/banzai/filter/concerns/pipeline_timing_check.rb) allows us to keep track of the cumulative amount of time the pipeline is taking. When we reach a maximum, we can then skip any remaining filters.
+- `Banzai::Filter::Concerns::PipelineTimingCheck` allows us to keep track of the cumulative amount of time the pipeline is taking. When we reach a maximum, we can then skip any remaining filters.
   For nearly all filters, it's generally ok to skip them in a case like this in order to show the user _something_, rather than nothing.
 
   However, there are a couple instances where this is not advisable.
@@ -128,11 +128,12 @@ fields to use the new value. The documentation also mentions how you could reset
 
 Bumping `Gitlab::MarkdownCache::CACHE_COMMONMARK_VERSION` historically put heavy strain on the database, because every row with cached Markdown got re-rendered and rewritten on the first read after the bump. The rollout mechanism splits the load across a configurable window using two pieces:
 
-- The `CACHE_COMMONMARK_VERSION_PREVIOUS` constant in `lib/gitlab/markdown_cache.rb`. In steady state (no rollout in progress) this is `nil`, and the mechanism is dormant: `latest_cached_markdown_version` always returns the current shifted version, the feature flag below is ignored, and reads of stale rows are rewritten on the spot, as they were before the mechanism existed.
+- The `CACHE_COMMONMARK_VERSION_PREVIOUS` constant in `lib/gitlab/markdown_cache.rb`. In steady state (no rollout in progress) this is `nil`, and the mechanism is dormant: `latest_cached_markdown_version` always returns the current shifted version, the feature flag below is ignored, and a read of a stale row renders the HTML in memory and leaves the rewrite to `Gitlab::MarkdownCache::RefreshWorker`.
 - The `markdown_cache_stochastic_rollout_<version>` feature flag, a definition-less `markdown_cache`-type flag whose name embeds the target cache version (for example, `markdown_cache_stochastic_rollout_34`). While `CACHE_COMMONMARK_VERSION_PREVIOUS`
   is set, the flag's `percentage_of_time` value controls how aggressively the new version is exposed:
   - At `n%`, the roll returns the new shifted version for approximately `n%` of reads and the previous shifted version otherwise. Different records roll independently. The roll is memoised per model instance.
-  - A read that rolls "current" against a row at the previous version triggers `refresh_markdown_cache!`, which rewrites the row.
+  - A read that rolls "current" against a row at the previous version serves the existing HTML of the row, renders nothing, and enqueues `Gitlab::MarkdownCache::RefreshWorker`, which renders the HTML and rewrites the row. The model instance then treats its cached HTML as fresh: later reads of the instance do not enqueue the worker again, and a save of the instance does not re-render the HTML unless a Markdown field changes. If any field is missing its HTML, or the record has unsaved changes, the read instead renders the HTML in memory and leaves the rewrite to the worker.
+    Each web request or Sidekiq job enqueues its rows at the end, in jobs of up to 100 records of one model.
   - A read that rolls "previous" against a row already at "current" is treated as fresh by `cached_html_up_to_date?`: a persisted version at least as new as the rolled version means no work is needed.
   - Writes always land at the new shifted version, regardless of the roll. This uses `cached_markdown_version_for_write`, which never consults the flag. The flag controls only which reads trigger a rewrite, not what version any given write produces. So new rows and content edits upgrade rows organically during a rollout, on top of the read-driven upgrades the flag controls.
 - The `gitlab_markdown_cache_version_upgrades_total` counter, labeled by class, increments inside `save_markdown` only when the write actually advances the row's `cached_markdown_version`. It excludes attempted-but-suppressed writes and same-version content-resync writes.
@@ -164,7 +165,7 @@ Two MRs and feature flag adjustments are required for the rollout. The example b
    /chatops gitlab run feature set markdown_cache_stochastic_rollout_34 1 --random
    ```
 
-   You **must use the `--random` option** for this flag. Using `--actors` with it is a no-op. This flag is explicitly designed to be used with the `--random` option.
+   You must use the `--random` option for this flag. Using `--actors` with it is a no-op. This flag is explicitly designed to be used with the `--random` option.
 
 1. **Ramp.** Watch `gitlab_markdown_cache_version_upgrades_total` and database write rate. Increase the percentage gradually (for example, `5`, `25`, `50`, `100`) as headroom allows.
 

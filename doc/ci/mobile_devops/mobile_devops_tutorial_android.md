@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Build Android apps with GitLab Mobile DevOps'
 ---
 
@@ -26,7 +26,7 @@ Before you start this tutorial, make sure you have:
 ## Set up your build environment
 
 Use [GitLab-hosted runners](../runners/_index.md),
-or set up [self-managed runners](https://docs.gitlab.com/runner/#use-self-managed-runners)
+or set up [self-managed runners](https://docs.gitlab.com/runner/#self-managed-runners)
 for complete control over the build environment.
 
 Android builds use Docker images, offering multiple Android API versions.

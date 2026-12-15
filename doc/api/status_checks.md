@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
 group: Security Policies
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Documentation for the REST API for external status checks in GitLab.
 title: External Status Checks API
 ---
@@ -53,15 +53,15 @@ GET /projects/:id/external_status_checks
 
 ## Create external status check service
 
-Creates a new external status check service for a project using the following endpoint:
-
-```plaintext
-POST /projects/:id/external_status_checks
-```
+Creates a new external status check service for a project.
 
 > [!warning]
 > External status checks send information about all applicable merge requests to the
 > defined external service. This includes confidential merge requests.
+
+```plaintext
+POST /projects/:id/external_status_checks
+```
 
 | Attribute              | Type             | Required | Description                                    |
 |------------------------|------------------|----------|------------------------------------------------|

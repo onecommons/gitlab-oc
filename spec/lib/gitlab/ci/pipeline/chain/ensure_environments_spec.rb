@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureEnvironments, :aggregate_failures do
+RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureEnvironments, :aggregate_failures,
+  feature_category: :continuous_delivery do
   let_it_be(:project) { create(:project) }
   let_it_be(:user) { create(:user) }
   let(:ref) { 'master' }
@@ -22,6 +23,20 @@ RSpec.describe Gitlab::Ci::Pipeline::Chain::EnsureEnvironments, :aggregate_failu
 
     before do
       job.pipeline = pipeline
+    end
+
+    context 'when the job failed because its rules could not be evaluated' do
+      let(:job) do
+        build(:ci_build, :start_review_app, project: project, ref: ref,
+          status: :failed, failure_reason: :rules_parse_failure)
+      end
+
+      it 'creates no environment and keeps the failure reason' do
+        expect { subject }.not_to change { Environment.count }
+
+        expect(job.persisted_environment).to be_nil
+        expect(job).to be_rules_parse_failure
+      end
     end
 
     context 'when a pipeline contains a deployment job' do

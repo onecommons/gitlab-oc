@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Optimize
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLabインスタンスでのDevSecOpsの導入を監視し、機能の使用状況を追跡し、チームのパフォーマンスに関するインサイトを取得します。
 title: インスタンスごとのDevOps導入状況
 ---

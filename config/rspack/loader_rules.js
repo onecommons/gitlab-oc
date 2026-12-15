@@ -1,16 +1,19 @@
 const path = require('path');
 const browserslist = require('browserslist');
+const { version: CORE_JS_VERSION } = require('core-js/package.json');
 
 const ROOT_PATH = path.resolve(__dirname, '../..');
 
 const WORKER_LOADER_PATH = path.join(__dirname, 'worker_loader.js');
 const WORKER_QUERY_RE = /(^|[?&])worker(&|$)/;
+const STYLESHEET_QUERY = 'stylesheet';
+const STYLESHEET_QUERY_RE = new RegExp(`(^|[?&])${STYLESHEET_QUERY}(&|$)`);
 
 // OC Change: the oc-pages package ships source, and resolve.symlinks is off
-// (rspack.config.mjs sets it so oc-pages keeps one identity across the aliases
-// and the Vue 3 infection scanner), so its files are seen at the symlinked oc/
-// path rather than under node_modules. Match both: a rule keyed to only one of
-// them stops applying without a word.
+// (rspack.config.mjs sets it so oc-pages keeps one identity across the
+// aliases), so its files are seen at the symlinked oc/ path rather than under
+// node_modules. Match both: a rule keyed to only one of them stops applying
+// without a word.
 const OC_PAGES_DIRS = '(dashboard|project_overview|public_cloud|vue_shared)';
 const OC_PAGES_SOURCE = new RegExp(
   `[\\\\/](?:oc-pages|oc[\\\\/]app[\\\\/]assets[\\\\/]javascripts)[\\\\/]${OC_PAGES_DIRS}[\\\\/]`,
@@ -39,7 +42,17 @@ const shouldExcludeFromCompiling = (modulePath) => {
   );
 };
 
-const BROWSERSLIST_TARGETS = browserslist(browserslist.loadConfig({ path: ROOT_PATH }));
+const BROWSERSLIST_QUERIES = browserslist.loadConfig({ path: ROOT_PATH });
+const BROWSERSLIST_TARGETS = browserslist(BROWSERSLIST_QUERIES);
+
+const LIGHTNINGCSS_OPTIONS = Object.freeze({
+  // Queries: Rspack's own browser data lags caniuse-lite and fails on unknown versions.
+  targets: BROWSERSLIST_QUERIES,
+  // Recovery silently drops unparseable rules along with valid declarations next to them.
+  errorRecovery: false,
+  // Lowered light-dark() needs a color-scheme declaration, and GitLab has one only for dark mode.
+  exclude: { lightDark: true },
+});
 
 function buildSwcOptions() {
   const isIstanbul = process.env.BABEL_ENV === 'istanbul';
@@ -64,7 +77,7 @@ function buildSwcOptions() {
     },
     env: {
       mode: 'usage',
-      coreJs: '3',
+      coreJs: CORE_JS_VERSION,
       targets: BROWSERSLIST_TARGETS,
     },
     module: {
@@ -83,8 +96,14 @@ function buildSwcOptions() {
   return options;
 }
 
-function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
+function buildLoaderRules({ vueLoaderOptions = {}, minify = false } = {}) {
   const swcOptions = buildSwcOptions();
+  // CSS imported from JS, Vue <style> blocks included, never reaches Lightning CSS otherwise,
+  // and ends up in JS where the CSS minimizer can't minify it.
+  const injectedLightningcssLoader = {
+    loader: 'builtin:lightningcss-loader',
+    options: { ...LIGHTNINGCSS_OPTIONS, minify },
+  };
 
   return [
     {
@@ -131,6 +150,8 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /@gitlab\/svgs\/.+\.svg$/,
+      // Every matching rule applies, so without this `type` would override the `?raw` rule above
+      resourceQuery: { not: [/raw/] },
       type: 'asset/resource',
       generator: {
         filename: '[name].[contenthash:8][ext]',
@@ -184,6 +205,7 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
 
     {
       test: /\.css$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -194,11 +216,13 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
             localIdentName: '[name].[contenthash:8].[ext]',
           },
         },
+        injectedLightningcssLoader,
       ],
     },
 
     {
       test: /\.scss$/,
+      resourceQuery: { not: [STYLESHEET_QUERY_RE] },
       type: 'javascript/auto',
       use: [
         'style-loader',
@@ -209,6 +233,7 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
             localIdentName: '[name].[contenthash:8].[ext]',
           },
         },
+        injectedLightningcssLoader,
         {
           loader: 'sass-loader',
           options: {
@@ -220,4 +245,14 @@ function buildLoaderRules({ vueLoaderOptions = {} } = {}) {
   ].filter(Boolean);
 }
 
-module.exports = { buildLoaderRules, buildSwcOptions, shouldExcludeFromCompiling, OC_PAGES_SOURCE }; // OC Change
+module.exports = {
+  buildLoaderRules,
+  buildSwcOptions, // OC Change
+  shouldExcludeFromCompiling,
+  OC_PAGES_SOURCE, // OC Change
+  BROWSERSLIST_TARGETS,
+  BROWSERSLIST_QUERIES,
+  LIGHTNINGCSS_OPTIONS,
+  STYLESHEET_QUERY,
+  STYLESHEET_QUERY_RE,
+};

@@ -1,15 +1,18 @@
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
-import { GlLoadingIcon, GlTabs, GlFormCheckbox } from '@gitlab/ui';
+import { GlTabs, GlFormCheckbox, GlSegmentedControl } from '@gitlab/ui';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { ignoreConsoleMessages } from 'helpers/console_watcher';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import setWindowLocation from 'helpers/set_window_location_helper';
+import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component';
 import TodosApp from '~/todos/components/todos_app.vue';
+import BaseLayoutSkeleton from '~/vue_shared/components/base_layout_skeleton.vue';
 import TodoItem from '~/todos/components/todo_item.vue';
 import TodosFilterBar from '~/todos/components/todos_filter_bar.vue';
 import TodosBulkBar from '~/todos/components/todos_bulk_bar.vue';
+import TodosGroup from '~/todos/components/todos_group.vue';
 import TodosPagination, { CURSOR_CHANGED_EVENT } from '~/todos/components/todos_pagination.vue';
 import getTodosQuery from '~/todos/components/queries/get_todos.query.graphql';
 import {
@@ -19,8 +22,11 @@ import {
   TODO_WAIT_BEFORE_RELOAD,
 } from '~/todos/constants';
 import { mockTracking, unmockTracking } from 'jest/__helpers__/tracking_helper';
+import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import getPendingTodosCount from '~/todos/components/queries/get_pending_todos_count.query.graphql';
 import {
+  MR_BUILD_FAILED_TODO,
+  MR_REVIEW_REQUEST_TODO,
   todosResponse,
   todosResponseEmptyLastPage,
   todosResponseNonFullFirstPage,
@@ -39,6 +45,8 @@ describe('TodosApp', () => {
     mountFn = shallowMountExtended,
     todosQueryHandler = todosQuerySuccessHandler,
     todosCountsQueryHandler = todosCountsQuerySuccessHandler,
+    provide = {},
+    stubs = {},
   } = {}) => {
     const mockApollo = createMockApollo();
     mockApollo.defaultClient.setRequestHandler(getTodosQuery, todosQueryHandler);
@@ -46,6 +54,8 @@ describe('TodosApp', () => {
 
     wrapper = mountFn(TodosApp, {
       apolloProvider: mockApollo,
+      provide,
+      stubs,
     });
   };
 
@@ -79,7 +89,20 @@ describe('TodosApp', () => {
     createComponent();
 
     expect(findTodoItems()).toHaveLength(0);
-    expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(true);
+    expect(wrapper.findComponent(BaseLayoutSkeleton).exists()).toBe(true);
+  });
+
+  it('shows a select all skeleton while fetching todos', () => {
+    createComponent();
+
+    expect(wrapper.findByTestId('todos-select-all-skeleton').exists()).toBe(true);
+  });
+
+  it('does not show a select all skeleton while fetching todos on the "All" tab', () => {
+    setWindowLocation('?state=all');
+    createComponent();
+
+    expect(wrapper.findByTestId('todos-select-all-skeleton').exists()).toBe(false);
   });
 
   it('renders todo items once the query has resolved', async () => {
@@ -87,7 +110,7 @@ describe('TodosApp', () => {
     await waitForPromises();
 
     expect(findTodoItems()).toHaveLength(todosResponse.data.currentUser.todos.nodes.length);
-    expect(wrapper.findComponent(GlLoadingIcon).exists()).toBe(false);
+    expect(wrapper.findComponent(BaseLayoutSkeleton).exists()).toBe(false);
   });
 
   it('shows pagination for the todos', async () => {
@@ -532,6 +555,366 @@ describe('TodosApp', () => {
       await waitForPromises();
 
       expect(provided.currentUserId.value).toBe(todosResponse.data.currentUser.id);
+    });
+  });
+
+  describe('grouped view', () => {
+    const SECOND_REVIEW_TODO = { ...MR_REVIEW_REQUEST_TODO, id: 'gid://gitlab/Todo/30' };
+    const groupableTodos = [MR_REVIEW_REQUEST_TODO, MR_BUILD_FAILED_TODO, SECOND_REVIEW_TODO];
+
+    const responseWith = (pageInfo = {}, nodes = groupableTodos) => ({
+      data: {
+        currentUser: {
+          ...todosResponse.data.currentUser,
+          todos: {
+            ...todosResponse.data.currentUser.todos,
+            nodes,
+            pageInfo: { ...todosResponse.data.currentUser.todos.pageInfo, ...pageInfo },
+          },
+        },
+      },
+    });
+
+    const findViewToggle = () => wrapper.findComponent(GlSegmentedControl);
+    const findTodoGroups = () => wrapper.findAllComponents(TodosGroup);
+    const findPaginationNotice = () => wrapper.findByTestId('todos-grouped-view-pagination-notice');
+
+    const createGroupedComponent = ({
+      pageInfo,
+      todosQueryHandler = jest.fn().mockResolvedValue(responseWith(pageInfo)),
+    } = {}) =>
+      createComponent({
+        todosQueryHandler,
+        stubs: {
+          TodosFilterBar: stubComponent(TodosFilterBar, { template: RENDER_ALL_SLOTS_TEMPLATE }),
+        },
+      });
+
+    const selectGroupedView = async () => {
+      findViewToggle().vm.$emit('input', 'grouped');
+      await nextTick();
+    };
+
+    beforeEach(() => {
+      localStorage.clear();
+    });
+
+    describe('with the default view', () => {
+      beforeEach(async () => {
+        createGroupedComponent();
+        await waitForPromises();
+      });
+
+      it('renders the view toggle with the list view selected by default', () => {
+        expect(findViewToggle().props('value')).toBe('list');
+        expect(findViewToggle().attributes('aria-label')).toBe('View');
+        expect(findViewToggle().props('options')).toEqual([
+          { value: 'list', text: 'List', props: { 'aria-pressed': 'true' } },
+          { value: 'grouped', text: 'Grouped', props: { 'aria-pressed': 'false' } },
+        ]);
+        expect(findTodoItems()).toHaveLength(3);
+        expect(findTodoGroups()).toHaveLength(0);
+      });
+
+      describe('when selecting the grouped view', () => {
+        beforeEach(async () => {
+          await selectGroupedView();
+        });
+
+        it('groups the to-dos by target in the server order', () => {
+          expect(findTodoGroups()).toHaveLength(2);
+          expect(findTodoGroups().at(0).props('todos')).toEqual([
+            MR_REVIEW_REQUEST_TODO,
+            SECOND_REVIEW_TODO,
+          ]);
+          expect(findTodoGroups().at(1).props('todos')).toEqual([MR_BUILD_FAILED_TODO]);
+        });
+
+        it('saves the selected view', () => {
+          expect(JSON.parse(localStorage.getItem('todos-view'))).toBe('grouped');
+        });
+
+        it('marks the grouped option as pressed', () => {
+          expect(
+            findViewToggle()
+              .props('options')
+              .map(({ props }) => props['aria-pressed']),
+          ).toEqual(['false', 'true']);
+        });
+
+        it('selects the to-dos of all groups with select all', async () => {
+          wrapper.findComponent(GlFormCheckbox).vm.$emit('change', true);
+          await nextTick();
+
+          expect(findTodoGroups().at(0).props('selectedIds')).toEqual(
+            groupableTodos.map(({ id }) => id),
+          );
+          expect(wrapper.findComponent(TodosBulkBar).props('ids')).toEqual(
+            groupableTodos.map(({ id }) => id),
+          );
+        });
+
+        it('shows the grouped view again when going back to the To Do tab', async () => {
+          findGlTabs().vm.$emit('input', 2);
+          await waitForPromises();
+          findGlTabs().vm.$emit('input', 0);
+          await waitForPromises();
+
+          expect(findViewToggle().props('value')).toBe('grouped');
+          expect(findTodoGroups()).toHaveLength(2);
+        });
+
+        it('does not show the pagination notice when there is a single page', () => {
+          expect(findPaginationNotice().exists()).toBe(false);
+        });
+
+        it('refreshes the counts when a to-do in a group changes', async () => {
+          todosCountsQuerySuccessHandler.mockClear();
+          findTodoGroups().at(0).vm.$emit('change');
+          await waitForPromises();
+
+          expect(todosCountsQuerySuccessHandler).toHaveBeenCalledTimes(1);
+        });
+
+        it('passes the selected to-dos to the groups', async () => {
+          findTodoGroups().at(0).vm.$emit('select-change', SECOND_REVIEW_TODO.id, true);
+          await nextTick();
+
+          expect(findTodoGroups().at(0).props('selectedIds')).toEqual([SECOND_REVIEW_TODO.id]);
+        });
+
+        it.each([
+          ['snoozed', 1],
+          ['done', 2],
+        ])('renders the list view without the toggle on the %s tab', async (_tab, tabIndex) => {
+          findGlTabs().vm.$emit('input', tabIndex);
+          await waitForPromises();
+
+          expect(findViewToggle().exists()).toBe(false);
+          expect(findTodoGroups()).toHaveLength(0);
+        });
+      });
+    });
+
+    describe('when the to-dos are fetched again in a different order', () => {
+      const reorderedTodos = [MR_BUILD_FAILED_TODO, MR_REVIEW_REQUEST_TODO, SECOND_REVIEW_TODO];
+      const keptOrder = [MR_REVIEW_REQUEST_TODO, MR_BUILD_FAILED_TODO];
+      const serverOrder = [MR_BUILD_FAILED_TODO, MR_REVIEW_REQUEST_TODO];
+
+      const findFirstTodoOfEachGroup = () =>
+        findTodoGroups().wrappers.map((group) => group.props('todos')[0]);
+
+      // Answers each query in turn with `responses`, then with the reordered to-dos
+      const createStickyComponent = async ({
+        savedView = 'grouped',
+        responses = [responseWith()],
+        nextPageInfo = {},
+      } = {}) => {
+        const todosQueryHandler = responses.reduce(
+          (handler, response) => handler.mockResolvedValueOnce(response),
+          jest.fn(),
+        );
+        todosQueryHandler.mockResolvedValue(responseWith(nextPageInfo, reorderedTodos));
+        localStorage.setItem('todos-view', JSON.stringify(savedView));
+        createGroupedComponent({ todosQueryHandler });
+        await waitForPromises();
+
+        return todosQueryHandler;
+      };
+
+      const showPageAgain = async () => {
+        jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        await waitForPromises();
+      };
+
+      describe('when the grouped view was saved', () => {
+        beforeEach(async () => {
+          await createStickyComponent();
+        });
+
+        describe('when the page becomes visible again', () => {
+          beforeEach(async () => {
+            await showPageAgain();
+          });
+
+          it('keeps the cards in place', () => {
+            expect(findFirstTodoOfEachGroup()).toEqual(keptOrder);
+          });
+
+          describe('when clicking refresh', () => {
+            beforeEach(async () => {
+              findRefreshButton().vm.$emit('click', new Event('click'));
+              await waitForPromises();
+            });
+
+            it('shows the cards in the server order', () => {
+              expect(findFirstTodoOfEachGroup()).toEqual(serverOrder);
+            });
+          });
+
+          describe('when the sort changes', () => {
+            beforeEach(async () => {
+              findFilterBar().vm.$emit('filters-changed', { sort: 'CREATED_ASC' });
+              await waitForPromises();
+            });
+
+            it('shows the cards in the server order', () => {
+              expect(findFirstTodoOfEachGroup()).toEqual(serverOrder);
+            });
+          });
+
+          describe('when the page changes', () => {
+            beforeEach(async () => {
+              findPagination().vm.$emit(CURSOR_CHANGED_EVENT, { first: 20, after: 'cursor-1' });
+              await waitForPromises();
+            });
+
+            it('shows the cards in the server order', () => {
+              expect(findFirstTodoOfEachGroup()).toEqual(serverOrder);
+            });
+          });
+        });
+      });
+
+      describe('when the page becomes visible again with a to-do for a new target', () => {
+        const NEW_TARGET_TODO = {
+          ...MR_BUILD_FAILED_TODO,
+          id: 'gid://gitlab/Todo/31',
+          targetEntity: { ...MR_BUILD_FAILED_TODO.targetEntity, webPath: '/new-target' },
+        };
+
+        beforeEach(async () => {
+          await createStickyComponent({
+            responses: [responseWith(), responseWith({}, [NEW_TARGET_TODO, ...reorderedTodos])],
+          });
+          await showPageAgain();
+        });
+
+        it('shows the new card at the top and keeps the other cards in place', () => {
+          expect(findFirstTodoOfEachGroup()).toEqual([NEW_TARGET_TODO, ...keptOrder]);
+        });
+      });
+
+      describe('when switching from the list view', () => {
+        beforeEach(async () => {
+          await createStickyComponent({ savedView: 'list' });
+          await selectGroupedView();
+          await showPageAgain();
+        });
+
+        it('keeps the cards in place', () => {
+          expect(findFirstTodoOfEachGroup()).toEqual(keptOrder);
+        });
+      });
+
+      describe('when a refresh changed nothing', () => {
+        beforeEach(async () => {
+          await createStickyComponent({ responses: [responseWith(), responseWith()] });
+          findRefreshButton().vm.$emit('click', new Event('click'));
+          await waitForPromises();
+          await showPageAgain();
+        });
+
+        it('keeps the cards in place', () => {
+          expect(findFirstTodoOfEachGroup()).toEqual(keptOrder);
+        });
+      });
+
+      describe('when the first page is topped up', () => {
+        let todosQueryHandler;
+
+        beforeEach(async () => {
+          todosQueryHandler = await createStickyComponent({
+            responses: [responseWith(), responseWith()],
+            nextPageInfo: { hasNextPage: true },
+          });
+          findPagination().vm.$emit(CURSOR_CHANGED_EVENT, { last: 20, before: 'cursor-1' });
+          await waitForPromises();
+          await showPageAgain();
+        });
+
+        it('loads a full first page', () => {
+          expect(todosQueryHandler).toHaveBeenLastCalledWith(
+            expect.objectContaining({ first: 20, last: null, before: null }),
+          );
+        });
+
+        it('keeps the cards in place', () => {
+          expect(findFirstTodoOfEachGroup()).toEqual(keptOrder);
+        });
+      });
+    });
+
+    describe('tracking', () => {
+      const { bindInternalEventDocument } = useMockInternalEventsTracking();
+
+      beforeEach(async () => {
+        createGroupedComponent();
+        await waitForPromises();
+      });
+
+      it('tracks a click on each option when it changes the view', async () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        await selectGroupedView();
+        findViewToggle().vm.$emit('input', 'list');
+
+        expect(trackEventSpy).toHaveBeenCalledTimes(2);
+        expect(trackEventSpy).toHaveBeenNthCalledWith(
+          1,
+          'click_todo_grouped_view_toggle',
+          {},
+          undefined,
+        );
+        expect(trackEventSpy).toHaveBeenNthCalledWith(
+          2,
+          'click_todo_list_view_toggle',
+          {},
+          undefined,
+        );
+      });
+
+      it('does not track a click on the option that is already selected', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        findViewToggle().vm.$emit('input', 'list');
+
+        expect(trackEventSpy).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when the grouped view was saved', () => {
+      beforeEach(async () => {
+        localStorage.setItem('todos-view', JSON.stringify('grouped'));
+        createGroupedComponent();
+        await waitForPromises();
+      });
+
+      it('renders the grouped view', () => {
+        expect(findViewToggle().props('value')).toBe('grouped');
+        expect(findTodoGroups()).toHaveLength(2);
+      });
+    });
+
+    describe.each([
+      ['a next page', { hasNextPage: true }],
+      ['a previous page', { hasPreviousPage: true }],
+    ])('when there is %s', (_description, pageInfo) => {
+      beforeEach(async () => {
+        createGroupedComponent({ pageInfo });
+        await waitForPromises();
+      });
+
+      it('does not show the pagination notice in the list view', () => {
+        expect(findPaginationNotice().exists()).toBe(false);
+      });
+
+      it('shows the pagination notice in the grouped view', async () => {
+        await selectGroupedView();
+
+        expect(findPaginationNotice().text()).toBe('Groups include only the to-dos on this page.');
+      });
     });
   });
 });

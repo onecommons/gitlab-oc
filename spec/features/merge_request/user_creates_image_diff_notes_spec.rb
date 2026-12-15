@@ -52,16 +52,12 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       create(:merge_request_with_diffs, :with_image_diffs, source_project: project, author: user)
     end
 
-    before do
-      set_cookie('rapid_diffs_enabled', 'true')
-    end
-
     it 'creates an image diff note' do
       visit diffs_project_merge_request_path(project, merge_request)
 
       click_button 'Add image comment', match: :first
       find_by_testid('reply-field').set('image diff test comment')
-      click_button 'Comment'
+      click_button 'Add comment now'
 
       expect(page).to have_testid('image-comment-badge')
       expect(page).to have_content('image diff test comment')
@@ -98,8 +94,10 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
       it 'deletes the note' do
         accept_gl_confirm(button_text: 'Delete comment') do
-          find('[title="More actions"] button', match: :first).click
-          click_button 'Delete comment'
+          within_testid('noteable-note-container') do
+            find('[title="More actions"] button').click
+            click_button 'Delete comment'
+          end
         end
 
         expect(page).not_to have_content('existing image comment')
@@ -108,7 +106,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
     end
   end
 
-  describe 'discussion tab polling' do
+  describe 'discussion tab' do
     let(:merge_request) { create(:merge_request_with_diffs, :with_image_diffs, source_project: project, author: user) }
     let(:path)          { "files/images/ee_repo_logo.png" }
 
@@ -116,15 +114,15 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       build(:image_diff_position, file: path, diff_refs: merge_request.diff_refs)
     end
 
+    let!(:diff_note) do
+      create(:diff_note_on_merge_request, project: project, noteable: merge_request, position: position)
+    end
+
     before do
       visit project_merge_request_path(project, merge_request)
     end
 
     it 'render diff indicators within the image frame' do
-      diff_note = create(:diff_note_on_merge_request, project: project, noteable: merge_request, position: position)
-
-      wait_for_requests
-
       expect(page).to have_selector('.image-comment-badge')
       expect(page).to have_content(diff_note.note)
     end
@@ -147,7 +145,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
   end
 
   shared_examples 'onion skin' do
-    it 'resets opacity when toggling between view modes', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9342' do
+    it 'resets opacity when toggling between view modes' do
       # Simulate dragging onion-skin slider
       drag_and_drop_by(find('.dragger'), -30, 0)
 
@@ -165,7 +163,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
     before do
       visit diffs_project_merge_request_path(project, merge_request)
-      click_link "Changes"
+      wait_for_requests
     end
 
     def set_image_diff_sources
@@ -177,6 +175,13 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
 
       expect(find('.frame.added img', visible: false)['src']).to match('/apple-touch-icon.png')
       expect(find('.frame.deleted img', visible: false)['src']).to match('/favicon.png')
+
+      wait_for('image diff sources to decode') do
+        page.evaluate_script(<<~JS)
+          Array.from(document.querySelectorAll('.frame.added img, .frame.deleted img'))
+            .every((img) => img.complete && img.naturalWidth > 0)
+        JS
+      end
     end
 
     def switch_to_swipe_view
@@ -203,7 +208,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
       it_behaves_like 'onion skin'
     end
 
-    describe 'swipe view', quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9345' do
+    describe 'swipe view' do
       before do
         switch_to_swipe_view
       end
@@ -213,6 +218,7 @@ RSpec.describe 'Merge request > User creates image diff notes', :js, feature_cat
   end
 
   def drag_and_drop_by(element, right_by, down_by)
+    page.execute_script("arguments[0].scrollIntoView({ block: 'center' })", element.native)
     page.driver.browser.action.drag_and_drop_by(element.native, right_by, down_by).perform
   end
 

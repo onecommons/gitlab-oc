@@ -90,7 +90,8 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
           checkout_sha: SeedRepo::Commit::ID,
           variables_attributes: [],
           push_options: nil,
-          gitaly_context: nil
+          gitaly_context: nil,
+          pipeline_creation_request: nil
         }
       ).and_call_original
 
@@ -252,7 +253,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
     end
 
     it "creates a note if a pushed commit mentions an issue", :sidekiq_might_not_need_inline do
-      expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user)
+      expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user, note_author: nil)
 
       subject
     end
@@ -277,7 +278,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       end
 
       it "finds references", :sidekiq_inline do
-        expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user)
+        expect(SystemNoteService).to receive(:cross_reference).with(issue, commit, user, note_author: nil)
 
         subject
       end
@@ -373,7 +374,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
       end
 
       it "creates cross-reference notes", :sidekiq_inline, :use_clean_rails_redis_caching do
-        expect(SystemNoteService).to receive(:cross_reference).with(issue, closing_commit, user)
+        expect(SystemNoteService).to receive(:cross_reference).with(issue, closing_commit, user, note_author: nil)
         subject
       end
 
@@ -527,7 +528,7 @@ RSpec.describe Git::BranchPushService, :use_clean_rails_redis_caching, :services
 
     before do
       allow(project).to receive(:default_branch).and_return('feature')
-      expect(project).to receive(:change_head) { 'feature' }
+      expect(project).to receive(:change_head).and_return('feature')
     end
 
     it 'push to first branch updates HEAD' do

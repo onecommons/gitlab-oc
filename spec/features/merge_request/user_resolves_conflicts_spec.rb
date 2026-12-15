@@ -5,22 +5,43 @@ require 'spec_helper'
 RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category: :code_review_workflow do
   include Features::SourceEditorSpecHelpers
 
-  let(:project) { create(:project, :repository) }
-  let(:user) { project.creator }
+  let_it_be(:project) { create(:project, :repository) }
+
+  # Re-found rather than `project.creator`: `let_it_be` deep-freezes the project's
+  # associations, and the autosave validation that runs when the user is assigned
+  # as a merge request reviewer writes to the record.
+  let(:user) { User.find(project.creator_id) }
+
+  before_all do
+    project.add_developer(project.creator)
+  end
 
   def create_merge_request(source_branch)
-    create(:merge_request, source_branch: source_branch, target_branch: 'conflict-start', source_project: project, merge_status: :unchecked, reviewers: [user]) do |mr|
-      mr.mark_as_unmergeable
+    create(:merge_request, source_branch: source_branch, target_branch: 'conflict-start', source_project: project, merge_status: :unchecked, reviewers: [user], &:mark_as_unmergeable)
+  end
+
+  # Resolving conflicts commits to the source branch, so each example works on
+  # its own copy and `conflict-resolvable` itself stays conflicting.
+  def resolvable_branch_copy
+    "conflict-resolvable-#{SecureRandom.hex(4)}".tap do |name|
+      project.repository.create_branch(name, 'conflict-resolvable')
     end
+  end
+
+  # Page requests share this thread's DB connection. A save that joins one of their transactions
+  # loses its after_commit callbacks, including the one that marks the new diff as the latest.
+  def reload_diff_once_requests_settle
+    wait_for_all_requests
+    block_and_wait_for_requests_complete { merge_request.reload_diff }
   end
 
   shared_examples 'conflicts are resolved in Interactive mode' do
     it 'conflicts are resolved in Interactive mode' do
-      within find('.files-wrapper .diff-file', text: 'files/ruby/popen.rb') do
+      within '.files-wrapper .diff-file', text: 'files/ruby/popen.rb' do
         click_button 'Use ours'
       end
 
-      within find('.files-wrapper .diff-file', text: 'files/ruby/regex.rb') do
+      within '.files-wrapper .diff-file', text: 'files/ruby/regex.rb' do
         all('button', text: 'Use ours').each do |button|
           button.send_keys(:return)
         end
@@ -29,7 +50,7 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       find_button('Commit to source branch').send_keys(:return)
 
       expect(page).to have_content('All merge conflicts were resolved')
-      merge_request.reload_diff
+      reload_diff_once_requests_settle
 
       wait_for_requests
 
@@ -38,18 +59,18 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
 
       find_by_testid('file-tree-button').click
 
-      within find('.diff-file', text: 'files/ruby/popen.rb') do
-        expect(page).to have_selector('.line_content.new', text: "vars = { 'PWD' => path }")
-        expect(page).to have_selector('.line_content.new', text: "options = { chdir: path }")
+      within 'diff-file', text: 'files/ruby/popen.rb' do
+        expect(page).to have_selector('[data-change="added"]', text: "vars = { 'PWD' => path }")
+        expect(page).to have_selector('[data-change="added"]', text: "options = { chdir: path }")
       end
 
-      within find('.diff-file', text: 'files/ruby/regex.rb') do
-        expect(page).to have_selector('.line_content.new', text: "def username_regexp")
-        expect(page).to have_selector('.line_content.new', text: "def project_name_regexp")
-        expect(page).to have_selector('.line_content.new', text: "def path_regexp")
-        expect(page).to have_selector('.line_content.new', text: "def archive_formats_regexp")
-        expect(page).to have_selector('.line_content.new', text: "def git_reference_regexp")
-        expect(page).to have_selector('.line_content.new', text: "def default_regexp")
+      within 'diff-file', text: 'files/ruby/regex.rb' do
+        expect(page).to have_selector('[data-change="added"]', text: "def username_regexp")
+        expect(page).to have_selector('[data-change="added"]', text: "def project_name_regexp")
+        expect(page).to have_selector('[data-change="added"]', text: "def path_regexp")
+        expect(page).to have_selector('[data-change="added"]', text: "def archive_formats_regexp")
+        expect(page).to have_selector('[data-change="added"]', text: "def git_reference_regexp")
+        expect(page).to have_selector('[data-change="added"]', text: "def default_regexp")
       end
     end
   end
@@ -58,13 +79,13 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
     it 'conflicts are resolved in Edit inline mode' do
       expect(find('#conflicts')).to have_content('popen.rb')
 
-      within find('.files-wrapper .diff-file', text: 'files/ruby/popen.rb') do
+      within '.files-wrapper .diff-file', text: 'files/ruby/popen.rb' do
         click_button 'Edit inline'
         wait_for_requests
         editor_set_value("One morning")
       end
 
-      within find('.files-wrapper .diff-file', text: 'files/ruby/regex.rb') do
+      within '.files-wrapper .diff-file', text: 'files/ruby/regex.rb' do
         click_button 'Edit inline'
         wait_for_requests
         editor_set_value("Gregor Samsa woke from troubled dreams")
@@ -73,11 +94,13 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       find_button('Commit to source branch').send_keys(:return)
 
       expect(page).to have_content('All merge conflicts were resolved')
-      merge_request.reload_diff
+      reload_diff_once_requests_settle
 
       wait_for_requests
 
-      click_on 'Changes'
+      # Rapid Diffs pins the diff version it streams at page load, so the new version
+      # created by resolving the conflicts is only picked up on a fresh page load.
+      visit diffs_project_merge_request_path(project, merge_request)
       wait_for_requests
 
       expect(page).to have_content('One morning')
@@ -87,15 +110,16 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
 
   context 'can be resolved in the UI' do
     before do
-      project.add_developer(user)
       sign_in(user)
     end
 
     context 'the conflicts are resolvable' do
-      let(:merge_request) { create_merge_request('conflict-resolvable') }
+      let(:merge_request) { create_merge_request(resolvable_branch_copy) }
 
       before do
         visit project_merge_request_path(project, merge_request)
+
+        wait_for_requests
 
         click_button 'Expand merge checks'
       end
@@ -130,21 +154,22 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       before do
         visit project_merge_request_path(project, merge_request)
 
+        wait_for_requests
+
         click_button 'Expand merge checks'
 
         click_link('conflicts', href: %r{/conflicts\Z})
       end
 
       it 'conflicts can not be resolved in Interactive mode' do
-        within find('.files-wrapper .diff-file', text: 'files/markdown/ruby-style-guide.md') do
+        within '.files-wrapper .diff-file', text: 'files/markdown/ruby-style-guide.md' do
           expect(page).not_to have_content 'Interactive mode'
           expect(page).not_to have_content 'Edit inline'
         end
       end
 
-      # TODO: https://gitlab.com/gitlab-org/gitlab-foss/issues/48034
-      xit 'conflicts are resolved in Edit inline mode' do
-        within find('.files-wrapper .diff-file', text: 'files/markdown/ruby-style-guide.md') do
+      it 'conflicts are resolved in Edit inline mode', skip: 'https://gitlab.com/gitlab-org/gitlab-foss/issues/48034' do
+        within '.files-wrapper .diff-file', text: 'files/markdown/ruby-style-guide.md' do
           wait_for_requests
           find('.files-wrapper .diff-file pre')
           execute_script('ace.edit($(".files-wrapper .diff-file pre")[0]).setValue("Gregor Samsa woke from troubled dreams");')
@@ -175,6 +200,8 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       before do
         visit project_merge_request_path(project, merge_request)
 
+        wait_for_requests
+
         click_button 'Expand merge checks'
 
         click_link('conflicts', href: %r{/conflicts\Z})
@@ -198,9 +225,10 @@ RSpec.describe 'Merge request > User resolves conflicts', :js, feature_category:
       let(:merge_request) { create_merge_request(source_branch) }
 
       before do
-        project.add_developer(user)
         sign_in(user)
         visit project_merge_request_path(project, merge_request)
+
+        wait_for_requests
 
         click_button 'Expand merge checks'
       end

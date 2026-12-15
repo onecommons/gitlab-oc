@@ -72,6 +72,41 @@ RSpec.shared_examples 'an incoming email handler that logs its execution' do
   end
 end
 
+# Requires `receiver`, `project`, `noteable`, `rate_limited_author` and `rate_limited_external_author`.
+RSpec.shared_examples 'an incoming email handler that rate limits note creation' do
+  let(:rate_limiter) { instance_double(Notes::CreateRateLimiter, throttled?: throttled) }
+
+  before do
+    allow(Notes::CreateRateLimiter).to receive(:new)
+      .with(author: rate_limited_author, project: project, external_author: rate_limited_external_author)
+      .and_return(rate_limiter)
+  end
+
+  context 'when under the note creation rate limit' do
+    let(:throttled) { false }
+
+    it 'creates the note' do
+      expect { receiver.execute }.to change { noteable.notes.count }.by(1)
+    end
+  end
+
+  context 'when over the note creation rate limit' do
+    let(:throttled) { true }
+
+    it 'raises RateLimitedError without creating a note' do
+      expect { receiver.execute }
+        .to raise_error(Gitlab::Email::RateLimitedError)
+        .and not_change { noteable.notes.count }
+    end
+
+    it 'does not upload attachments' do
+      expect(Gitlab::Email::AttachmentUploader).not_to receive(:new)
+
+      expect { receiver.execute }.to raise_error(Gitlab::Email::RateLimitedError)
+    end
+  end
+end
+
 RSpec.shared_examples 'checks permissions on noteable examples' do
   context 'when user has access' do
     before do

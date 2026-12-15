@@ -33,7 +33,7 @@ RSpec.describe RemoveExpiredGroupLinksWorker, feature_category: :system_access d
         group.add_maintainer(user)
 
         expect { subject.perform }.to(
-          change { user.can?(:read_project, project) }.from(true).to(false))
+          change { Ability.allowed?(user, :read_project, project) }.from(true).to(false))
       end
     end
 
@@ -60,7 +60,7 @@ RSpec.describe RemoveExpiredGroupLinksWorker, feature_category: :system_access d
           shared_with_group.add_maintainer(user)
 
           expect { subject.perform }.to(
-            change { user.can?(:read_project, project) }.from(true).to(false))
+            change { Ability.allowed?(user, :read_project, project) }.from(true).to(false))
         end
       end
 

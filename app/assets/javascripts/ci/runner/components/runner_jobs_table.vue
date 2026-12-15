@@ -89,7 +89,9 @@ export default {
     </template>
 
     <template #cell(project)="{ item = {} }">
-      <link-cell :href="projectWebUrl(item)">{{ projectName(item) }}</link-cell>
+      <link-cell :href="projectWebUrl(item)" class="gl-break-anywhere">{{
+        projectName(item)
+      }}</link-cell>
     </template>
 
     <template #cell(commit)="{ item = {} }">

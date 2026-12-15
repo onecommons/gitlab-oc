@@ -16,6 +16,7 @@ module ApplicationSettings
       if result
         auto_approve_blocked_users
         cleanup_dynamically_registered_oauth_applications
+        track_code_dropdown_custom_clients_change
       end
 
       result
@@ -53,15 +54,13 @@ module ApplicationSettings
     end
 
     def update_settings
-      validate_classification_label_param!(application_setting, :external_authorization_service_default_label) unless bypass_external_auth?
-
-      if application_setting.errors.any?
-        return false
+      unless bypass_external_auth?
+        validate_classification_label_param!(application_setting, :external_authorization_service_default_label)
       end
 
-      if params[:enabled_git_access_protocol] == 'all'
-        params[:enabled_git_access_protocol] = ''
-      end
+      return false if application_setting.errors.any?
+
+      params[:enabled_git_access_protocol] = '' if params[:enabled_git_access_protocol] == 'all'
 
       update_terms(@params.delete(:terms))
       update_default_branch_protection_defaults(@params[:default_branch_protection_defaults])
@@ -207,6 +206,15 @@ module ApplicationSettings
       enabled_previous, enabled_current = application_setting.previous_changes[:dynamic_client_registration_enabled]
 
       enabled_previous && !enabled_current
+    end
+
+    def track_code_dropdown_custom_clients_change
+      return unless application_setting.code_dropdown_custom_clients_previously_changed?
+
+      Gitlab::InternalEvents.track_event(
+        'admin_updates_code_dropdown_custom_clients',
+        user: current_user
+      )
     end
   end
 end

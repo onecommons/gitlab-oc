@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
-import { mount } from '@vue/test-utils';
 import { createTestingPinia } from '@pinia/testing';
 import { PiniaVuePlugin } from 'pinia';
 import { GlDisclosureDropdown } from '@gitlab/ui';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import waitForPromises from 'helpers/wait_for_promises';
 import { globalAccessorPlugin } from '~/pinia/plugins';
@@ -20,7 +20,7 @@ Vue.use(VueApollo);
 const MOCK_MR_ID = 1;
 const MOCK_MR_GQL_ID = convertToGraphQLId(TYPENAME_MERGE_REQUEST, MOCK_MR_ID);
 
-const createMockStackItem = (id) => ({
+const createMockStackItem = (id, diffStatsSummary = {}) => ({
   id: convertToGraphQLId(TYPENAME_MERGE_REQUEST, id),
   text: `Merge request ${id}`,
   href: `/group/project/-/merge_requests/${id}`,
@@ -29,6 +29,7 @@ const createMockStackItem = (id) => ({
     fileCount: 1,
     additions: 10,
     deletions: 10,
+    ...diffStatsSummary,
   },
 });
 
@@ -56,7 +57,11 @@ describe('StackDropdown', () => {
 
     useNotes().noteableData.id = mrId;
 
-    wrapper = mount(StackDropdown, { apolloProvider, pinia, provide: { defaultBranch: 'main' } });
+    wrapper = mountExtended(StackDropdown, {
+      apolloProvider,
+      global: { plugins: [pinia] },
+      provide: { defaultBranch: 'main' },
+    });
   };
 
   beforeEach(() => {
@@ -116,6 +121,28 @@ describe('StackDropdown', () => {
         await waitForPromises();
 
         expect(findToggleButton().text()).toContain(expectedText);
+      },
+    );
+  });
+
+  describe('diff stats', () => {
+    const findAdditions = () => wrapper.findByTestId('diff-stats-additions');
+    const findDeletions = () => wrapper.findByTestId('diff-stats-deletions');
+
+    it.each`
+      additions | deletions | added    | removed
+      ${10}     | ${5}      | ${true}  | ${true}
+      ${10}     | ${0}      | ${true}  | ${false}
+      ${0}      | ${5}      | ${false} | ${true}
+      ${0}      | ${0}      | ${false} | ${false}
+    `(
+      'shows only non-zero line changes for $additions additions and $deletions deletions',
+      async ({ additions, deletions, added, removed }) => {
+        createComponent({ stack: [createMockStackItem(1, { additions, deletions })] });
+        await waitForPromises();
+
+        expect(findAdditions().exists()).toBe(added);
+        expect(findDeletions().exists()).toBe(removed);
       },
     );
   });

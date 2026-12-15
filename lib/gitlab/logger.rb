@@ -23,7 +23,7 @@ module Gitlab
     end
 
     def self.read_latest
-      path = self.full_log_path
+      path = full_log_path
 
       return [] unless File.readable?(path)
 
@@ -32,12 +32,12 @@ module Gitlab
     end
 
     def self.build
-      Gitlab::SafeRequestStore[self.cache_key] ||=
-        new(self.full_log_path, *rotation, level: log_level)
+      Gitlab::SafeRequestStore[cache_key] ||=
+        new(full_log_path, *rotation, level: log_level)
     end
 
-    # OC Change: rotate at Rails' log_file_size, as development.log does. Set in
-    # development and test only, so production logs are unchanged.
+    # @note OC Change: rotate at Rails' log_file_size, as development.log does.
+    #   Set in development and test only, so production logs are unchanged.
     def self.rotation
       size = Rails.application.config.log_file_size
       size ? [1, size] : []
@@ -52,7 +52,7 @@ module Gitlab
     end
 
     def self.cache_key
-      'logger:' + self.full_log_path.to_s
+      'logger:' + full_log_path.to_s
     end
   end
 end

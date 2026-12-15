@@ -1,7 +1,7 @@
 ---
 stage: AI Platform
 group: AI Model Services
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: An example deployment of a model with vLLM, using GPT OSS 120B, from GPU selection through production monitoring.
 title: Example model deployment with vLLM
 ---
@@ -145,7 +145,7 @@ sudo apt-get install -y \
 echo 'export PATH=/usr/local/cuda/bin:$PATH' >> ~/.bashrc
 echo 'export LD_LIBRARY_PATH=/usr/local/cuda/lib64:$LD_LIBRARY_PATH' >> ~/.bashrc
 
-# Keep GPU initialised between jobs (reduces cold-start latency)
+# Keep GPU initialized between jobs (reduces cold-start latency)
 sudo systemctl enable nvidia-persistenced
 
 echo "Rebooting to load NVIDIA kernel modules..."

@@ -28,7 +28,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
   end
 
   describe 'GET new' do
-    context 'merge request that removes a submodule' do
+    context 'with merge request that removes a submodule' do
       it 'renders new merge request widget template' do
         get :new, params: get_diff_params
 
@@ -36,7 +36,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
       end
     end
 
-    context 'merge request with some commits' do
+    context 'for merge request with some commits' do
       render_views
 
       let(:large_diff_params) do
@@ -216,14 +216,34 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
     end
   end
 
+  describe 'GET #branch_from' do
+    it 'fetches the commit when a ref is given' do
+      get :branch_from, params: base_params.merge(ref: 'master')
+
+      expect(assigns(:commit)).not_to be_nil
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'does not load the commit when no ref is given' do
+      get :branch_from, params: base_params
+
+      expect(assigns(:commit)).to be_nil
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+  end
+
   describe 'GET #branch_to' do
     before do
       allow(Ability).to receive(:allowed?).and_call_original
     end
 
     it 'fetches the commit if a user has access' do
-      expect(Ability).to receive(:allowed?).with(user, :read_project, project) { true }
-      expect(Ability).to receive(:allowed?).with(user, :create_merge_request_in, project) { true }.at_least(:once)
+      expect(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(true)
+      expect(Ability).to receive(:allowed?).with(
+        user,
+        :create_merge_request_in,
+        project
+      ).and_return(true).at_least(:once)
 
       get :branch_to, params: base_params.merge(target_project_id: project.id, ref: 'master')
 
@@ -232,8 +252,12 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
     end
 
     it 'does not load the commit when the user cannot create_merge_request_in' do
-      expect(Ability).to receive(:allowed?).with(user, :read_project, project) { true }
-      expect(Ability).to receive(:allowed?).with(user, :create_merge_request_in, project) { false }.at_least(:once)
+      expect(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(true)
+      expect(Ability).to receive(:allowed?).with(
+        user,
+        :create_merge_request_in,
+        project
+      ).and_return(false).at_least(:once)
 
       get :branch_to, params: base_params.merge(target_project_id: project.id, ref: 'master')
 
@@ -242,8 +266,12 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
     end
 
     it 'does not load the commit when the user cannot read the project' do
-      expect(Ability).to receive(:allowed?).with(user, :read_project, project) { false }
-      expect(Ability).to receive(:allowed?).with(user, :create_merge_request_in, project) { true }.at_least(:once)
+      expect(Ability).to receive(:allowed?).with(user, :read_project, project).and_return(false)
+      expect(Ability).to receive(:allowed?).with(
+        user,
+        :create_merge_request_in,
+        project
+      ).and_return(true).at_least(:once)
 
       get :branch_to, params: base_params.merge(target_project_id: project.id, ref: 'master')
 
@@ -251,7 +279,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
       expect(response).to have_gitlab_http_status(:ok)
     end
 
-    context 'no target_project_id provided' do
+    context 'without target_project_id provided' do
       before do
         project.add_maintainer(user)
       end
@@ -268,7 +296,7 @@ RSpec.describe Projects::MergeRequests::CreationsController, feature_category: :
         expect(response).to have_gitlab_http_status(:ok)
       end
 
-      context 'project is a fork' do
+      context 'when project is a fork' do
         it 'calls to project defaults to selects a correct target project' do
           get :branch_to, params: base_params.merge(ref: 'master')
 

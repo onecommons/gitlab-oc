@@ -1,13 +1,30 @@
 <script>
 import { GlSingleStat } from '@gitlab/ui/src/charts';
 import { GlSkeletonLoader } from '@gitlab/ui';
-import { __ } from '~/locale';
-import { baseFieldKeyOf, dimensionsOf, metricsOf } from '../../utils/chart_data';
-import { formatterFor } from '../../utils/value_format';
+import { badgeVariantOptions } from '@gitlab/ui/src/utils/constants';
+import iconSpriteInfo from '@gitlab/svgs/dist/icons.json';
+import { __, formatNumber, sprintf } from '~/locale';
+import { CHART_STYLER_INJECT } from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
+import { dimensionsOf, metricsOf } from '../../utils/chart_data';
+import { bucketDateOf } from '../../utils/date_bucket';
+import { compactValueFormatterFor, valueFormatterFor } from '../../utils/value_format';
+import { interpolateDescription, unknownPlaceholderError } from './utils/description';
+import { NO_VALUE, isWindowMetric, statPresentationFor } from './utils/stat';
+import { TREND_KEYS, trendPresentationFor } from './utils/trend';
 
-// Rendered when an aggregated query has no row for the single metric. Aggregations
-// over an empty set can omit the node entirely, so distinguish "no data" from a 0.
-const NO_VALUE = '—';
+// A window metric arrives as one row per time bucket; newest first, whatever the query's sort.
+const nodesNewestFirst = (data, bucket) => {
+  const nodes = data?.nodes ?? [];
+  if (!bucket) return nodes;
+
+  return [...nodes].sort((a, b) =>
+    (bucketDateOf(b[bucket.key]) ?? '').localeCompare(bucketDateOf(a[bucket.key]) ?? ''),
+  );
+};
+
+const BADGE_VARIANTS = Object.values(badgeVariantOptions);
+const COMPACT_OPTIONS = [true, false];
+const KNOWN_ICONS = new Set(iconSpriteInfo.icons);
 
 export default {
   name: 'StatPresenter',
@@ -15,11 +32,19 @@ export default {
     GlSingleStat,
     GlSkeletonLoader,
   },
+  inject: {
+    styler: CHART_STYLER_INJECT,
+  },
   props: {
     data: {
       required: false,
       type: Object,
       default: () => ({ nodes: [] }),
+    },
+    comparisonData: {
+      required: false,
+      type: Object,
+      default: null,
     },
     fields: {
       required: false,
@@ -31,6 +56,16 @@ export default {
       type: Boolean,
       default: false,
     },
+    displayConfig: {
+      required: false,
+      type: Object,
+      default: () => ({}),
+    },
+    source: {
+      required: false,
+      type: String,
+      default: '',
+    },
   },
   emits: { error: null },
   computed: {
@@ -40,24 +75,122 @@ export default {
     metrics() {
       return metricsOf(this.fields);
     },
-    validationError() {
-      if (!this.fields.length) return null;
-      if (this.metrics.length !== 1) {
-        return __('stat display type requires exactly 1 metric');
+    statConfig() {
+      return statPresentationFor(this.source, this.metric, {
+        ...this.trend,
+        ...this.displayConfig,
+      });
+    },
+    description() {
+      return interpolateDescription(this.statConfig.description, this.metrics, this.row);
+    },
+    // A block that sets any part of the badge owns all of it: its own text under a derived
+    // arrow, colour and tooltip would make the badge contradict itself.
+    trend() {
+      if (TREND_KEYS.some((key) => this.displayConfig?.[key] != null)) return null;
+
+      return trendPresentationFor(this.source, this.metric, {
+        value: this.value,
+        previousValue: this.previousValue,
+      });
+    },
+    displayConfigError() {
+      const { compact } = this.displayConfig ?? {};
+      if (compact != null && !COMPACT_OPTIONS.includes(compact)) {
+        return sprintf(
+          __('Unknown `%{key}`: `%{value}`. Supported values are: %{supportedValues}.'),
+          {
+            key: 'compact',
+            value: compact,
+            supportedValues: COMPACT_OPTIONS.map((option) => `\`${option}\``).join(', '),
+          },
+        );
       }
-      if (this.dimensions.length > 0) {
-        return __('stat display type cannot have dimensions');
+
+      const { variant, metaIcon, titleIcon } = this.statConfig;
+
+      if (!BADGE_VARIANTS.includes(variant)) {
+        return sprintf(
+          __('Unknown variant: `%{variant}`. Supported variants are: %{supportedVariants}.'),
+          {
+            variant,
+            supportedVariants: BADGE_VARIANTS.map((option) => `\`${option}\``).join(', '),
+          },
+        );
       }
+
+      const unknownIcon = Object.entries({ metaIcon, titleIcon }).find(
+        ([, icon]) => icon !== null && !KNOWN_ICONS.has(icon),
+      );
+      if (unknownIcon) {
+        const [key, icon] = unknownIcon;
+        return sprintf(__('Unknown icon for `%{key}`: `%{icon}`.'), { key, icon });
+      }
+
       return null;
+    },
+    validationError() {
+      // Config errors do not depend on the query result, so they surface before it arrives.
+      if (this.displayConfigError) return this.displayConfigError;
+      if (!this.fields.length) return null;
+      if (this.metrics.length < 1) {
+        return __('stat display type requires at least 1 metric');
+      }
+      if (this.dimensions.length > 0 && !this.bucket) {
+        return __('stat display type accepts only one dimension, and it must be a time bucket');
+      }
+
+      return unknownPlaceholderError(this.statConfig.description, this.metrics);
     },
     metric() {
       return this.metrics[0];
     },
+    // The one dimension a stat accepts: a time bucket, whose latest bucket is the value and
+    // whose earlier bucket is the previous period.
+    bucket() {
+      const [dimension] = this.dimensions;
+      return this.dimensions.length === 1 && dimension.parameters?.granularity ? dimension : null;
+    },
+    rows() {
+      return nodesNewestFirst(this.data, this.bucket);
+    },
+    row() {
+      return this.rows[0];
+    },
+    value() {
+      return this.metric ? this.row?.[this.metric.key] : undefined;
+    },
+    // A window metric is computed against the bucket before each one, so the earliest bucket in
+    // its result is only the baseline of the next, never a previous period.
+    previousBucketRow() {
+      const [, previous, earlier] = this.rows;
+      if (!earlier && isWindowMetric(this.source, this.metric)) return undefined;
+
+      return previous;
+    },
+    previousRow() {
+      return this.previousBucketRow ?? nodesNewestFirst(this.comparisonData, this.bucket)[0];
+    },
+    previousValue() {
+      return this.metric ? this.previousRow?.[this.metric.key] : undefined;
+    },
     displayValue() {
       if (!this.metric) return '';
-      const value = this.data?.nodes?.[0]?.[this.metric.key];
-      if (value == null) return NO_VALUE;
-      return formatterFor(baseFieldKeyOf(this.metric))(value);
+      if (this.value == null) return NO_VALUE;
+      if (this.displayConfig?.compact === true) {
+        return compactValueFormatterFor(this.metric)(this.value);
+      }
+      return valueFormatterFor(this.metric)(this.value);
+    },
+    // Only a whole number shown as a plain number counts up. A decimal is rounded for display,
+    // and a duration or a compact 1.2k is formatted, so those render as they are and the
+    // animation never ends on a different number than the stat shows.
+    countsUp() {
+      return (
+        this.styler.singleStat.countUp &&
+        Number.isInteger(this.value) &&
+        formatNumber(this.value) === this.displayValue
+      );
     },
   },
   watch: {
@@ -77,8 +210,17 @@ export default {
     <gl-single-stat
       v-else-if="!validationError && metric"
       class="!gl-p-0"
-      title=""
-      :value="displayValue"
+      :value="countsUp ? value : displayValue"
+      :should-animate="countsUp"
+      :use-delimiters="countsUp"
+      :title="statConfig.title"
+      :unit="statConfig.unit"
+      :description="description"
+      :meta-text="statConfig.metaText"
+      :meta-icon="statConfig.metaIcon"
+      :meta-tooltip="statConfig.metaTooltip"
+      :title-icon="statConfig.titleIcon"
+      :variant="statConfig.variant"
     />
   </div>
 </template>

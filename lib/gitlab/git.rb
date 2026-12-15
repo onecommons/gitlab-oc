@@ -10,10 +10,15 @@ module Gitlab
     SHA256_EMPTY_TREE_ID = '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321'
     SHA1_BLANK_SHA = ('0' * 40).freeze
     SHA256_BLANK_SHA = ('0' * 64).freeze
-    COMMIT_ID = /\A#{Gitlab::Git::Commit::RAW_FULL_SHA_PATTERN}\z/
+    SHA1_LENGTH = 40
+    SHA256_LENGTH = 64
+    # Match a full SHA. Note that because this expression is not anchored it will match any SHA that is at
+    # least SHA1_LENGTH long.
+    RAW_FULL_SHA_PATTERN = "\\h{#{SHA1_LENGTH}}(?:\\h{#{SHA256_LENGTH - SHA1_LENGTH}})?".freeze
+    COMMIT_ID = /\A#{RAW_FULL_SHA_PATTERN}\z/
     TAG_REF_PREFIX = "refs/tags/"
     BRANCH_REF_PREFIX = "refs/heads/"
-    SHA_LIKE_REF = %r{\A(#{TAG_REF_PREFIX}|#{BRANCH_REF_PREFIX})#{Gitlab::Git::Commit::RAW_FULL_SHA_PATTERN}\z}
+    SHA_LIKE_REF = %r{\A(#{TAG_REF_PREFIX}|#{BRANCH_REF_PREFIX})#{RAW_FULL_SHA_PATTERN}\z}
 
     # NOTE: We don't use linguist anymore, but we'd still want to support it
     # to be backward/GitHub compatible. Using `gitlab-*` prefixed overrides
@@ -24,6 +29,7 @@ module Gitlab
 
     CommandError = Class.new(BaseError)
     CommitError = Class.new(BaseError)
+    MergeConflictError = Class.new(CommandError)
     OSError = Class.new(BaseError)
     AmbiguousRef = Class.new(BaseError)
     CommandTimedOut = Class.new(CommandError)
@@ -31,6 +37,23 @@ module Gitlab
     InvalidRefFormatError = Class.new(BaseError)
     ReferencesLockedError = Class.new(BaseError)
     ReferenceStateMismatchError = Class.new(BaseError)
+
+    # Git stores references as files, so `refs/foo` and `refs/foo/bar` cannot both exist.
+    class ReferenceConflictError < BaseError
+      attr_reader :existing_reference_name, :conflicting_reference_name, :reason
+
+      def initialize(existing_reference_name:, conflicting_reference_name:, reason: nil)
+        @existing_reference_name = existing_reference_name
+        @conflicting_reference_name = conflicting_reference_name
+        @reason = reason
+
+        message = "reference conflict: #{existing_reference_name} exists, " \
+          "so #{conflicting_reference_name} cannot be updated"
+        message = "#{message} (#{reason})" if reason
+
+        super(message)
+      end
+    end
 
     class ResourceExhaustedError < BaseError
       def initialize(msg = nil, retry_after = 0)
@@ -56,6 +79,16 @@ module Gitlab
       end
     end
 
+    class ReferenceUnresolvableError < CommandError
+      attr_reader :name, :oid
+
+      def initialize(msg = nil, name = "", oid = "")
+        super(msg)
+        @name = name
+        @oid = oid
+      end
+    end
+
     class << self
       include Gitlab::EncodingHelper
 
@@ -65,20 +98,16 @@ module Gitlab
 
       def branch_name(ref)
         ref = ref.to_s
-        if self.branch_ref?(ref)
-          self.ref_name(ref)
-        else
-          nil
-        end
+        return unless branch_ref?(ref)
+
+        ref_name(ref)
       end
 
       def tag_name(ref)
         ref = ref.to_s
-        if self.tag_ref?(ref)
-          self.ref_name(ref)
-        else
-          nil
-        end
+        return unless tag_ref?(ref)
+
+        ref_name(ref)
       end
 
       def tag_ref?(ref)
@@ -102,7 +131,7 @@ module Gitlab
       end
 
       def check_namespace!(*objects)
-        expected_namespace = self.name + '::'
+        expected_namespace = name + '::'
         objects.each do |object|
           unless object.class.name.start_with?(expected_namespace)
             raise ArgumentError, "expected object in #{expected_namespace}, got #{object}"

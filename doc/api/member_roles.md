@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authorization
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Member roles API
 description: Use the Member Roles API to manage custom roles for GitLab.com groups or GitLab Self-Managed instances. List, create, and delete custom member roles programmatically.
 ---
@@ -92,7 +92,7 @@ Supported attributes:
 |:----------|:--------|:---------|:-------------------------------------|
 | `name`         | string         | yes      | The name of the member role. |
 | `description`  | string         | no       | The description of the member role. |
-| `base_access_level` | integer   | yes      | Base access level for configured role. Valid values are `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), `40` (Maintainer), or `50` (Owner). |
+| `base_access_level` | integer   | yes      | Base access level for configured role. Valid values are `5` (Minimal Access), `10` (Guest), `15` (Planner), `20` (Reporter), `25` (Security Manager), `30` (Developer), or `40` (Maintainer). |
 | `admin_cicd_variables` | boolean | no       | Permission to create, read, update, and delete CI/CD variables. |
 | `admin_compliance_framework` | boolean | no       | Permission to administer compliance frameworks. |
 | `admin_group_member` | boolean | no       | Permission to add, remove, and assign members in a group. |
@@ -102,6 +102,7 @@ Supported attributes:
 | `admin_vulnerability` | boolean | no       | Permission to edit the vulnerability object, including the status and linking an issue. |
 | `admin_web_hook` | boolean | no       | Permission to administer web hooks. |
 | `archive_project` | boolean | no       | Permission to archive projects. |
+| `archive_subgroup` | boolean | no       | Permission to archive or unarchive a subgroup. |
 | `manage_deploy_tokens` | boolean | no       | Permission to manage deploy tokens. |
 | `manage_group_access_tokens` | boolean | no       | Permission to manage group access tokens. |
 | `manage_merge_request_settings` | boolean | no       | Permission to configure merge request settings. |
@@ -299,6 +300,7 @@ Parameters:
 | `admin_vulnerability` | boolean | no       | Permission to admin project vulnerabilities. |
 | `admin_web_hook` | boolean | no       | Permission to administer web hooks. |
 | `archive_project` | boolean | no       | Permission to archive projects. |
+| `archive_subgroup` | boolean | no       | Permission to archive or unarchive a subgroup. |
 | `manage_deploy_tokens` | boolean | no       | Permission to manage deploy tokens. |
 | `manage_group_access_tokens` | boolean | no       | Permission to manage group access tokens. |
 | `manage_merge_request_settings` | boolean | no       | Permission to configure merge request settings. |

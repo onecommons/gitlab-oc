@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'labkit/context'
+require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::AppLogger, feature_category: :observability do
+RSpec.describe Gitlab::AppLogger, feature_category: :scalability do
   subject { described_class }
 
   specify { expect(described_class.primary_logger).to be Gitlab::AppJsonLogger }

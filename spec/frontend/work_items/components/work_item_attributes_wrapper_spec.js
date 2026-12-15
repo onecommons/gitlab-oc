@@ -7,6 +7,7 @@ import WorkItemDates from 'ee_else_ce/work_items/components/work_item_dates.vue'
 import WorkItemLabels from '~/work_items/components/work_item_labels.vue';
 import WorkItemMilestone from '~/work_items/components/work_item_milestone.vue';
 import WorkItemParent from '~/work_items/components/work_item_parent.vue';
+import WorkItemRequester from '~/work_items/components/work_item_requester.vue';
 import WorkItemTimeTracking from '~/work_items/components/work_item_time_tracking.vue';
 import WorkItemCrmContacts from '~/work_items/components/work_item_crm_contacts.vue';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -31,7 +32,6 @@ describe('WorkItemAttributesWrapper component', () => {
     canUpdate: true,
     canDelete: true,
     participantsWidgetPresent: false,
-    showPlanUpgradePromotion: true,
   });
   const workItemParticipantsQueryResponse = {
     data: {
@@ -40,7 +40,10 @@ describe('WorkItemAttributesWrapper component', () => {
         id: workItemQueryResponse.data.workItem.namespace.id,
         workItem: {
           id: workItemQueryResponse.data.workItem.id,
-          widgets: [...workItemQueryResponse.data.workItem.widgets, mockParticipantWidget],
+          features: {
+            __typename: 'WorkItemFeatures',
+            participants: mockParticipantWidget,
+          },
         },
       },
     },
@@ -60,6 +63,7 @@ describe('WorkItemAttributesWrapper component', () => {
   const findWorkItemLabels = () => wrapper.findComponent(WorkItemLabels);
   const findWorkItemMilestone = () => wrapper.findComponent(WorkItemMilestone);
   const findWorkItemParent = () => wrapper.findComponent(WorkItemParent);
+  const findWorkItemRequester = () => wrapper.findComponent(WorkItemRequester);
   const findWorkItemTimeTracking = () => wrapper.findComponent(WorkItemTimeTracking);
   const findWorkItemParticipants = () => wrapper.findComponent(Participants);
   const findWorkItemCrmContacts = () => wrapper.findComponent(WorkItemCrmContacts);
@@ -345,6 +349,33 @@ describe('WorkItemAttributesWrapper component', () => {
     });
   });
 
+  describe('requester widget', () => {
+    it('renders when features.requester is present', () => {
+      createComponent({
+        workItem: {
+          ...workItemResponseFactory().data.workItem,
+          features: {
+            requester: {
+              type: 'REQUESTER',
+              email: 'ticket-requester@example.com',
+            },
+          },
+        },
+      });
+
+      expect(findWorkItemRequester().props()).toMatchObject({
+        fullPath: 'group/project',
+        workItemIid: '1',
+      });
+    });
+
+    it('does not render when features.requester is not present', () => {
+      createComponent();
+
+      expect(findWorkItemRequester().exists()).toBe(false);
+    });
+  });
+
   describe('participants widget', () => {
     it.each`
       description                                               | workItemParticipantsQueryHandler           | exists
@@ -368,52 +399,6 @@ describe('WorkItemAttributesWrapper component', () => {
 
       expect(findWorkItemParticipants().exists()).toBe(true);
       expect(findWorkItemParticipants().props('participantCount')).toBe(20);
-    });
-
-    describe('when workItemFeaturesField feature flag is enabled', () => {
-      const workItemParticipantsFeaturesResponse = {
-        data: {
-          namespace: {
-            __typename: 'Namespace',
-            id: workItemQueryResponse.data.workItem.namespace.id,
-            workItem: {
-              id: workItemQueryResponse.data.workItem.id,
-              features: {
-                participants: {
-                  type: 'PARTICIPANTS',
-                  participants: mockParticipantWidget.participants,
-                },
-              },
-            },
-          },
-        },
-      };
-      let workItemParticipantsFeaturesHandler;
-
-      beforeEach(async () => {
-        mockParticipantWidget.participants.count = 15;
-        workItemParticipantsFeaturesHandler = jest
-          .fn()
-          .mockResolvedValue(workItemParticipantsFeaturesResponse);
-
-        createComponent({
-          glFeatures: { workItemFeaturesField: true },
-          workItemParticipantsQueryHandler: workItemParticipantsFeaturesHandler,
-        });
-
-        await waitForPromises();
-      });
-
-      it('requests participants via the features field', () => {
-        expect(workItemParticipantsFeaturesHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ useWorkItemFeatures: true }),
-        );
-      });
-
-      it('renders participants from the features field', () => {
-        expect(findWorkItemParticipants().exists()).toBe(true);
-        expect(findWorkItemParticipants().props('participantCount')).toBe(15);
-      });
     });
   });
 });

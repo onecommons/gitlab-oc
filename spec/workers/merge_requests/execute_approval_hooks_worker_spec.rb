@@ -14,6 +14,12 @@ RSpec.describe MergeRequests::ExecuteApprovalHooksWorker, feature_category: :sou
     let(:event) { approved_event }
   end
 
+  describe '#data_consistency' do
+    it 'has data_consistency sticky' do
+      expect(described_class.get_data_consistency_per_database.values).to all(eq(:sticky))
+    end
+  end
+
   it 'calls MergeRequests::ExecuteApprovalHooksService' do
     expect_next_instance_of(
       MergeRequests::ExecuteApprovalHooksService,

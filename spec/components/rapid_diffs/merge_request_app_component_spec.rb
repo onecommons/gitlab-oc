@@ -57,6 +57,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
       versions: versions,
       suggestions_help_path: suggestions_help_path,
       default_suggestion_commit_message: default_suggestion_commit_message,
+      suggestion_commit_message_values: { branch_name: 'feature' },
       new_comment_template_paths: new_comment_template_paths,
       linked_file: nil,
       initial_preparation?: false,
@@ -98,6 +99,7 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
         markdown_docs_path: markdown_docs_path,
         suggestions_help_path: suggestions_help_path,
         default_suggestion_commit_message: default_suggestion_commit_message,
+        suggestion_commit_message_values: { branch_name: 'feature' },
         new_comment_template_paths: new_comment_template_paths,
         versions: versions,
         coverage_endpoint: coverage_endpoint,
@@ -264,6 +266,9 @@ RSpec.describe RapidDiffs::MergeRequestAppComponent, feature_category: :code_rev
       render_component
 
       expect(page).to have_selector('[data-new-discussion-toggle][data-click="newDiscussion"][hidden]', visible: :all)
+
+      tooltip_title = 'Add a comment to this line or drag for multiple lines'
+      expect(page).to have_selector(".rd-new-discussion-toggle.has-tooltip[title='#{tooltip_title}']", visible: :all)
     end
   end
 

@@ -11,6 +11,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/helper/fail"
+	"gitlab.com/gitlab-org/gitlab/workhorse/internal/log"
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/upload/destination"
 )
 
@@ -45,6 +46,16 @@ func (handler *bodyUploadHandlerImpl) ServeHTTP(h http.ResponseWriter, r *http.R
 	handler.preAuthorizeHandler.ServeHTTP(h, r)
 }
 
+// writeMaximumSizeResponse answers with the status and body Rails chose, so clients see the same
+// response as when Rails refuses the stored file.
+func writeMaximumSizeResponse(w http.ResponseWriter, r *http.Request, err error, resp *api.MaximumSizeResponse) {
+	w.Header().Set("Content-Type", resp.ContentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(resp.StatusCode)
+	_, _ = io.WriteString(w, resp.Body)
+	log.WithRequest(r).WithError(err).Warn()
+}
+
 func processRequestBody(h http.Handler, p Preparer, w http.ResponseWriter, r *http.Request, a *api.Response) {
 	opts, err := p.Prepare(a)
 	if err != nil {
@@ -54,16 +65,14 @@ func processRequestBody(h http.Handler, p Preparer, w http.ResponseWriter, r *ht
 
 	fh, err := destination.Upload(r.Context(), r.Body, r.ContentLength, "upload", opts)
 	if err != nil {
-		status := http.StatusInternalServerError
-		if errors.Is(err, destination.ErrEntityTooLarge) {
-			status = http.StatusRequestEntityTooLarge
-		}
 		wrappedErr := fmt.Errorf("RequestBody: upload failed: %w", err)
-		// For entity too large errors, include the detailed error message in the response body
-		if status == http.StatusRequestEntityTooLarge {
-			fail.Request(w, r, wrappedErr, fail.WithStatus(status), fail.WithBody(wrappedErr.Error()))
-		} else {
-			fail.Request(w, r, wrappedErr, fail.WithStatus(status))
+		switch {
+		case errors.Is(err, destination.ErrEntityTooLarge) && a.MaximumSizeResponse != nil:
+			writeMaximumSizeResponse(w, r, wrappedErr, a.MaximumSizeResponse)
+		case errors.Is(err, destination.ErrEntityTooLarge):
+			fail.Request(w, r, wrappedErr, fail.WithStatus(http.StatusRequestEntityTooLarge), fail.WithBody(wrappedErr.Error()))
+		default:
+			fail.Request(w, r, wrappedErr, fail.WithStatus(http.StatusInternalServerError))
 		}
 		return
 	}

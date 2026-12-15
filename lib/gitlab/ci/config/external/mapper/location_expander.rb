@@ -28,6 +28,9 @@ module Gitlab
             end
 
             def expand_wildcard_paths(location)
+              # Non-string locations and project-less contexts (e.g. remote, bundled) are handled by File::Local.
+              # Bundles never contain wildcard locations; the bundle collector rejects them.
+              return location unless location[:local].is_a?(String) && context.project
               return location unless location[:local].include?('*')
 
               # Remove leading slashes to match repository path format, consistent

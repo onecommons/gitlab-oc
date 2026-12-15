@@ -127,30 +127,34 @@ RSpec.describe Gitlab::MarkdownCache, feature_category: :markdown do
     end
   end
 
-  describe '.upgrade_kind' do
-    # A row at the previous version is the rollout's target; anything older or
-    # versionless is a backfill. With no rollout active, everything is backfill.
-    # `:persisted` names the row's load-time version (`nil` for versionless).
-    where(:rollout_active, :persisted, :expected_kind) do
-      false | nil        | :backfill
-      false | :previous  | :backfill
-      true  | nil        | :backfill
-      true  | :previous  | :rollout
-      true  | :older     | :backfill
+  describe '.version_tier' do
+    where(:rollout_active, :persisted, :expected_tier) do
+      false | nil                      | :stale
+      false | :current                 | :current
+      false | :future                  | :current
+      false | :previous                | :stale
+      true  | nil                      | :stale
+      true  | :current                 | :current
+      true  | :future                  | :current
+      true  | :previous                | :previous
+      true  | :previous_old_local      | :stale
+      true  | :older                   | :stale
     end
 
     with_them do
-      it 'classifies the upgrade by the load-time persisted version' do
+      it 'classifies the version against the running code' do
         configure_rollout(rollout_active: rollout_active)
 
-        # A persisted row carries the local bits too.
         persisted_version =
           case persisted
+          when :current then current_shifted + 2
+          when :future then ((described_class::CACHE_COMMONMARK_VERSION + 1) << 16) + 2
           when :previous then previous_shifted + 2
+          when :previous_old_local then previous_shifted + 1
           when :older then older_shifted + 2
           end
 
-        expect(described_class.upgrade_kind(persisted_version, local_version: nil)).to eq(expected_kind)
+        expect(described_class.version_tier(persisted_version, local_version: nil)).to eq(expected_tier)
       end
     end
   end

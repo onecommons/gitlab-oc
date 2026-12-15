@@ -13,21 +13,15 @@ import { termsPath } from '~/lib/utils/path_helpers/user';
 import { FORUM_URL, PROMO_URL, CONTRIBUTE_URL, UNIVERSITY_URL } from '~/constants';
 import { __ } from '~/locale';
 import Tracking from '~/tracking';
-import GitlabExperiment from '~/experimentation/components/gitlab_experiment.vue';
-import { isExperimentVariant } from '~/experimentation/utils';
 import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_menu_item.vue';
 import { HELP_MENU_TRACKING_DEFAULTS } from '../constants';
 
-const WHATS_NEW_EXPERIMENT = 'whats_new_placement';
-const WHATS_NEW_PLACEMENT = 'help_menu';
-
 export default {
   name: 'HelpCenter',
-  WHATS_NEW_EXPERIMENT,
+  WHATS_NEW_TRACKING_PROPERTY: HELP_MENU_TRACKING_DEFAULTS['data-track-property'],
   components: {
     GlDisclosureDropdown,
     GlDisclosureDropdownGroup,
-    GitlabExperiment,
     GlNavItem,
     GitlabVersionCheckBadge,
     HelpCenterUpgradeSubscription,
@@ -36,20 +30,9 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [Tracking.mixin({ property: 'nav_help_menu', experiment: WHATS_NEW_EXPERIMENT })],
+  mixins: [Tracking.mixin({ property: 'nav_help_menu' })],
   i18n: {
     help: __('Help'),
-    support: __('Support'),
-    docs: __('GitLab documentation'),
-    plans: __('Compare GitLab plans'),
-    forum: __('GitLab community forum'),
-    university: __('GitLab University'),
-    contribute: __('Contribute to GitLab'),
-    feedback: __('Provide feedback'),
-    shortcuts: __('Keyboard shortcuts'),
-    version: __('Your GitLab version'),
-    terms: __('Terms and privacy'),
-    privacy: __('Privacy statement'),
   },
   inject: ['isSaas', 'isIconOnly'],
   props: {
@@ -61,6 +44,9 @@ export default {
   computed: {
     showUpgradeSubscription() {
       return Boolean(this.sidebarData.free_group_upgrade_link);
+    },
+    showWhatsNew() {
+      return !this.sidebarData.is_logged_in;
     },
     itemGroups() {
       const groups = {
@@ -74,56 +60,56 @@ export default {
               },
             },
             {
-              text: this.$options.i18n.support,
+              text: __('Support'),
               href: this.sidebarData.support_path,
               extraAttrs: {
                 ...this.trackingAttrs('support'),
               },
             },
             {
-              text: this.$options.i18n.docs,
-              href: helpDocsPath(),
+              text: __('GitLab documentation'),
+              href: helpDocsPath({ organizationPath: null }),
               extraAttrs: {
                 ...this.trackingAttrs('gitlab_documentation'),
               },
             },
             {
-              text: this.$options.i18n.university,
+              text: __('GitLab University'),
               href: UNIVERSITY_URL,
               extraAttrs: {
                 ...this.trackingAttrs('gitlab_university'),
               },
             },
             {
-              text: this.$options.i18n.plans,
+              text: __('Compare GitLab plans'),
               href: this.sidebarData.compare_plans_url,
               extraAttrs: {
                 ...this.trackingAttrs('compare_gitlab_plans'),
               },
             },
             {
-              text: this.$options.i18n.forum,
+              text: __('GitLab community forum'),
               href: FORUM_URL,
               extraAttrs: {
                 ...this.trackingAttrs('community_forum'),
               },
             },
             {
-              text: this.$options.i18n.contribute,
+              text: __('Contribute to GitLab'),
               href: CONTRIBUTE_URL,
               extraAttrs: {
                 ...this.trackingAttrs('contribute_to_gitlab'),
               },
             },
             {
-              text: this.$options.i18n.feedback,
+              text: __('Provide feedback'),
               href: `${PROMO_URL}/submit-feedback`,
               extraAttrs: {
                 ...this.trackingAttrs('submit_feedback'),
               },
             },
             this.isSaas && {
-              text: this.$options.i18n.privacy,
+              text: __('Privacy statement'),
               href: `${PROMO_URL}/privacy`,
               extraAttrs: {
                 ...this.trackingAttrs('privacy'),
@@ -131,8 +117,8 @@ export default {
             },
             this.sidebarData.has_terms &&
               !this.isSaas && {
-                text: this.$options.i18n.terms,
-                href: termsPath(),
+                text: __('Terms and privacy'),
+                href: termsPath({ organizationPath: null }),
                 extraAttrs: {
                   ...this.trackingAttrs('terms'),
                 },
@@ -142,7 +128,7 @@ export default {
         helpActions: {
           items: [
             {
-              text: this.$options.i18n.shortcuts,
+              text: __('Keyboard shortcuts'),
               action: () => {},
               extraAttrs: {
                 class: 'js-shortcuts-modal-trigger',
@@ -160,7 +146,7 @@ export default {
         groups.versionCheck = {
           items: [
             {
-              text: this.$options.i18n.version,
+              text: __('Your GitLab version'),
               href: helpPagePath('update/_index.md'),
               version: `${this.sidebarData.gitlab_version.major}.${this.sidebarData.gitlab_version.minor}`,
               extraAttrs: {
@@ -189,13 +175,6 @@ export default {
       this.track('click_toggle', {
         label: show ? 'show_help_dropdown' : 'hide_help_dropdown',
       });
-
-      if (!show) return;
-
-      const isCandidate = isExperimentVariant(WHATS_NEW_EXPERIMENT, 'candidate');
-      if (this.sidebarData.display_whats_new && !isCandidate) {
-        this.track('render_whats_new_for_you_menu_item', { property: WHATS_NEW_PLACEMENT });
-      }
     },
   },
 };
@@ -259,11 +238,12 @@ export default {
         </template>
       </gl-disclosure-dropdown-group>
 
-      <gitlab-experiment :name="$options.WHATS_NEW_EXPERIMENT">
-        <template #control>
-          <whats-new-for-you-menu-item :sidebar-data="sidebarData" placement="help_menu" />
-        </template>
-      </gitlab-experiment>
+      <whats-new-for-you-menu-item
+        v-if="showWhatsNew"
+        :sidebar-data="sidebarData"
+        placement="help_menu"
+        :tracking-property="$options.WHATS_NEW_TRACKING_PROPERTY"
+      />
     </gl-disclosure-dropdown>
   </div>
 </template>

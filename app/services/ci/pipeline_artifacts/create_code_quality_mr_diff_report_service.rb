@@ -1,4 +1,5 @@
 # frozen_string_literal: true
+
 module Ci
   module PipelineArtifacts
     class CreateCodeQualityMrDiffReportService
@@ -14,6 +15,9 @@ module Ci
         return unless new_errors_introduced?
 
         Ci::PipelineArtifact.create_or_replace_for_pipeline!(**artifact_attributes)
+      rescue ::Ci::JobArtifact::FileTooLargeError => e
+        Gitlab::ErrorTracking.log_exception(e, Labkit::Fields::GL_PIPELINE_ID => pipeline.id)
+        nil
       end
 
       private

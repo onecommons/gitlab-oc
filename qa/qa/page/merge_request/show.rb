@@ -4,6 +4,8 @@ module QA
   module Page
     module MergeRequest
       class Show < Page::Base
+        MERGE_CHECKS_FINAL_STATE = /Merge blocked|Ready to merge|Ready to be merged|with caution/
+
         view 'app/assets/javascripts/batch_comments/components/review_drawer.vue' do
           element 'submit-review-button'
         end
@@ -97,7 +99,7 @@ module QA
           element 'sidebar-milestones'
         end
 
-        view 'app/views/projects/merge_requests/_code_dropdown.html.haml' do
+        view 'app/assets/javascripts/merge_requests/components/code_dropdown.vue' do
           element 'mr-code-dropdown'
           element 'download-email-patches-menu-item'
           element 'download-plain-diff-menu-item'
@@ -114,11 +116,15 @@ module QA
           element 'revert-button'
         end
 
+        view 'app/assets/javascripts/vue_merge_request_widget/components/merge_checks.vue' do
+          element 'merge-checks'
+        end
+
         view 'app/assets/javascripts/vue_merge_request_widget/components/checks/rebase.vue' do
           element 'standard-rebase-button'
         end
 
-        view 'app/assets/javascripts/vue_merge_request_widget/components/states/ready_to_merge.vue' do
+        view 'app/assets/javascripts/vue_merge_request_widget/components/merge_widget.vue' do
           element 'merge-button'
           element 'merge-immediately-dropdown'
           element 'merge-immediately-button'
@@ -133,7 +139,7 @@ module QA
           element 'squash-checkbox'
         end
 
-        view 'app/assets/javascripts/vue_merge_request_widget/components/states/ready_to_merge.vue' do
+        view 'app/assets/javascripts/vue_merge_request_widget/components/merge_widget.vue' do
           element 'widget_edit_commit_message'
         end
 
@@ -143,7 +149,7 @@ module QA
         end
 
         view 'app/assets/javascripts/ci/pipelines_page/components/pipelines_artifacts.vue' do
-          element 'artifacts-dropdown'
+          element 'pipeline-artifacts-dropdown'
         end
 
         view 'app/assets/javascripts/content_editor/components/formatting_toolbar.vue' do
@@ -171,8 +177,11 @@ module QA
           element 'description-content'
         end
 
-        view 'app/views/projects/merge_requests/_mr_title.html.haml' do
+        view 'app/assets/javascripts/merge_requests/components/merge_request_title_actions.vue' do
           element 'edit-title-button'
+        end
+
+        view 'app/views/projects/merge_requests/_mr_title.html.haml' do
           element 'title-content', required: true
         end
 
@@ -331,6 +340,7 @@ module QA
         end
 
         def click_diffs_tab
+          wait_for_merge_request_preparation
           click_element('diffs-tab')
 
           # We check for the file tree toggle as sometimes the MR takes some time to be built.
@@ -353,13 +363,17 @@ module QA
         end
 
         def has_file?(file_name)
-          open_file_tree
+          # The reload leaves stale element references. The reloaded page shows the same diff,
+          # so retrying the lookup is safe.
+          retry_on_exception(sleep_interval: 1, message: 'Retry file lookup in the diffs file tree') do
+            open_file_tree
 
-          return true if has_element?('file-row-name-container', file_name: file_name)
+            next true if has_element?('file-row-name-container', file_name: file_name)
 
-          # Since the file tree uses virtual scrolling, search for file in case it is outside of viewport
-          search_file_tree(file_name)
-          has_element?('file-row-name-container', file_name: file_name)
+            # Since the file tree uses virtual scrolling, search for file in case it is outside of viewport
+            search_file_tree(file_name)
+            has_element?('file-row-name-container', file_name: file_name)
+          end
         end
 
         def has_no_file?(file_name)
@@ -375,6 +389,15 @@ module QA
 
         def open_file_tree
           click_element(file_tree_toggle) if has_no_element?('file-tree-container', wait: 1)
+        end
+
+        # A new merge request is still "preparing" while Sidekiq builds its diff, and the Changes
+        # badge shows "-". Rapid Diffs then reloads the whole page when it is ready, which breaks
+        # lookups made during the reload. https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/44973
+        def wait_for_merge_request_preparation
+          wait_until(sleep_interval: 1, message: 'Wait for merge request to be prepared') do
+            has_element?('diffs-tab', text: /\d/, wait: 1)
+          end
         end
 
         def has_file_tree_toggle?
@@ -512,6 +535,7 @@ module QA
 
         # Waits up 10 seconds and returns false if the Revert button is not enabled
         def revertible?
+          close_dap_panel_if_exists(wait: 3)
           has_element?('revert-button', disabled: false, wait: 10)
         end
 
@@ -535,6 +559,13 @@ module QA
             QA::Runtime::Logger.debug("MR widget text: \"#{mr_widget_text}\"")
 
             false
+          end
+        end
+
+        def wait_for_merge_checks_to_finish
+          wait_until(reload: true, sleep_interval: 2, max_duration: 120,
+            message: 'Waiting for merge checks to finish') do
+            has_element?('merge-checks', text: MERGE_CHECKS_FINAL_STATE, wait: 5)
           end
         end
 
@@ -579,26 +610,17 @@ module QA
         end
 
         def view_email_patches
-          # Click by JS is needed to bypass the Moved MR actions popover
-          # Change back to regular click_element when moved_mr_sidebar FF is removed
-          # Rollout issue: https://gitlab.com/gitlab-org/gitlab/-/issues/385460
-          click_by_javascript(find_element('mr-code-dropdown'))
+          open_code_dropdown
           visit_link_in_element('download-email-patches-menu-item')
         end
 
         def view_plain_diff
-          # Click by JS is needed to bypass the Moved MR actions popover
-          # Change back to regular click_element when moved_mr_sidebar FF is removed
-          # Rollout issue: https://gitlab.com/gitlab-org/gitlab/-/issues/385460
-          click_by_javascript(find_element('mr-code-dropdown'))
+          open_code_dropdown
           visit_link_in_element('download-plain-diff-menu-item')
         end
 
         def click_open_in_web_ide
-          # Click by JS is needed to bypass the Moved MR actions popover
-          # Change back to regular click_element when moved_mr_sidebar FF is removed
-          # Rollout issue: https://gitlab.com/gitlab-org/gitlab/-/issues/385460
-          click_by_javascript(find_element('mr-code-dropdown'))
+          open_code_dropdown
           click_element('open-in-web-ide-button')
           page.driver.browser.switch_to.window(page.driver.browser.window_handles.last)
           wait_for_requests
@@ -659,7 +681,12 @@ module QA
         end
 
         def cherry_pick!
-          click_element('cherry-pick-button', Page::Component::CommitModal)
+          # reload page since the cherry-pick button can render after the merged status text
+          # https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/37617 (transient issue)
+          retry_on_exception(reload: true, sleep_interval: 2, message: "Retry cherry-pick button click") do
+            close_dap_panel_if_exists(wait: 3)
+            click_element('cherry-pick-button', Page::Component::CommitModal)
+          end
           submit_commit
         end
 
@@ -667,6 +694,7 @@ module QA
           # reload page when the revert modal occasionally doesn't appear in ee:large-setup job
           # https://gitlab.com/gitlab-org/gitlab/-/issues/386623 (transient issue)
           retry_on_exception(reload: true) do
+            close_dap_panel_if_exists(wait: 3)
             click_element('revert-button', Page::Component::CommitModal)
           end
           submit_commit
@@ -684,7 +712,7 @@ module QA
 
         def click_artifacts_dropdown_button
           wait_for_requests
-          within_element('artifacts-dropdown') do
+          within_element('pipeline-artifacts-dropdown') do
             click_element('base-dropdown-toggle')
           end
         end
@@ -694,11 +722,11 @@ module QA
         end
 
         def has_artifacts_dropdown?
-          has_element?('artifacts-dropdown')
+          has_element?('pipeline-artifacts-dropdown')
         end
 
         def has_no_artifacts_dropdown?
-          has_no_element?('artifacts-dropdown')
+          has_no_element?('pipeline-artifacts-dropdown')
         end
 
         def open_exposed_artifacts_list
@@ -713,9 +741,13 @@ module QA
         end
 
         # No-op in CE; overridden by EE::Page::Component::DapEmptyState when prepended
-        def close_dap_panel_if_exists; end
+        def close_dap_panel_if_exists(wait: 0.5); end
 
         private
+
+        def open_code_dropdown
+          within_element('mr-code-dropdown') { click_element('base-dropdown-toggle') }
+        end
 
         def wait_assignees_block_finish_loading
           within_element('assignee-block-container') do

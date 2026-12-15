@@ -9,7 +9,6 @@ import UserMenuProfileItem from '~/super_sidebar/components/user_menu_profile_it
 import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_menu_item.vue';
 import SetStatusModal from '~/set_status_modal/set_status_modal_wrapper.vue';
 import { mockTracking } from 'helpers/tracking_helper';
-import { stubExperiments } from 'helpers/experimentation_helper';
 import { visitUrl, refreshCurrentPage } from '~/lib/utils/url_utility';
 import * as gitlabNext from '~/lib/utils/gitlab_next';
 import * as Sentry from '~/sentry/sentry_browser_wrapper';
@@ -25,18 +24,6 @@ jest.mock('~/lib/logger');
 describe('UserMenu component', () => {
   let wrapper;
   let trackingSpy;
-  let origGl;
-
-  beforeEach(() => {
-    origGl = window.gl;
-    window.gl = { ...window.gl, experiments: {} };
-  });
-
-  afterEach(() => {
-    window.gl = origGl;
-  });
-
-  const GlEmoji = { template: '<img/>' };
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findSetStatusModal = () => wrapper.findComponent(SetStatusModal);
   const showDropdown = () => findDropdown().vm.$emit('shown');
@@ -53,7 +40,6 @@ describe('UserMenu component', () => {
         },
       },
       stubs: {
-        GlEmoji,
         GlAvatar: true,
         GlIcon: true,
         SetStatusModal: stubComponent(SetStatusModal),
@@ -454,13 +440,13 @@ describe('UserMenu component', () => {
         it('does not display the warning message when `show_with_subtext` is `false`', () => {
           setItem({ show_buy_pipeline_minutes: true });
 
-          expect(item.text()).not.toContain(UserMenu.i18n.oneOfGroupsRunningOutOfPipelineMinutes);
+          expect(item.text()).not.toContain('One of your groups is running out');
         });
 
         it('displays the text and warning message when `show_with_subtext` is true', () => {
           setItem({ show_buy_pipeline_minutes: true, show_with_subtext: true });
 
-          expect(item.text()).toContain(UserMenu.i18n.oneOfGroupsRunningOutOfPipelineMinutes);
+          expect(item.text()).toContain('One of your groups is running out');
         });
       });
     });
@@ -475,7 +461,7 @@ describe('UserMenu component', () => {
     });
 
     it('should render a link to the profile page', () => {
-      expect(item.text()).toBe(UserMenu.i18n.editProfile);
+      expect(item.text()).toBe('Edit profile');
       expect(item.find('a').attributes('href')).toBe('/-/user_settings/profile');
     });
 
@@ -504,7 +490,7 @@ describe('UserMenu component', () => {
     });
 
     it('should render a link to the profile page', () => {
-      expect(item.text()).toBe(UserMenu.i18n.preferences);
+      expect(item.text()).toBe('Preferences');
       expect(item.find('a').attributes('href')).toBe('/-/profile/preferences');
     });
 
@@ -715,7 +701,7 @@ describe('UserMenu component', () => {
     });
   });
 
-  describe('whats_new_placement experiment', () => {
+  describe("What's new for you", () => {
     const findWhatsNewForYouMenuItem = () => wrapper.findComponent(WhatsNewForYouMenuItem);
 
     const whatsNewSidebarData = {
@@ -725,40 +711,13 @@ describe('UserMenu component', () => {
       whats_new_read_articles: [],
     };
 
-    describe('when not in the candidate variant', () => {
-      it('does not render the WhatsNewForYouMenuItem (no experiment data)', () => {
-        createWrapper(whatsNewSidebarData);
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-
-      it('does not render the WhatsNewForYouMenuItem in the control variant', () => {
-        stubExperiments({ whats_new_placement: 'control' });
-        createWrapper(whatsNewSidebarData);
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-    });
-
-    describe('candidate variant', () => {
-      beforeEach(() => {
-        stubExperiments({ whats_new_placement: 'candidate' });
-        createWrapper(whatsNewSidebarData);
-      });
-
-      it('renders WhatsNewForYouMenuItem with profile_menu placement', () => {
-        const item = findWhatsNewForYouMenuItem();
-        expect(item.exists()).toBe(true);
-        expect(item.props('placement')).toBe('profile_menu');
-        expect(item.props('icon')).toBe('compass');
-      });
-
-      it('fires the render tracking event when the dropdown is shown', () => {
-        showDropdown();
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.objectContaining({ property: 'profile_menu' }),
-        );
-      });
+    it('renders WhatsNewForYouMenuItem with profile_menu placement', () => {
+      createWrapper(whatsNewSidebarData);
+      const item = findWhatsNewForYouMenuItem();
+      expect(item.exists()).toBe(true);
+      expect(item.props('placement')).toBe('profile_menu');
+      expect(item.props('trackingProperty')).toBe('nav_user_menu');
+      expect(item.props('icon')).toBe('compass');
     });
   });
 });

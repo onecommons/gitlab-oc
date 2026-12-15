@@ -59,6 +59,12 @@ export default {
       }
     },
   },
+  mounted() {
+    // The picker re-creates this list when the skin tone changes; start where the previous list was.
+    if (this.scrollTop) {
+      this.$refs.container.scrollTop = this.scrollTop;
+    }
+  },
   methods: {
     handleScroll(e) {
       this.$emit('scroll', { offset: e.target.scrollTop });

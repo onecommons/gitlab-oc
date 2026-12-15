@@ -1,7 +1,7 @@
 ---
-stage: Fulfillment
-group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Monetization
+group: Platform and Infrastructure
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: GitLab Subscriptions Internal API
 ---
 
@@ -115,9 +115,20 @@ Example response:
   "trial_ends_on": null,
   "trial": false,
   "root_repository_size": 100,
-  "projects_count": 3
+  "projects_count": 3,
+  "organization": {
+    "id": 2,
+    "name": "My Organization",
+    "path": "my-organization",
+    "web_url": "https://gitlab.example.com/o/my-organization/-/overview"
+  },
+  "is_nominated_for_billing": true
 }
 ```
+
+`organization` is `null` for namespaces in the default organization.
+`is_nominated_for_billing` is `true` when the namespace is the one its organization nominated for billing
+and organization billing is enabled for the organization.
 
 #### Update a namespace
 
@@ -165,7 +176,14 @@ Example response:
   "trial_ends_on": null,
   "trial": false,
   "root_repository_size": 100,
-  "projects_count": 3
+  "projects_count": 3,
+  "organization": {
+    "id": 2,
+    "name": "My Organization",
+    "path": "my-organization",
+    "web_url": "https://gitlab.example.com/o/my-organization/-/overview"
+  },
+  "is_nominated_for_billing": true
 }
 ```
 
@@ -278,6 +296,54 @@ Response Status Codes:
 - 401 Unauthorized - Invalid token
 - 404 Not Found - Namespace doesn't exist
 - 422 Unprocessable Entity - Validation errors during provisioning
+
+### Organizations
+
+#### Fetch organization owners
+
+Use a GET command to get the active owners of an organization that is billed through its nominated group.
+CustomersDot uses this endpoint to find users to notify about billing events for the nominated group.
+Returns `404 Not Found` if the organization is not billed through a nominated group.
+
+This endpoint uses [keyset pagination](../../api/rest/_index.md#keyset-based-pagination) only.
+To get the next page, pass the `X-NEXT-CURSOR` response header as the `cursor` parameter.
+
+```plaintext
+GET /internal/gitlab_subscriptions/organizations/:id/owners
+```
+
+Parameters:
+
+| Attribute    | Type    | Required | Description |
+| ------------ | ------- | -------- | ----------- |
+| `id`         | integer | yes      | ID of the organization |
+| `pagination` | string  | no       | Pagination method. Only `keyset` is supported, and it is the default. |
+| `cursor`     | string  | no       | Cursor for the next page, from the `X-NEXT-CURSOR` response header. |
+| `order_by`   | string  | no       | Field to sort owners by. Only `user_id` is supported, and it is the default. |
+| `sort`       | string  | no       | Sort direction, `asc` or `desc`. Default is `asc`. |
+| `per_page`   | integer | no       | Number of owners per page. Default is `20`, maximum is `100`. |
+
+Example request:
+
+```shell
+curl --header "X-CUSTOMERS-DOT-INTERNAL-TOKEN: <json-web-token>" "https://gitlab.com/api/v4/internal/gitlab_subscriptions/organizations/1234/owners"
+```
+
+Example response:
+
+```json
+[
+  {
+    "user": {
+      "id": 1,
+      "username": "john_smith",
+      "public_email": null,
+      "name": "John Smith"
+    },
+    "notification_email": "name@example.com"
+  }
+]
+```
 
 ### Subscriptions
 
@@ -530,6 +596,28 @@ Example response:
 }
 ```
 
+#### Fetch user permissions in an organization
+
+Use a GET command to fetch the permissions a user has in an organization.
+
+```plaintext
+GET /internal/gitlab_subscriptions/organizations/:organization_id/user_permissions/:user_id
+```
+
+Example request:
+
+```shell
+curl --header "X-CUSTOMERS-DOT-INTERNAL-TOKEN: <json-web-token>" "https://gitlab.com/api/v4/internal/gitlab_subscriptions/organizations/:organization_id/user_permissions/:user_id"
+```
+
+Example response:
+
+```json
+{
+  "edit_billing": true
+}
+```
+
 #### Update credit card validation
 
 Use a PUT command to update the User's credit card validation
@@ -561,7 +649,7 @@ and Storage packs.
 
 #### Create multiple subscription add-on purchases (Internal)
 
-Use a POST command to create, update, and deprovision multiple subscription add-on purchases. Possible add-on types are `duo_pro`, `duo_enterprise`, and `product_analytics`.
+Use a POST command to create, update, and deprovision multiple subscription add-on purchases. Possible add-on types are `duo_pro` and `duo_enterprise`.
 
 ```plaintext
 POST /internal/gitlab_subscriptions/namespaces/:id/subscription_add_on_purchases
@@ -583,7 +671,7 @@ If successful, returns [`201`](../../api/rest/troubleshooting.md#status-codes) a
 |:----------------|:--------|:------------|
 | `namespace_id`  | integer | Unique identifier for the namespace associated with the purchase |
 | `namespace_name`| string  | Name of the namespace linked to the purchase |
-| `add_on`        | integer | Type of add-on related to the purchase. Possible add-on types are `Code Suggestions` alias GitLab Duo Pro, `Duo Enterprise` and `Product Analytics`  |
+| `add_on`        | integer | Type of add-on related to the purchase. Possible add-on types are `Code Suggestions` alias GitLab Duo Pro and `Duo Enterprise`  |
 | `quantity`      | integer | Number of units purchased for the subscription add-on |
 | `started_on`    | date    | Date the subscription add-on became active |
 | `expires_on`    | date    | Date the subscription add-on will expire |

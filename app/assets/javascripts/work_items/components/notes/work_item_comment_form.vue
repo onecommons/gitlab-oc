@@ -1,18 +1,14 @@
 <script>
-import { defineAsyncComponent } from 'vue';
 import { GlButton, GlFormCheckbox, GlTooltipDirective } from '@gitlab/ui';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { s__, __ } from '~/locale';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
-import { capitalizeFirstCharacter } from '~/lib/utils/text_utility';
 import { i18n, STATE_CLOSED, STATE_OPEN, LINKED_CATEGORIES_MAP } from '~/work_items/constants';
 import { getDraft, clearDraft, updateDraft } from '~/lib/utils/autosave';
 import gfmEventHub from '~/vue_shared/components/markdown/eventhub';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
-import glAbilitiesMixin from '~/vue_shared/mixins/gl_abilities_mixin';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import HelpIcon from '~/vue_shared/components/help_icon/help_icon.vue';
 import WorkItemStateToggle from '~/work_items/components/work_item_state_toggle.vue';
@@ -30,14 +26,6 @@ import workItemOpenChildCountQuery from '../../graphql/open_child_count.query.gr
 
 export default {
   name: 'WorkItemCommentForm',
-  i18n: {
-    internal: s__('Notes|Make this an internal note'),
-    internalVisibility: s__(
-      'Notes|Internal notes are only visible to members with the role of Planner or higher',
-    ),
-    addInternalNote: __('Add internal note'),
-    cancelButtonText: __('Cancel'),
-  },
   constantOptions: {
     markdownDocsPath: helpPagePath('user/markdown'),
   },
@@ -49,17 +37,10 @@ export default {
     HelpIcon,
     WorkItemCloseConfirmModal,
     WorkItemStateToggle,
-    CommentTemperature: defineAsyncComponent(
-      () =>
-        import(
-          /* webpackChunkName: 'comment_temperature' */ 'ee_component/ai/components/comment_temperature.vue'
-        ),
-    ),
   },
   directives: {
     GlTooltip: GlTooltipDirective,
   },
-  mixins: [glAbilitiesMixin(), glFeatureFlagsMixin()],
   props: {
     workItemId: {
       type: String,
@@ -114,6 +95,11 @@ export default {
       required: false,
       default: () => ({}),
     },
+    threadParticipants: {
+      type: Array,
+      required: false,
+      default: () => [],
+    },
     isNewDiscussion: {
       type: Boolean,
       required: false,
@@ -164,6 +150,11 @@ export default {
       required: false,
       default: false,
     },
+    isReplyForm: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
     hasEmailParticipantsWidget: {
       type: Boolean,
       required: false,
@@ -202,11 +193,11 @@ export default {
       toggleResolveChecked: this.isDiscussionResolved,
       emailParticipants: [],
       workItem: {},
-      isMeasuringCommentTemperature: false,
       isCancellingEdit: false,
       blockerItems: [],
       openChildItemsCount: 0,
       closeConfirmModalVisible: false,
+      hasSubmitted: false,
     };
   },
   computed: {
@@ -219,7 +210,7 @@ export default {
       };
     },
     commentButtonTextComputed() {
-      return this.isNoteInternal ? this.$options.i18n.addInternalNote : this.commentButtonText;
+      return this.isNoteInternal ? __('Add internal note') : this.commentButtonText;
     },
     getWorkItemData() {
       return {
@@ -228,14 +219,16 @@ export default {
         issue_email_participants: this.emailParticipants,
       };
     },
-    workItemTypeKey() {
-      return capitalizeFirstCharacter(this.workItemType).replace(' ', '');
-    },
     workItemTypeId() {
       return this.workItem?.workItemType?.id;
     },
     showResolveDiscussionToggle() {
-      return !this.isNewDiscussion && this.isDiscussionResolvable && this.hasReplies;
+      // The edit form only offers the toggle on the first note of a thread with replies.
+      return (
+        !this.isNewDiscussion &&
+        this.isDiscussionResolvable &&
+        (this.isReplyForm || this.hasReplies)
+      );
     },
     resolveCheckboxLabel() {
       return this.isDiscussionResolved ? __('Reopen thread') : __('Resolve thread');
@@ -248,9 +241,6 @@ export default {
     },
     showInternalNoteCheckbox() {
       return this.canMarkNoteAsInternal && this.isNewDiscussion;
-    },
-    currentUserId() {
-      return window.gon.current_user_id;
     },
     restrictedToolBarItems() {
       if (this.hideFullscreenMarkdownButton) {
@@ -303,7 +293,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures.workItemFeaturesField),
         };
       },
       update(data) {
@@ -322,7 +311,6 @@ export default {
         return {
           fullPath: this.fullPath,
           iid: this.workItemIid,
-          useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
         };
       },
       skip() {
@@ -372,8 +360,9 @@ export default {
        *
        * While the form is saving using meta+enter,
        * avoid updating the data which is cleared after form submission.
+       * A fresh form shown while the previous comment saves still takes input.
        */
-      if (!this.isSubmitting) {
+      if (!this.isSubmitting || !this.hasSubmitted) {
         this.commentText = newText;
         updateDraft(this.autosaveKey, this.commentText);
         if (this.commentText) {
@@ -418,15 +407,7 @@ export default {
       this.$emit('cancel-editing');
       clearDraft(this.autosaveKey);
     },
-    async submitForm(shouldMeasureTemperature = true) {
-      this.isMeasuringCommentTemperature =
-        this.glAbilities.measureCommentTemperature && shouldMeasureTemperature;
-
-      if (this.isMeasuringCommentTemperature) {
-        this.$refs.commentTemperature.measureCommentTemperature();
-        return;
-      }
-
+    async submitForm() {
       const isUploadingFile = this.$el.querySelector('.uploading-progress-container:not(.hide)');
       if (this.isSubmitting || isUploadingFile) {
         return;
@@ -453,6 +434,7 @@ export default {
         trackSavedUsingEditor(this.$refs.markdownEditor.isContentEditorActive, 'WorkItem_Comment');
       }
 
+      this.hasSubmitted = true;
       this.$emit('submit-form', {
         commentText: this.commentText,
         isNoteInternal: this.isNoteInternal,
@@ -480,6 +462,7 @@ export default {
             :markdown-docs-path="$options.constantOptions.markdownDocsPath"
             :new-comment-template-paths="newCommentTemplatePaths"
             :autocomplete-data-sources="autocompleteDataSources"
+            :thread-participants="threadParticipants"
             :form-field-props="formFieldProps"
             :uploads-path="uploadsPath"
             :data-work-item-full-path="fullPath"
@@ -500,15 +483,6 @@ export default {
             @keydown.esc.stop="cancelEditing"
           />
         </comment-field-layout>
-        <comment-temperature
-          v-if="glAbilities.measureCommentTemperature"
-          ref="commentTemperature"
-          v-model="commentText"
-          :item-id="workItemId"
-          :item-type="workItemTypeKey"
-          :user-id="currentUserId"
-          @save="submitForm(false)"
-        />
         <div class="note-form-actions" data-testid="work-item-comment-form-actions">
           <div v-if="showResolveDiscussionToggle">
             <label>
@@ -527,10 +501,14 @@ export default {
             data-testid="internal-note-checkbox"
             @input="setInternalNoteCheckbox($event)"
           >
-            {{ $options.i18n.internal }}
+            {{ s__('Notes|Make this an internal note') }}
             <help-icon
-              v-gl-tooltip:tooltipcontainer.bottom
-              :title="$options.i18n.internalVisibility"
+              v-gl-tooltip.bottom
+              :title="
+                s__(
+                  'Notes|Internal notes are only visible to members with the role of Planner or higher',
+                )
+              "
             />
           </gl-form-checkbox>
           <div class="gl-flex gl-gap-3">
@@ -538,7 +516,7 @@ export default {
               category="primary"
               variant="confirm"
               data-testid="confirm-button"
-              :disabled="!commentText.length || isMeasuringCommentTemperature"
+              :disabled="!commentText.length"
               :loading="isSubmitting"
               @click="submitForm()"
               >{{ commentButtonTextComputed }}
@@ -551,8 +529,8 @@ export default {
               :work-item-type="workItemType"
               :full-path="fullPath"
               :has-comment="Boolean(commentText.length)"
-              :disabled="Boolean(commentText.length) && isMeasuringCommentTemperature"
               :parent-id="parentId"
+              :disabled="isSubmitting"
               can-update
               @submit-comment="submitForm()"
               @error="$emit('error', $event)"
@@ -563,7 +541,7 @@ export default {
               category="primary"
               :loading="updateInProgress"
               @click="cancelEditing"
-              >{{ $options.i18n.cancelButtonText }}
+              >{{ __('Cancel') }}
             </gl-button>
           </div>
         </div>

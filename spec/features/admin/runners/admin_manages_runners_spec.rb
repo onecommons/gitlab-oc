@@ -171,8 +171,8 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
         runner_v15 = create(:ci_runner, :instance, description: 'runner-v15')
         runner_v14 = create(:ci_runner, :instance, description: 'runner-v14')
 
-        create(:ci_runner_machine, runner: runner_v15, version: '15.0.0')
-        create(:ci_runner_machine, runner: runner_v14, version: '14.0.0')
+        create(:ci_runner_manager, runner: runner_v15, version: '15.0.0')
+        create(:ci_runner_manager, runner: runner_v14, version: '14.0.0')
       end
 
       before do
@@ -333,6 +333,28 @@ RSpec.describe "Admin manages runners in admin runner list", :freeze_time, :js, 
 
         expect(page).to have_content 'runner-project'
         expect(page).not_to have_content 'runner-group'
+      end
+
+      it 'selects the tab of the runner type when the user goes back' do
+        visit admin_runners_path
+
+        within_testid('runner-type-tabs') do
+          click_on 'Group'
+          expect(page).to have_link('Group', class: 'active')
+
+          click_on 'Project'
+          expect(page).to have_link('Project', class: 'active')
+        end
+
+        page.go_back
+
+        expect(page).to have_current_path(/GROUP_TYPE/)
+        within_testid('runner-type-tabs') do
+          expect(page).to have_link('Group', class: 'active')
+          expect(page).to have_no_link('All', class: 'active')
+        end
+        expect(page).to have_content 'runner-group'
+        expect(page).to have_no_content 'runner-project'
       end
 
       it 'shows correct runner when type is selected and search term is entered' do

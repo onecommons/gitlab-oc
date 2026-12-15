@@ -97,6 +97,31 @@ describe('diff_stats', () => {
     });
   });
 
+  describe('compare versions header', () => {
+    it.each`
+      addedLines | removedLines | added    | removed
+      ${0}       | ${5}         | ${false} | ${true}
+      ${5}       | ${0}         | ${true}  | ${false}
+      ${5}       | ${3}         | ${true}  | ${true}
+      ${0}       | ${0}         | ${false} | ${false}
+    `(
+      'shows only non-zero line changes for $addedLines added and $removedLines removed',
+      ({ addedLines, removedLines, added, removed }) => {
+        createComponent({ addedLines, removedLines, diffsCount: DIFF_FILES_COUNT });
+
+        expect(wrapper.findByTestId('js-file-addition-line').exists()).toBe(added);
+        expect(wrapper.findByTestId('js-file-deletion-line').exists()).toBe(removed);
+      },
+    );
+  });
+
+  it('shows zero line changes in the file header', () => {
+    createComponent({ addedLines: 0, removedLines: 0 });
+
+    expect(wrapper.findByTestId('js-file-addition-line').text()).toBe('0');
+    expect(wrapper.findByTestId('js-file-deletion-line').text()).toBe('0');
+  });
+
   describe('files changes', () => {
     const findIcon = (name) =>
       wrapper

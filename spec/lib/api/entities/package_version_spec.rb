@@ -10,12 +10,20 @@ RSpec.describe API::Entities::PackageVersion, feature_category: :package_registr
 
     it { is_expected.not_to include(:pipeline) }
     it { is_expected.to include(:id, :version, :created_at, :tags) }
+
+    context 'when the user can read pipelines' do
+      let_it_be(:user) { create(:user, reporter_of: package.project) }
+
+      subject { described_class.new(package).as_json(namespace: package.project.namespace, user: user) }
+
+      it { is_expected.not_to include(:pipeline) }
+    end
   end
 
   context 'with build info', :aggregate_failures do
     let_it_be_with_reload(:project) { create(:project, :public) }
     let_it_be(:user) { create(:user, reporter_of: project) }
-    let_it_be(:package) { create(:npm_package, :with_build, project: project) }
+    let_it_be_with_reload(:package) { create(:npm_package, :with_build, project: project) }
     let_it_be(:pipeline) { package.pipeline }
     let(:expected_data) do
       {
@@ -52,11 +60,15 @@ RSpec.describe API::Entities::PackageVersion, feature_category: :package_registr
     context 'without a user' do
       let(:user) { nil }
 
-      before do
-        project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
-      end
+      it { is_expected.to include(:pipeline) }
 
-      it { is_expected.not_to include(:pipeline) }
+      context 'when pipelines are private' do
+        before do
+          project.project_feature.update!(builds_access_level: ProjectFeature::PRIVATE)
+        end
+
+        it { is_expected.not_to include(:pipeline) }
+      end
     end
 
     context 'when the pipeline belongs to a private project the user cannot read' do
@@ -72,6 +84,15 @@ RSpec.describe API::Entities::PackageVersion, feature_category: :package_registr
       end
 
       it { is_expected.not_to include(:pipeline) }
+
+      it 'does not expose the pipeline when its build info is preloaded' do
+        json = described_class.new(cross_project_package).as_json(
+          namespace: project.namespace, user: user,
+          last_build_infos: { cross_project_package.id => cross_project_package.build_infos.sole }
+        )
+
+        expect(json).not_to include(:pipeline)
+      end
     end
   end
 end

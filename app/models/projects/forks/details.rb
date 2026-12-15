@@ -45,6 +45,10 @@ module Projects
         @attrs = nil
       end
 
+      def fork_source
+        project.fork_source
+      end
+
       private
 
       attr_reader :project, :fork_repo, :source_repo, :ref

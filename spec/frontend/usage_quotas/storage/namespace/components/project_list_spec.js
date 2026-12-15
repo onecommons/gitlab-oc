@@ -15,12 +15,9 @@ import {
 /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
 let wrapper;
 
-const createComponent = ({ provide = {}, props = {} } = {}) => {
+const createComponent = ({ props = {} } = {}) => {
   wrapper = mountExtended(ProjectList, {
-    provide: {
-      ...defaultNamespaceProvideValues,
-      ...provide,
-    },
+    provide: defaultNamespaceProvideValues,
     propsData: {
       namespace: mockGetNamespaceStorageGraphQLResponse.data.namespace,
       projects: projectList,

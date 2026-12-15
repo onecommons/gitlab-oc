@@ -7,7 +7,9 @@ module Mcp
         class AddBranchService < Base::GraphqlService
           extend ::Gitlab::Utils::Override
 
-          register_version '0.1.0', {
+          register_version VERSIONS[:v0_1_0], {
+            toolset: :repository,
+            human_description: 'Create a new branch in a GitLab repository.',
             description: <<~DESC.strip,
               Add a branch to a GitLab project from a source ref.
 
@@ -15,8 +17,11 @@ module Mcp
               - Use branch and ref to create a new branch from an existing branch or commit SHA
             DESC
             annotations: {
+              title: 'Create branch',
               readOnlyHint: false,
-              destructiveHint: false
+              destructiveHint: false,
+              idempotentHint: true,
+              openWorldHint: true
             },
             input_schema: {
               type: 'object',
@@ -54,13 +59,8 @@ module Mcp
             Mcp::Tools::Repositories::Branches::AddBranchTool
           end
 
-          def perform_0_1_0(arguments)
+          def perform_v0_1_0(arguments)
             execute_graphql_tool(arguments)
-          end
-
-          override :perform_default
-          def perform_default(arguments = {})
-            perform_0_1_0(arguments)
           end
         end
       end

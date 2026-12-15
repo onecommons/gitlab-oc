@@ -36,6 +36,15 @@ module Cells
           return { created: 0, destroyed: 0, over_time: false, last_id: nil }
         end
 
+        if enabled_claim_types.empty?
+          Gitlab::AppLogger.warn(
+            class: self.class.name,
+            message: "#{model.name} has no enabled claim attributes, skipping verification",
+            feature_category: :cell
+          )
+          return { created: 0, destroyed: 0, over_time: false, last_id: nil }
+        end
+
         reconcile_claims
 
         {
@@ -49,6 +58,12 @@ module Cells
       private
 
       attr_reader :runtime_limiter
+
+      def enabled_claim_types
+        @enabled_claim_types ||= model.cells_claims_attributes.filter_map do |attribute, config|
+          config[:type] if model.cells_claims_enabled_for_attribute?(attribute)
+        end
+      end
 
       def reconcile_claims
         start_id = @start_id
@@ -126,7 +141,7 @@ module Cells
         Retriable.retriable(on: GRPC_RETRIABLE_ERRORS, tries: GRPC_RETRIES, base_interval: GRPC_RETRY_BASE_INTERVAL) do
           claim_service.list_records(
             source_type: model.cells_claims_source_type,
-            claim_types: model.cells_claims_attributes.values.pluck(:type), # rubocop:disable Database/AvoidUsingPluckWithoutLimit,CodeReuse/ActiveRecord -- not an ActiveRecord relation
+            claim_types: enabled_claim_types,
             source_id_gt: start_id_bytes,
             source_id_lte: end_id_bytes,
             deadline: grpc_deadline
@@ -173,7 +188,7 @@ module Cells
             next if recently_changed_record?(r)
 
             log_drift(:missing_record_in_local, nil, r.metadata.claim&.claim, nil, metadata_from_ts_record(r))
-            destroys << metadata_from_ts_record(r)
+            destroys << destroy_metadata(metadata_from_ts_record(r))
           end
         end
 
@@ -198,11 +213,14 @@ module Cells
           end
 
           ts_meta = metadata_from_ts_record(ts_record)
-          next if local_meta.except(:record) == ts_meta
+          next if metadata_in_sync?(local_meta.except(:record), ts_meta)
 
           # metadata has changed - destroy old, create new
-          log_drift(:changed, local_record, claim_type, local_meta, ts_meta)
-          destroys << ts_meta
+          unless organization_id_backfill?(local_meta.except(:record), ts_meta)
+            log_drift(:changed, local_record, claim_type, local_meta, ts_meta)
+          end
+
+          destroys << destroy_metadata(ts_meta)
           creates << local_meta
         end
 
@@ -210,10 +228,31 @@ module Cells
         ts_records_by_claim.each do |claim_type, ts_record|
           ts_meta = metadata_from_ts_record(ts_record)
           log_drift(:missing_attribute_in_local, local_record, claim_type, nil, ts_meta)
-          destroys << ts_meta
+          destroys << destroy_metadata(ts_meta)
         end
 
         [creates, destroys]
+      end
+
+      # A nil local organization_id (flag off, or no organization_key) is not drift, so
+      # disabling the flag does not recreate claims that already carry an organization_id.
+      def metadata_in_sync?(local_meta, ts_meta)
+        return local_meta == ts_meta if local_meta[:organization_id]
+
+        local_meta.except(:organization_id) == ts_meta.except(:organization_id)
+      end
+
+      # Claims written before the flag have no organization_id in the Topology Service.
+      # Recreating them is the expected backfill, so it is not reported as drift.
+      def organization_id_backfill?(local_meta, ts_meta)
+        ts_meta[:organization_id].nil? &&
+          local_meta.except(:organization_id) == ts_meta.except(:organization_id)
+      end
+
+      # @note Destroys never send organization_id. ts_meta keeps it for {#metadata_in_sync?}
+      #   and {#organization_id_backfill?}.
+      def destroy_metadata(ts_meta)
+        ts_meta.except(:organization_id)
       end
 
       # Checking updated_at covers both recently created and recently updated records
@@ -250,7 +289,9 @@ module Cells
           source: {
             type: Cells::Claimable::CLAIMS_SOURCE_TYPE.resolve(meta.source.type),
             rails_primary_key_id: meta.source.rails_primary_key_id
-          }
+          },
+          # proto3 int64 reads 0 when unset; organization IDs start at 1.
+          organization_id: meta.organization_id.nonzero?
         }
       end
     end

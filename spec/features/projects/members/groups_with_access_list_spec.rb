@@ -18,7 +18,6 @@ RSpec.describe 'Projects > Members > Groups with access list', :js, feature_cate
 
   before do
     travel_to Time.now.utc.beginning_of_day
-    stub_feature_flags(show_role_details_in_drawer: false)
 
     project.add_owner(user)
     sign_in(user)
@@ -28,9 +27,7 @@ RSpec.describe 'Projects > Members > Groups with access list', :js, feature_cate
   end
 
   it 'updates group access level' do
-    select_from_listbox('Guest', from: group_link.human_access)
-
-    wait_for_requests
+    update_role_in_drawer(find_group_row(group), from: group_link.human_access, to: 'Guest')
 
     visit project_project_members_path(project)
 

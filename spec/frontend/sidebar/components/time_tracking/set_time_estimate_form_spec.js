@@ -517,28 +517,6 @@ describe('Set Time Estimate Form', () => {
             timeEstimate: '2d',
           },
         },
-        useWorkItemFeatures: false,
-      });
-    });
-
-    it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-      mountComponent({
-        props: { workItemId: 'gid://gitlab/WorkItem/1', workItemType: 'Task' },
-        providedProps: { issuableType: null, glFeatures: { workItemFeaturesField: true } },
-      });
-
-      findGlFormInput().vm.$emit('input', '2d');
-      triggerSave();
-      await waitForPromises();
-
-      expect(updateWorkItemTimeTrackingMutationHandler).toHaveBeenCalledWith({
-        input: {
-          id: 'gid://gitlab/WorkItem/1',
-          timeTrackingWidget: {
-            timeEstimate: '2d',
-          },
-        },
-        useWorkItemFeatures: true,
       });
     });
   });

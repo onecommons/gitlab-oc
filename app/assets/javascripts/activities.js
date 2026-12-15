@@ -24,23 +24,36 @@ export default class Activities {
 
   loadActivities() {
     const limit = 20;
+    const root = (this.containerEl || document).querySelector('.js-infinite-scrolling-root');
     this.scroller = new InfiniteScroller({
-      root: (this.containerEl || document).querySelector('.js-infinite-scrolling-root'),
+      root,
       fetchNextPage: async (offset, signal) => {
         return axios
           .get(this.$contentList.data('href') || removeParams(['limit', 'offset']), {
             params: { limit, offset },
             signal,
           })
-          .then(({ data: { count, html } }) => ({ count, html }))
+          .then(({ data: { count, html } }) => {
+            if (signal.aborted) return null;
+            this.loadErrorAlert?.dismiss();
+            this.loadErrorAlert = null;
+            return { count, html };
+          })
           .catch((error) => {
-            if (axios.isCancel(error)) return null;
-            createAlert({
-              message: s__(
-                'Activity|An error occurred while retrieving activity. Reload the page to try again.',
-              ),
-              parent: this.containerEl,
-            });
+            if (signal.aborted || axios.isCancel(error)) return null;
+            if (!this.loadErrorAlert) {
+              this.loadErrorAlert = createAlert({
+                message: s__('Activity|Failed to load more activity.'),
+                parent: root,
+                containerSelector: '.js-infinite-scrolling-error',
+                dismissible: false,
+                primaryButton: {
+                  text: s__('Activity|Retry'),
+                  loading: false,
+                  clickHandler: () => this.retryActivities(),
+                },
+              });
+            }
             throw error;
           });
       },
@@ -57,8 +70,17 @@ export default class Activities {
     localTimeAgo(document.querySelectorAll('.content_list .js-timeago'));
   }
 
+  async retryActivities() {
+    const alert = this.loadErrorAlert;
+    alert?.setPrimaryButtonLoading(true);
+    await this.scroller.retry();
+    alert?.setPrimaryButtonLoading(false);
+  }
+
   reloadActivities() {
     this.$contentList.html('');
+    this.loadErrorAlert?.dismiss();
+    this.loadErrorAlert = null;
     this.scroller.eventTarget.removeEventListener(
       InfiniteScroller.events.htmlInserted,
       this.updateTooltips,

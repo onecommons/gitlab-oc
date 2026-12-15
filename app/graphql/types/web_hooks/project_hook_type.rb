@@ -5,7 +5,7 @@ module Types
     class ProjectHookType < BaseObject
       graphql_name 'ProjectHook'
 
-      authorize :read_web_hook
+      authorize :read_webhook
 
       include Types::WebHooks::HookType
 

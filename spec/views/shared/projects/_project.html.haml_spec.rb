@@ -3,14 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe 'shared/projects/_project.html.haml', feature_category: :groups_and_projects do
-  let_it_be_with_reload(:project) { create(:project) }
+  let(:project) { build_stubbed(:project) }
 
   before do
-    allow(view).to receive(:current_application_settings).and_return(Gitlab::CurrentSettings.current_application_settings)
-    allow(view).to receive(:can?) { true }
+    allow(view).to receive_messages(
+      current_application_settings: Gitlab::CurrentSettings.current_application_settings,
+      can?: true
+    )
   end
 
-  it 'renders creator avatar if project has a creator', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/472013' do
+  it 'renders creator avatar if project has a creator' do
     render 'shared/projects/project', use_creator_avatar: true, project: project
 
     expect(rendered).to have_selector('img.gl-avatar')

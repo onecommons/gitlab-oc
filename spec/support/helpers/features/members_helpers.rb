@@ -69,5 +69,46 @@ module Features
         show_actions
       end
     end
+
+    def role_details_drawer
+      '[data-testid="role-details-drawer"]'
+    end
+
+    def open_role_details_drawer(row, role)
+      page.within(row) do
+        click_button(role)
+      end
+
+      find(role_details_drawer)
+    end
+
+    def close_role_details_drawer
+      page.within(role_details_drawer) do
+        find('.gl-drawer-close-button').click
+      end
+
+      expect(page).not_to have_css(role_details_drawer)
+    end
+
+    # Requires ListboxHelpers.
+    def update_role_in_drawer(row, from:, to:)
+      open_role_details_drawer(row, from)
+
+      page.within(role_details_drawer) do
+        select_from_listbox(to, from: from)
+        click_button('Update role')
+
+        expect(page).to have_content('Role was successfully updated.')
+      end
+    end
+
+    def expect_read_only_role_in_drawer(row, role)
+      open_role_details_drawer(row, role)
+
+      page.within(role_details_drawer) do
+        expect(page).to have_css('[data-testid="role-text"]', text: role)
+        expect(page).not_to have_css('.gl-new-dropdown-toggle')
+      end
+    end
   end
 end

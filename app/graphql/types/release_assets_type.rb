@@ -6,6 +6,7 @@ module Types
     description 'A container for all assets associated with a release'
 
     authorize :read_release
+    authorize_granular_token parent_authorizes: :read_release
 
     alias_method :release, :object
 

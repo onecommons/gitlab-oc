@@ -43,6 +43,27 @@ RSpec.describe ErrorTracking::SentryClient::PaginationParser do
       end
     end
 
+    context 'with a padded headers.link' do
+      let(:link) { '<https://sentrytest.gitlab.com>; rel="next"; results="true"; cursor="1572959139000:0:0"' }
+      let(:headers) { { 'link' => "#{link},#{'a' * padding}" } }
+
+      context 'when headers.link is at the size limit' do
+        let(:padding) { described_class::MAX_LINK_HEADER_BYTES - link.bytesize - 1 }
+
+        it 'returns info about the next page' do
+          is_expected.to eq('next' => { 'cursor' => '1572959139000:0:0' })
+        end
+      end
+
+      context 'when headers.link is over the size limit' do
+        let(:padding) { described_class::MAX_LINK_HEADER_BYTES - link.bytesize }
+
+        it 'returns empty hash' do
+          is_expected.to eq({})
+        end
+      end
+    end
+
     context 'when headers.link has only previous page' do
       let(:headers) do
         {

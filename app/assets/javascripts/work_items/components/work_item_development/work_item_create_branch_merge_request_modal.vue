@@ -1,13 +1,14 @@
 <script>
 import { GlForm, GlFormInputGroup, GlFormGroup, GlModal, GlToastMixin } from '@gitlab/ui';
 import { debounce } from 'lodash-es';
+import { findTargetBranch } from 'ee_else_ce/merge_requests/utils/branch_finder';
 import axios from '~/lib/utils/axios_utils';
 import { createAlert } from '~/alert';
 import { REF_TYPE_BRANCHES, REF_TYPE_TAGS } from '~/vue_shared/components/ref/constants';
 
 import { visitUrl } from '~/lib/utils/url_utility';
 import { newProjectForkPath } from '~/lib/utils/path_helpers/project';
-import { createBranchMRApiPathHelper } from '~/work_items/utils';
+import { createBranchMRApiPathHelper, lowercaseWorkItemType } from '~/work_items/utils';
 import { helpPagePath } from '~/helpers/help_page_helper';
 import {
   findInvalidBranchNameCharacters,
@@ -32,19 +33,6 @@ export default {
     RefSelector,
   },
   mixins: [GlToastMixin],
-  i18n: {
-    sourceBranchOrTagLabel: __('Source (branch or tag)'),
-    targetBranchLabel: __('Target branch'),
-    newBranchLabel: __('Branch name'),
-    sourceBranchLabel: __('Source branch name'),
-    createBranch: __('Create branch'),
-    cancelLabel: __('Cancel'),
-    createMergeRequest: __('Create merge request'),
-    branchNameExists: __('Branch is already taken'),
-    branchNameAvailable: __('Branch name is available'),
-    branchNameIsRequired: __('Branch name is required'),
-    checkingBranchValidity: __('Checking branch validity'),
-  },
   createMRModalId: 'create-merge-request-modal',
   mergeRequestHelpPagePath: helpPagePath('user/project/merge_requests/_index.md'),
   inject: ['groupPath'],
@@ -81,7 +69,7 @@ export default {
       default: false,
     },
   },
-  emits: ['error', 'fetched-permissions', 'hide-modal'],
+  emits: ['fetched-permissions', 'hide-modal'],
   data() {
     return {
       isLoading: false,
@@ -109,10 +97,6 @@ export default {
       skip() {
         return !this.workItemFullPath;
       },
-      error(e) {
-        this.$emit('error', this.$options.i18n.fetchError);
-        this.error = e.message || this.$options.i18n.fetchError;
-      },
     },
   },
   computed: {
@@ -123,29 +107,23 @@ export default {
       return this.projectId.split('/').at(-1);
     },
     refSelectorFieldLabel() {
-      return this.showBranchFlow
-        ? this.$options.i18n.sourceBranchOrTagLabel
-        : this.$options.i18n.targetBranchLabel;
+      return this.showBranchFlow ? __('Source (branch or tag)') : __('Target branch');
     },
     branchNameFieldLabel() {
-      return this.showBranchFlow
-        ? this.$options.i18n.newBranchLabel
-        : this.$options.i18n.sourceBranchLabel;
+      return this.showBranchFlow ? __('Branch name') : __('Source branch name');
     },
     createButtonText() {
-      return this.showBranchFlow
-        ? this.$options.i18n.createBranch
-        : this.$options.i18n.createMergeRequest;
+      return this.showBranchFlow ? __('Create branch') : __('Create merge request');
     },
     branchFeedback() {
       const branchErrors = findInvalidBranchNameCharacters(this.branchName);
       if (!this.branchName.length) {
-        return this.$options.i18n.branchNameIsRequired;
+        return __('Branch name is required');
       }
       if (branchErrors.length) {
         return humanizeBranchValidationErrors(branchErrors);
       }
-      return this.$options.i18n.branchNameExists;
+      return __('Branch is already taken');
     },
     modalTitle() {
       return this.createButtonText;
@@ -174,11 +152,16 @@ export default {
     },
     cancelButtonAction() {
       return {
-        text: this.$options.i18n.cancelLabel,
+        text: __('Cancel'),
       };
     },
     newForkPath() {
       return newProjectForkPath(this.workItemFullPath);
+    },
+    projectFullPath() {
+      return this.isConfidentialWorkItem
+        ? confidentialMergeRequestState.selectedProject.pathWithNamespace
+        : this.workItemFullPath;
     },
   },
   watch: {
@@ -213,15 +196,13 @@ export default {
         this.branchName = suggested_branch_name;
         /* eslint-enable camelcase */
         this.refName = this.defaultBranch;
+
+        this.fetchTargetBranch(this.branchName);
       }
     },
     async createBranch() {
       try {
-        const endpoint = createBranchMRApiPathHelper.createBranch(
-          this.isConfidentialWorkItem
-            ? confidentialMergeRequestState.selectedProject.pathWithNamespace
-            : this.workItemFullPath,
-        );
+        const endpoint = createBranchMRApiPathHelper.createBranch(this.projectFullPath);
 
         this.creatingBranch = true;
 
@@ -244,25 +225,30 @@ export default {
         });
 
         this.$emit('hide-modal');
+
+        return data.name;
       } catch {
         createAlert({
           message: sprintf(
             s__('WorkItem|Failed to create a branch for this %{workItemType}. Please try again.'),
-            { workItemType: this.workItemType },
+            { workItemType: lowercaseWorkItemType(this.workItemType) },
           ),
         });
+
+        return null;
       } finally {
         this.creatingBranch = false;
       }
     },
     async createMergeRequest() {
-      await this.createBranch();
+      // Prefer the branch name returned by the server (the branch actually created); fall
+      // back to the requested name so a later init() cannot repoint the MR at a stale name.
+      const createdBranch = await this.createBranch();
+      const sourceBranch = createdBranch || this.branchName;
       const path = createBranchMRApiPathHelper.createMR({
-        fullPath: this.isConfidentialWorkItem
-          ? confidentialMergeRequestState.selectedProject.pathWithNamespace
-          : this.workItemFullPath,
+        fullPath: this.projectFullPath,
         workItemIid: this.workItemIid,
-        sourceBranch: this.branchName,
+        sourceBranch,
         targetBranch: this.refName,
       });
 
@@ -276,26 +262,40 @@ export default {
         this.createMergeRequest();
       }
     },
+    markBranchValidityCheckPending() {
+      this.checkingBranchValidity = true;
+      this.branchDescription = __('Checking branch validity…');
+    },
     fetchRefs(refValue) {
+      // A check that is still in flight is stale as soon as a newer one starts: its response
+      // would release the submit button while the newer name is unvalidated, and overwrite
+      // invalidBranch with the verdict for the older name.
+      this.refCancelToken?.cancel();
+      this.refCancelToken = null;
+
       if (!refValue || !refValue.trim().length) {
         this.invalidBranch = true;
+        this.checkingBranchValidity = false;
         return;
       }
 
-      this.checkingBranchValidity = true;
-      this.branchDescription = __('Checking branch validity…');
+      if (!this.projectFullPath) {
+        this.checkingBranchValidity = false;
+        return;
+      }
 
-      this.refCancelToken = axios.CancelToken.source();
+      this.markBranchValidityCheckPending();
+
+      const cancelToken = axios.CancelToken.source();
+      this.refCancelToken = cancelToken;
 
       const refsPath = createBranchMRApiPathHelper.getRefs({
-        fullPath: this.isConfidentialWorkItem
-          ? confidentialMergeRequestState.selectedProject.pathWithNamespace
-          : this.workItemFullPath,
+        fullPath: this.projectFullPath,
       });
 
       axios
         .get(`${refsPath}${encodeURIComponent(refValue)}`, {
-          cancelToken: this.refCancelToken.token,
+          cancelToken: cancelToken.token,
         })
         .then(({ data }) => {
           const branches = data?.Branches || [];
@@ -313,12 +313,44 @@ export default {
           return false;
         })
         .finally(() => {
-          this.checkingBranchValidity = false;
+          if (this.refCancelToken === cancelToken) {
+            this.checkingBranchValidity = false;
+          }
         });
     },
+    async fetchTargetBranch(branchName) {
+      if (this.showBranchFlow) return;
+
+      this.targetBranchCancelToken?.cancel();
+      this.targetBranchCancelToken = axios.CancelToken.source();
+
+      const targetBranchName = await findTargetBranch(
+        this.workItemFullPath,
+        branchName,
+        this.targetBranchCancelToken.token,
+      );
+
+      if (targetBranchName && branchName === this.branchName) {
+        this.refName = targetBranchName;
+      }
+    },
     checkBranchValidity: debounce(function debouncedCheckBranchValidity(refValue) {
+      this.fetchTargetBranch(refValue);
+
       return this.fetchRefs(refValue);
     }, 250),
+    // Mark the check as pending and cancel the one in flight synchronously, so the button
+    // stays disabled from the first keystroke until the latest name has been validated.
+    onBranchNameInput(refValue) {
+      this.refCancelToken?.cancel();
+      this.refCancelToken = null;
+
+      if (refValue && refValue.trim().length) {
+        this.markBranchValidityCheckPending();
+      }
+
+      this.checkBranchValidity(refValue);
+    },
     hideModal() {
       this.$emit('hide-modal');
       this.$nextTick(() => {
@@ -365,7 +397,7 @@ export default {
           :description="checkingBranchValidity ? branchDescription : ''"
           :invalid-feedback="checkingBranchValidity || isLoading ? '' : branchFeedback"
           :valid-feedback="
-            checkingBranchValidity || isLoading ? '' : $options.i18n.branchNameAvailable
+            checkingBranchValidity || isLoading ? '' : __('Branch name is available')
           "
           :state="branchName ? !invalidBranch : false"
         >
@@ -378,7 +410,7 @@ export default {
             required
             name="branch-name"
             type="text"
-            @input="checkBranchValidity($event)"
+            @input="onBranchNameInput($event)"
           >
             <template #append>
               <simple-copy-button :text="branchName" :title="__('Copy to clipboard')" />

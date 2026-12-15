@@ -1,6 +1,6 @@
 ---
-source_checksum: 7fdf31cc21fbfbf9
-distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
+source_checksum: 6e3cc4382da64f5b
+distilled_at_sha: aaf3967a4fe590e54615cf25852b208757c3a290
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -17,10 +17,8 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Ensure concurrent migration operations (`add_concurrent_index`, `add_concurrent_foreign_key`, validate constraint) complete within 5min for migrations and 20min for post-migrations
 - Ensure background migration queries execute under 1s
 - Ensure Service Ping queries execute under 1s
-- Analyze query plans using `EXPLAIN(analyze, buffers)` and document results in the MR description for sequential scans on large tables, nested loops with large datasets, missing or inefficient index usage, high-cost operations, unexpected sort operations
-- Verify query plans reflect the complete query as executed (including all chained scopes, pagination, ordering)
-- Verify queries return expected records (not zero rows)
 - Consider async index creation if index creation in post-migrations exceeds 20 minutes
+- Use local GDK timings only when Database Lab is not accessible, because local data is smaller and the cache is often warm (a best case); ask a database reviewer to run the query in Database Lab
 
 ### SQL Query Guidelines
 
@@ -32,7 +30,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - DO NOT use `pluck` to load IDs into memory for use as arguments in another query; use subqueries instead. Exception: when using CTEs with `update_all`, first pluck IDs from the CTE result and scope the update to those IDs (the CTE is dropped otherwise)
 - Use `pluck` only within model code, or when values are needed in Ruby or cached for multiple related queries
 - Limit `pluck` results to `MAX_PLUCK` (1,000) records when `pluck` is necessary
-- Use `WHERE EXISTS` instead of `WHERE IN` wherever possible
+- Use `WHERE EXISTS` instead of `WHERE IN` wherever possible; when the planner mis-estimates an `IN (...)` predicate and chooses a sequential scan, rewrite using a `LATERAL` join to force one index seek per value (see [`doc/development/database/lateral_planner_fence.md`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/doc/development/database/lateral_planner_fence.md))
 - Check all query variants (`.exists?`, `.count`, pagination) for query plan flip issues when using complex scopes with `IN` subqueries
 - Use a CTE (via `Gitlab::SQL::CTE`) to stabilize query plans when `.exists?` causes plan flips, but only as a last resort
 - DO NOT use CTEs with `UPDATE` or `DELETE` — the CTE is dropped and the operation affects the entire table. Exception: when using CTEs with `update_all`, first pluck IDs from the CTE result and scope the update to those IDs
@@ -43,7 +41,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - DO NOT mix `SELECT column_names` with `SELECT *` in `UNION` sub-queries; use consistent column selection across all sub-queries
 - Use `User.cached_column_list` for explicit column lists in `UNION` queries to avoid stale schema cache issues
 - Inherit models from `ApplicationRecord` or `Ci::ApplicationRecord`, not `ActiveRecord::Base`; use `MigrationRecord` only in migration context
-- DO NOT use `.find_or_create_by` or `.first_or_create` — they are not atomic; use `ApplicationRecord.safe_find_or_create_by` or `.upsert` instead
+- DO NOT use `.find_or_create_by` or `.first_or_create` — they are not atomic; use `ApplicationRecord.safe_find_or_create_by` or `.upsert` instead (`.safe_find_or_create_by` is restricted by the `Performance/ActiveRecordSubtransactionMethods` RuboCop cop and must be disabled per-case with justification)
 - Use `.safe_find_or_create_by` only in isolated code not wrapped in an existing transaction (subtransactions carry risk)
 - Prefer `.upsert` with `unique_by` when the common path is record creation and duplicate avoidance is only needed on edge cases
 
@@ -72,13 +70,15 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Perform batching in background jobs (Sidekiq workers), not in web requests
 - Limit background job runtime (use `Gitlab::Metrics::RuntimeLimiter`) and implement a "continue later" mechanism by scheduling a new job with a cursor when the limit is reached
 - Add a rest period (`sleep 0.01`) between batches when large volumes of data are modified to reduce primary database pressure
+- Delete child rows first, in their own batches from the leaf tables up to the parent table, when a batched `DELETE` targets parent rows that can have many child rows through `ON DELETE CASCADE` or `ON DELETE SET NULL` foreign keys. Set a limit on the total records the job modifies and count child rows toward that limit. Include the query plan for the batch with the most child rows.
+- Ensure a recurring job that processes new rows handles them faster than they arrive (rows per run × runs per hour must exceed the peak arrival rate); process batches until no rows remain or the runtime limit is reached, then continue in the next job
 - Expose batching metrics via `log_extra_metadata_on_done` for traceability in Kibana
 - Use keyset pagination (`Gitlab::Pagination::Keyset::Iterator`) when iterating by timestamp columns or composite primary keys where `EachBatch` cannot be used
 - DO NOT use offset pagination for new features — use it only as a short-term stop-gap
 - Use `each_batch_count` instead of summing `relation.count` inside `each_batch` for counting large tables
 - DO NOT add subqueries to the outer `each_batch` scope — move filters to the yielded `relation` inside the block
 - Use a CTE trick (`Gitlab::SQL::CTE`) on the yielded relation when complex conditions cause unstable query plans inside `each_batch`
-- Use loop-based batching only for short-lived delete/update operations affecting at most ~10k rows
+- Use loop-based batching only for short-lived delete/update operations affecting at most ~10k rows; before exiting the loop, check that no rows remain (for example with `exists?`), because a concurrent process can delete the selected rows and make a batch delete fewer rows than its limit
 - Use `BulkInsertSafe` / `bulk_insert!` for inserting large arrays of ActiveRecord objects in bulk
 - Use `BulkInsertableAssociations` with `with_bulk_insert` to bulk-insert `has_many` associations
 - Limit bulk insert input to ~1,000 records per call to avoid large single transactions
@@ -102,6 +102,10 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 
 - Leverage partition pruning wherever possible when querying partitioned tables to minimize LWLock contention
 
+### Agent Session Environment
+
+- Duo agent sessions have no PostgreSQL server or `config/database.yml`, so RSpec cannot run locally; verify by reading code and rely on CI to run tests.
+
 ### Query Plan Analysis
 
 - Analyze query plans in the MR description for:
@@ -110,7 +114,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
   - Missing or inefficient index usage
   - High-cost operations
   - Unexpected sort operations
-  - Verify the query returns expected records (not zero rows)
+  - Verify the query returns expected records. Accept zero rows if the plan still represents the worst case.
   - Check that maximum query execution time is under 100ms
   - Ensure the query plan reflects the complete query as executed (including all chained scopes, pagination, ordering)
 
@@ -126,3 +130,4 @@ For the full picture, see:
 - doc/development/database/iterating_tables_in_batches.md
 - doc/development/database/insert_into_tables_in_batches.md
 - doc/development/database/pagination_performance_guidelines.md
+

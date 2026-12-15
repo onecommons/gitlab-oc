@@ -1,6 +1,6 @@
 ---
-source_checksum: 8e44ac42b591a3cd
-distilled_at_sha: e2c2d99ca92022373f943f7b13d7697d7cffa9ce
+source_checksum: e7a4185e674d2c4f
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -12,16 +12,8 @@ distilled_at_sha: e2c2d99ca92022373f943f7b13d7697d7cffa9ce
 
 - Write unit and feature specs that assert both what actors **can** and **cannot** do (abuse cases).
 - Test visibility levels in addition to project access rights.
-- Return `404 Not Found` (not `403 Forbidden`) when authorization fails, to avoid revealing resource existence; use `403` only when displaying a specific denial message.
+- Generally return `404 Not Found` when authorization fails; use `403` for a specific denial explanation only when appropriate. DO NOT reveal resource or member existence through distinguishable status codes or specific error messages.
 - Use `user.is_a?(User)` before passing `user.id` to auth methods like `Gitlab::Auth::CurrentUserMode.bypass_session!` to prevent `DeployToken`/`DeployKey` ID confusion.
-- Group all permissions for the same condition into one `.policy` block; DO NOT scatter rules across the file.
-- DO NOT enable permissions in `BasePolicy` — it is inherited by all policies and would grant the permission on every object.
-- DO NOT define permissions dynamically at runtime; declare each permission explicitly so it is searchable.
-- Set the correct `:scope` on conditions: `scope: :user` for user-data-only, `scope: :subject` for subject-data-only, `scope: :global` for neither, and no scope when both are read.
-- DO NOT cascade permissions through non-private intermediate abilities; add each permission directly to the appropriate role YAML file. Exception: private (underscore-prefixed) permissions may cascade exactly one level deep (private permission + condition enables public permission).
-- Enable a permission unconditionally for a role, then use a separate `prevent` rule to restrict it when a condition is not met — DO NOT combine role checks and settings/flag checks in a single `rule { role & condition }`.
-- DO NOT write `rule { admin | owner }` — `admin` already satisfies `condition(:owner)`.
-- Use role YAML files (`config/authz/roles/*.yml`) as the single source of truth for which permissions each role has; DO NOT use `enable` rules in policy files to grant permissions based on role conditions.
 
 ### Regular Expressions (Ruby)
 
@@ -59,7 +51,7 @@ distilled_at_sha: e2c2d99ca92022373f943f7b13d7697d7cffa9ce
 - Sanitize and validate URL schemes when calling `link_to` or `redirect_to` with user-controlled parameters.
 - Reject input that fails allowlist validation — DO NOT sanitize and accept it.
 - Invalidate cached Markdown HTML after fixing a stored XSS vulnerability.
-- Send each model field to its matching sink (HTML field to HTML sink, text field to text sink); DO NOT fall back from the HTML field to the raw text field in an HTML sink (e.g., `raw(description_html || description)` is XSS).
+- Send each model field to its matching sink (HTML field to HTML sink, text field to text sink); DO NOT fall back from the HTML field to the raw text field in an HTML sink (e.g., `raw(description_html || description)` is XSS). If the HTML field is always populated, treat a missing value as a bug to fix at its source — DO NOT add a fallback. If the HTML field can legitimately be absent, render it as HTML only when present and render the text field as text otherwise; DO NOT mix the two.
 
 ### XSS (JavaScript / Vue)
 
@@ -70,6 +62,7 @@ distilled_at_sha: e2c2d99ca92022373f943f7b13d7697d7cffa9ce
 - Sanitize unsafe HTML with the project-internal `sanitize` wrapper (backed by `dompurify`) before inserting into the DOM.
 - Use `gl-sprintf` for interpolating translated strings that contain user-controlled values; DO NOT use `__()` for such strings.
 - Validate the `origin` of `postMessage` messages against an allowlist.
+- When fixing an XSS in JavaScript assets hosted by GitLab, delete the old vulnerable asset versions and invalidate any caches (e.g., CloudFlare) of them when the fix is published.
 - DO NOT include external fonts, CSS, or JavaScript; always serve assets locally from the GitLab instance.
 - DO NOT use inline scripts; avoid inline styles except when no alternative exists.
 - Mark security-related specs with `#security` in `describe` or `it` blocks so they are not accidentally removed.
@@ -91,7 +84,7 @@ distilled_at_sha: e2c2d99ca92022373f943f7b13d7697d7cffa9ce
 
 - Use `Gitlab::PathTraversal.check_allowed_absolute_path_and_path_traversal!` to validate user-supplied paths.
 - Use the `FilePath` validator in REST API endpoints: `requires :file_path, type: String, file_path: { allowlist: [...] }`.
-- Be aware that `Pathname#join` with an absolute second argument discards the base path; validate before joining.
+- Validate user-supplied paths before calling `Pathname#join`; an absolute second argument discards the base path.
 
 ### Path Traversal (Go)
 
@@ -197,6 +190,5 @@ For the full picture, see:
 - doc/development/secure_coding_guidelines/ruby.md
 - doc/development/secure_coding_guidelines/go.md
 - doc/development/shell_commands.md
-- doc/development/permissions/review_guidelines.md
 - doc/development/fe_guide/security.md
 

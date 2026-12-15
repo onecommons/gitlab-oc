@@ -33,7 +33,7 @@ RSpec.describe ReleaseHighlights::Validator::Entry, type: :model, feature_catego
       it { is_expected.to validate_presence_of(:gitlab_com).with_message(/must be a boolean/) }
       it { is_expected.to allow_value(nil).for(:image_url) }
 
-      it do
+      it 'rejects a missing available_in with the list of allowed tiers' do
         is_expected.to validate_presence_of(:available_in)
           .with_message(/must be one of \["Free", "Premium", "Ultimate"\]/)
       end

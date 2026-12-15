@@ -62,7 +62,7 @@ export default {
   },
   ADD_USER_MODAL_ID,
   computed: {
-    ...mapState(useUserListShow, ['userList', 'userIds', 'state']),
+    ...mapState(useUserListShow, ['userList', 'userIds', 'state', 'errorMessage']),
     name() {
       return this.userList?.name ?? '';
     },
@@ -95,7 +95,7 @@ export default {
 <template>
   <div>
     <gl-alert v-if="hasError" variant="danger" @dismiss="dismissErrorAlert">
-      {{ $options.translations.errorMessage }}
+      {{ errorMessage || $options.translations.errorMessage }}
     </gl-alert>
     <gl-loading-icon v-if="isLoading" size="xl" class="gl-mt-6" />
     <div v-else>

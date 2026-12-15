@@ -1,7 +1,7 @@
 ---
 stage: Data Access
 group: Database Frameworks
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Database migrations API
 ---
 
@@ -33,8 +33,9 @@ POST /api/v4/admin/migrations/:version/mark
 | `database`      | string         | no       | The database name for which the migration is skipped. Defaults to `main`.        |
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-   --url "https://gitlab.example.com/api/v4/admin/migrations/:version/mark"
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/admin/migrations/:version/mark"
 ```
 
 ## List pending migrations
@@ -52,7 +53,8 @@ GET /api/v4/admin/migrations/pending
 Example request:
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
+curl --request GET \
+   --header "PRIVATE-TOKEN: <your_access_token>" \
    --url "https://gitlab.example.com/api/v4/admin/migrations/pending?database=main"
 ```
 

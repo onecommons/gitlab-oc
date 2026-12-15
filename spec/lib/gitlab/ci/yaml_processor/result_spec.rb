@@ -43,6 +43,32 @@ module Gitlab
               expect(result.builds.first[:options][:manual_confirmation]).to eq('manual confirmation message')
             end
           end
+
+          context 'when a job has a description' do
+            let(:config_content) do
+              YAML.dump(test: { stage: 'test', script: 'echo', description: 'Unit tests' })
+            end
+
+            it 'includes `description` in the options' do
+              expect(result.builds.first[:options][:description]).to eq('Unit tests')
+            end
+          end
+
+          context 'when a job has an empty description' do
+            let(:config_content) do
+              YAML.dump(test: { stage: 'test', script: 'echo', description: '' })
+            end
+
+            it 'does not include `description` in the options' do
+              expect(result.builds.first[:options]).not_to have_key(:description)
+            end
+          end
+
+          context 'when a job has no description' do
+            it 'does not include `description` in the options' do
+              expect(result.builds.first[:options]).not_to have_key(:description)
+            end
+          end
         end
 
         describe '#uses_nested_keyword?' do

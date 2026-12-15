@@ -40,7 +40,7 @@ export const isConflictTheir = (line) => line.type === CONFLICT_THEIR;
  * to the API.
  *
  * This method has been taken from the already existing backend
- * implementation at lib/gitlab/diff/parallel_diff.rb
+ * implementation at gems/gitlab-diff/lib/gitlab/diff/parallel_diff.rb
  *
  * @param {Object[]} diffLines - inline diff lines
  *
@@ -494,7 +494,7 @@ export function isDiscussionApplicableToLine({ discussion, diffPosition, latestD
     };
 
     return discussionPositions
-      .map(removeLineRange)
+      .map((position) => removeLineRange(position))
       .some((position) => isEqual(position, diffPositionCopy));
   }
 
@@ -556,11 +556,13 @@ function getLinesFromFileByLineCode(file, lineCode) {
   const inlineLines = file[INLINE_DIFF_LINES_KEY];
   const matchesCode = (line) => line.line_code === lineCode;
 
-  return inlineLines.filter(matchesCode);
+  return inlineLines.filter((line) => matchesCode(line));
 }
 
 export const updateLineInFile = (selectedFile, lineCode, updateFn) => {
-  getLinesFromFileByLineCode(selectedFile, lineCode).forEach(updateFn);
+  getLinesFromFileByLineCode(selectedFile, lineCode).forEach((line, index, lines) =>
+    updateFn(line, index, lines),
+  );
 };
 
 export function isUrlHashNoteLink(urlHash = '') {

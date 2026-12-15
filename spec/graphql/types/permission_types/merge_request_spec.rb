@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Types::PermissionTypes::MergeRequest do
-  it do
+  it 'exposes exactly the expected merge request permission fields' do
     expected_permissions = [
       :read_merge_request, :admin_merge_request, :update_merge_request,
       :create_note, :push_to_source_branch, :remove_source_branch,

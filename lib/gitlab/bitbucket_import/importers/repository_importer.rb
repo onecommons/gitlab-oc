@@ -6,11 +6,6 @@ module Gitlab
       class RepositoryImporter
         include Loggable
 
-        LABELS = [{ title: 'bug', color: '#FF0000' },
-          { title: 'enhancement', color: '#428BCA' },
-          { title: 'proposal', color: '#69D100' },
-          { title: 'task', color: '#7F8C8D' }].freeze
-
         def initialize(project)
           @project = project
         end
@@ -30,9 +25,6 @@ module Gitlab
             set_default_branch
             update_clone_time
           end
-
-          import_wiki
-          create_labels
 
           log_info(import_stage: 'import_repository', message: 'finished import')
 
@@ -57,31 +49,6 @@ module Gitlab
         def refmap
           # We omit :heads and :tags since these are fetched in the import_repository
           ['+refs/pull-requests/*/to:refs/merge-requests/*/head']
-        end
-
-        def import_wiki
-          return if project.wiki.repository_exists?
-
-          wiki_resolved_address = get_resolved_address(wiki.import_url)
-          project.wiki.repository.import_repository(wiki.import_url, resolved_address: wiki_resolved_address)
-        rescue ::Gitlab::Git::CommandError => e
-          log_warn(import_stage: 'import_wiki',
-            message: 'Wiki import skipped. The Bitbucket Cloud wiki repository is no longer accessible.',
-            error: e.message)
-        rescue StandardError => e
-          Gitlab::ErrorTracking.log_exception(
-            e, import_stage: 'import_repository', message: 'failed to import wiki', error: e.message
-          )
-        end
-
-        def create_labels
-          LABELS.each do |label_params|
-            ::Labels::FindOrCreateService.new(nil, project, label_params).execute(skip_authorization: true)
-          end
-        end
-
-        def wiki
-          WikiFormatter.new(project)
         end
 
         def update_clone_time
@@ -110,7 +77,7 @@ module Gitlab
             outbound_local_requests_allowlist: Gitlab::CurrentSettings.outbound_local_requests_whitelist # rubocop:disable Naming/InclusiveLanguage -- existing setting
           )
 
-          return '' if resolved_host.blank? || !validated_url.scheme.in?(%w[http https])
+          return '' if resolved_host.blank? || !validated_url.scheme.in?(%w[http https git])
 
           validated_url.hostname.to_s
         end

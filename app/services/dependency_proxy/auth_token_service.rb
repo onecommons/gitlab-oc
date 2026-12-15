@@ -9,7 +9,7 @@ module DependencyProxy
     end
 
     def execute
-      JSONWebToken::HMACToken.decode(token, ::Auth::ContainerProxyAuthenticationService.secret).first
+      JSONWebToken::HMACToken.decode(token, ::Auth::ContainerProxyAuthenticationService.secrets).first
     end
 
     # TODO: Rename to make it obvious how it's used in Gitlab::Auth::RequestAuthenticator
@@ -17,7 +17,7 @@ module DependencyProxy
     # that way it cannot be confused with `.user_or_token_from_jwt`
     # https://gitlab.com/gitlab-org/gitlab/-/issues/454518
     def self.user_or_deploy_token_from_jwt(raw_jwt)
-      token_payload = self.new(raw_jwt).execute
+      token_payload = new(raw_jwt).execute
 
       if token_payload['user_id']
         User.find(token_payload['user_id'])

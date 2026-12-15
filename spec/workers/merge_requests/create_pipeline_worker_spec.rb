@@ -3,6 +3,27 @@
 require 'spec_helper'
 
 RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_composition do
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :user, max_percentage: 0.3, feature_flag: :ci_pipeline_creation_concurrency_limit_scope
+
+  describe 'concurrency limit hooks' do
+    let(:request) { { 'key' => 'k', 'id' => 'i' } }
+    let(:args) { [1, 2, 3, { 'pipeline_creation_request' => request }] }
+
+    it 'keeps the pipeline creation request alive when the job is deferred' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive)
+        .with(request, ttl: described_class::DEFERRED_REQUEST_TTL)
+
+      described_class.on_concurrency_limit_deferred(args)
+    end
+
+    it 'keeps the pipeline creation request alive when the job is resumed' do
+      expect(Ci::PipelineCreation::Requests).to receive(:keep_alive).with(request)
+
+      described_class.on_concurrency_limit_resumed(args)
+    end
+  end
+
   describe '#perform' do
     let(:user) { create(:user) }
     let_it_be_with_reload(:project) { create(:project) }
@@ -77,6 +98,42 @@ RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_
 
             subject
           end
+        end
+      end
+
+      context 'when pipeline params are passed to the worker' do
+        let(:extra_params) do
+          {
+            'pipeline_creation_request' => { 'key' => '123', 'id' => '456' },
+            'checkout_sha' => merge_request.diff_head_sha,
+            'variables_attributes' => [{ 'key' => 'DEPLOY_ENV', 'value' => 'staging' }],
+            'inputs' => { 'job_name' => 'my-input-job' },
+            'ignore_skip_ci' => true
+          }
+        end
+
+        subject { worker.perform(project.id, user.id, merge_request.id, extra_params) }
+
+        it 'passes them to the merge request create pipeline service' do
+          expect_next_instance_of(MergeRequests::CreatePipelineService,
+            project: project,
+            current_user: user,
+            params: {
+              allow_duplicate: nil,
+              push_options: nil,
+              gitaly_context: nil,
+              pipeline_creation_request: { 'key' => '123', 'id' => '456' },
+              defer_request_completion: nil,
+              checkout_sha: merge_request.diff_head_sha,
+              variables_attributes: [{ 'key' => 'DEPLOY_ENV', 'value' => 'staging' }],
+              inputs: { 'job_name' => 'my-input-job' },
+              ignore_skip_ci: true
+            }) do |service|
+            expect(service).to receive(:execute).with(merge_request)
+              .and_return(ServiceResponse.success(payload: nil))
+          end
+
+          subject
         end
       end
 
@@ -300,11 +357,17 @@ RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_
 
       context 'when pipeline creation fails with a non-retriable error' do
         let(:error_message) { 'Cannot create a pipeline for this merge request: duplicate pipeline.' }
+        let(:failed_pipeline) { create(:ci_pipeline, project: project) }
 
         before do
+          allow(failed_pipeline).to receive_messages(
+            full_error_messages: [error_message],
+            failure_reason: :unknown_failure
+          )
+
           allow_next_instance_of(MergeRequests::CreatePipelineService) do |service|
             allow(service).to receive(:execute)
-              .and_return(ServiceResponse.error(message: error_message, payload: nil))
+              .and_return(ServiceResponse.error(message: error_message, payload: failed_pipeline))
           end
         end
 
@@ -314,6 +377,21 @@ RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_
           result = Ci::PipelineCreation::Requests.hget(pipeline_creation_request)
           expect(result['status']).to eq(Ci::PipelineCreation::Requests::FAILED)
           expect(result['error']).to eq(error_message)
+          expect(result['user_initiated']).to be(false)
+        end
+
+        context 'when the request is user initiated' do
+          let(:pipeline_creation_request) do
+            Ci::PipelineCreation::Requests.start_for_merge_request(merge_request, user_initiated: true)
+          end
+
+          it 'preserves the user_initiated flag on the failed request' do
+            subject
+
+            result = Ci::PipelineCreation::Requests.hget(pipeline_creation_request)
+            expect(result['status']).to eq(Ci::PipelineCreation::Requests::FAILED)
+            expect(result['user_initiated']).to be(true)
+          end
         end
 
         it_behaves_like 'triggers GraphQL subscription'
@@ -417,6 +495,68 @@ RSpec.describe MergeRequests::CreatePipelineWorker, feature_category: :pipeline_
 
       it 'does not trigger GraphQL subscription' do
         expect(GraphqlTriggers).not_to receive(:ci_pipeline_creation_requests_updated)
+
+        described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
+      end
+    end
+  end
+
+  describe 'create_pipeline_from_commit user experience' do
+    let_it_be(:project) { create(:project) }
+    let(:user) { create(:user) }
+    let(:merge_request) { create(:merge_request, source_project: project) }
+    let(:worker) { described_class.new }
+    let(:started_at) { 4.seconds.ago.to_f }
+    let(:pipeline) { create(:ci_pipeline, project: project) }
+    let(:params) do
+      { 'pipeline_creation_request' => { 'key' => 'k', 'id' => 'i', 'started_at' => started_at },
+        'gitaly_context' => {} }
+    end
+
+    subject(:perform) { worker.perform(project.id, user.id, merge_request.id, params) }
+
+    before do
+      allow_next_instance_of(MergeRequests::CreatePipelineService) do |service|
+        allow(service).to receive(:execute).and_return(ServiceResponse.success(payload: pipeline))
+      end
+      allow(MergeRequest).to receive(:find_by_id).with(merge_request.id).and_return(merge_request)
+      allow(merge_request).to receive(:update_head_pipeline)
+    end
+
+    it 'reports the finished creation with the request start time' do
+      expect(Ci::PipelineCreation::ExperienceReporter).to receive(:report)
+        .with(pipeline: pipeline, source: :merge_request_event, started_at: started_at)
+
+      perform
+    end
+
+    context 'when the service returns a retriable error' do
+      before do
+        allow_next_instance_of(MergeRequests::CreatePipelineService) do |service|
+          allow(service).to receive(:execute)
+            .and_return(ServiceResponse.error(message: 'temporary', reason: :retriable_error))
+        end
+      end
+
+      it 'does not report, leaving emission to the successful retry or exhaustion' do
+        expect(Ci::PipelineCreation::ExperienceReporter).not_to receive(:report)
+
+        expect { perform }.to raise_error(described_class::PipelineCreationRetryError)
+      end
+    end
+
+    describe 'when retries are exhausted' do
+      let(:job) do
+        { 'args' => [project.id, user.id, merge_request.id,
+          { 'pipeline_creation_request' => { 'key' => 'k', 'id' => 'i', 'started_at' => started_at } }] }
+      end
+
+      it 'reports an errored experience' do
+        allow(Ci::PipelineCreation::Requests).to receive(:failed)
+        allow(Ci::PipelineCreation::Requests).to receive(:merge_request_from_key).and_return(nil)
+
+        expect(Ci::PipelineCreation::ExperienceReporter).to receive(:report_error)
+          .with(source: :merge_request_event, started_at: started_at, project_id: project.id)
 
         described_class.sidekiq_retries_exhausted_block.call(job, StandardError.new)
       end

@@ -124,7 +124,8 @@ export default {
   },
   methods: {
     isValidUpload(files) {
-      return files.every(this.isFileValid);
+      const { isFileValid } = this;
+      return files.every((file, index, array) => isFileValid(file, index, array));
     },
     isValidDragDataType({ dataTransfer }) {
       return Boolean(

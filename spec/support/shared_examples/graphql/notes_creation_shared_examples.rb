@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 RSpec.shared_examples 'a Note mutation that does not create a Note' do
-  it do
+  it 'does not create a Note' do
     expect do
       post_graphql_mutation(mutation, current_user: current_user)
     end.not_to change { Note.count }
@@ -9,7 +9,7 @@ RSpec.shared_examples 'a Note mutation that does not create a Note' do
 end
 
 RSpec.shared_examples 'a Note mutation that creates a Note' do
-  it do
+  it 'creates a Note' do
     expect do
       post_graphql_mutation(mutation, current_user: current_user)
     end.to change { Note.count }.by(1)
@@ -69,7 +69,7 @@ RSpec.shared_examples 'a Note mutation when there are rate limit validation erro
   context 'with rate limiter', :freeze_time, :clean_gitlab_redis_rate_limiting do
     before do
       stub_application_setting(notes_create_limit: 3)
-      3.times { post_graphql_mutation(mutation, current_user: current_user) }
+      3.times { Gitlab::ApplicationRateLimiter.throttled?(:notes_create, scope: { user: current_user }) }
     end
 
     it_behaves_like 'a Note mutation that does not create a Note'
@@ -94,6 +94,52 @@ RSpec.shared_examples 'a Note mutation with confidential notes' do
 
     expect(mutation_response).to have_key('note')
     expect(mutation_response['note']['internal']).to be(true)
+  end
+end
+
+RSpec.shared_examples 'a Note mutation when the user exceeds the edit rate limit' do
+  context 'with rate limiter', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:notes_update, scope: { user: current_user }, users_allowlist: anything).and_return(true)
+    end
+
+    it_behaves_like 'a mutation that returns top-level errors',
+      errors: ['This endpoint has been requested too many times. Try again later.']
+
+    it 'does not change the Note' do
+      expect { post_graphql_mutation(mutation, current_user: current_user) }
+        .not_to change { note.reload.note }
+    end
+
+    context 'when the notes_update_rate_limit feature flag is disabled' do
+      before do
+        stub_feature_flags(notes_update_rate_limit: false)
+      end
+
+      it 'updates the Note' do
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_errors).to be_blank
+      end
+    end
+
+    context 'when the user is in the allowlist' do
+      before do
+        stub_application_setting(notes_create_limit_allowlist: [current_user.username.to_s])
+      end
+
+      it 'checks the limit against the allowlist and updates the Note' do
+        expect(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:notes_update, scope: { user: current_user }, users_allowlist: [current_user.username.to_s])
+          .and_call_original
+
+        post_graphql_mutation(mutation, current_user: current_user)
+
+        expect(graphql_errors).to be_blank
+      end
+    end
   end
 end
 

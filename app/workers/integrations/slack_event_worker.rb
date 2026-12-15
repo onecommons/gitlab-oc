@@ -6,10 +6,13 @@ module Integrations
 
     EVENTS = {
       'app_home_opened' => SlackEvents::AppHomeOpenedService,
-      'app_mention' => SlackEvents::AppMentionedService
+      'app_mention' => SlackEvents::AppMentionedService,
+      # 1:1 DMs arrive as `message` events with channel_type `im`;
+      # SlackEventService only routes those here.
+      'message' => SlackEvents::AgentDmService
     }.freeze
 
-    feature_category :integrations
+    feature_category :external_agents
     data_consistency :delayed
     urgency :low
     deduplicate :until_executed

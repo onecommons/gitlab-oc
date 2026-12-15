@@ -14,31 +14,31 @@ const mockTemplatesList = [
     name: 'template 1',
     __typename: 'WorkItemDescriptionTemplate',
     category: 'GROUP A',
-    projectId: 1,
+    projectId: '1',
   },
   {
     name: 'template 2',
     __typename: 'WorkItemDescriptionTemplate',
     category: 'GROUP A',
-    projectId: 2,
+    projectId: '2',
   },
   {
     name: 'template 3',
     __typename: 'WorkItemDescriptionTemplate',
     category: 'GROUP B',
-    projectId: 3,
+    projectId: '3',
   },
   {
     name: 'Bug',
     __typename: 'WorkItemDescriptionTemplate',
     category: 'GROUP C',
-    projectId: 4,
+    projectId: '4',
   },
   {
     name: 'template 1',
     __typename: 'WorkItemDescriptionTemplate',
     category: 'GROUP C',
-    projectId: 1,
+    projectId: '1',
   },
 ];
 
@@ -145,7 +145,7 @@ describe('WorkItemDescriptionTemplateListbox', () => {
           name: 'Default (Project Settings)',
           __typename: 'WorkItemDescriptionTemplate',
           category: 'Project Templates',
-          projectId: 1,
+          projectId: '1',
         };
 
         const templatesWithDefault = {
@@ -161,7 +161,7 @@ describe('WorkItemDescriptionTemplateListbox', () => {
                     name: 'Default',
                     __typename: 'WorkItemDescriptionTemplate',
                     category: 'Project Templates',
-                    projectId: 1,
+                    projectId: '1',
                   },
                   ...mockTemplatesList,
                 ],
@@ -181,7 +181,7 @@ describe('WorkItemDescriptionTemplateListbox', () => {
             JSON.stringify({
               name: 'Default (Project Settings)',
               category: 'Project Templates',
-              projectId: 1,
+              projectId: '1',
             }),
           );
         });
@@ -206,7 +206,7 @@ describe('WorkItemDescriptionTemplateListbox', () => {
             JSON.stringify({
               name: 'template 1',
               category: 'GROUP A',
-              projectId: 1,
+              projectId: '1',
             }),
           );
         });
@@ -222,7 +222,7 @@ describe('WorkItemDescriptionTemplateListbox', () => {
             JSON.stringify({
               name: 'Bug',
               category: 'GROUP C',
-              projectId: 4,
+              projectId: '4',
             }),
           );
         });

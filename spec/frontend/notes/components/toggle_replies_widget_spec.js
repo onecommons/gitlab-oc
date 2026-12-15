@@ -71,6 +71,41 @@ describe('toggle replies widget for notes', () => {
     });
   });
 
+  describe('author links', () => {
+    const findAvatarLinks = () => wrapper.findAll('.js-user-link');
+    const graphqlReply = {
+      author: {
+        id: 'gid://gitlab/User/7',
+        name: 'GraphQL User',
+        username: 'graphql-user',
+        webPath: '/graphql-user',
+        webUrl: 'http://gdk.test:3000/graphql-user',
+      },
+      createdAt: '2026-01-01T00:00:00Z',
+    };
+
+    it('uses the REST author `path`', () => {
+      const restReply = createNoteMock();
+      restReply.author.name = 'REST User';
+      restReply.author.path = '/rest-user';
+      mountComponent({ collapsed: true, replies: [restReply] });
+
+      expect(wrapper.findByRole('link', { text: 'REST User' }).attributes('href')).toBe(
+        '/rest-user',
+      );
+      expect(findAvatarLinks().at(0).attributes('href')).toBe('/rest-user');
+    });
+
+    it('uses the GraphQL author `webPath`', () => {
+      mountComponent({ collapsed: true, replies: [graphqlReply] });
+
+      expect(wrapper.findByRole('link', { text: 'GraphQL User' }).attributes('href')).toBe(
+        '/graphql-user',
+      );
+      expect(findAvatarLinks().at(0).attributes('href')).toBe('/graphql-user');
+    });
+  });
+
   describe('expanded state', () => {
     beforeEach(() => {
       mountComponent({ collapsed: false });

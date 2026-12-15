@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Introduction to Git rebase and force push, methods to resolve merge conflicts through the command line.
 title: Rebase and resolve merge conflicts
 ---
@@ -23,7 +23,7 @@ When you rebase:
    a branch named `feature` is created (in orange), four commits from `main` (in purple) are
    imported into the `feature` branch:
 
-   ![Git rebase diagram showing a feature branch rebased onto main, preserving a linear commit history](img/rebase_v17_10.drawio.svg)
+   ![A feature branch rebased onto the main branch.](img/rebase_v17_10.drawio.svg)
 
 While most rebases are performed against `main`, you can rebase against any other
 branch. You can also specify a different remote repository.
@@ -79,7 +79,6 @@ To use Git to rebase your branch against the target branch:
 
 1. If merge conflicts exist:
    1. Resolve the conflicts in your editor.
-
    1. Stage the changes:
 
       ```shell

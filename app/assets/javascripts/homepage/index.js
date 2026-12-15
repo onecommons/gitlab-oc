@@ -1,3 +1,4 @@
+import { parseBoolean } from '@gitlab/frontend-utils';
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
@@ -13,15 +14,7 @@ export default () => {
     return false;
   }
 
-  const {
-    reviewRequestedPath,
-    activityPath,
-    assignedMergeRequestsPath,
-    assignedWorkItemsPath,
-    authoredWorkItemsPath,
-    duoCodeReviewBotUsername,
-    lastPushEvent,
-  } = el.dataset;
+  const { activityPath, lastPushEvent, showUseGitlabLocallyWidget, showRebasedPromo } = el.dataset;
 
   // Parse lastPushEvent - it's already JSON string from backend
   const parsedLastPushEvent = lastPushEvent ? JSON.parse(lastPushEvent) : null;
@@ -29,20 +22,15 @@ export default () => {
   return initVueApp({
     el,
     name: 'HomepageAppRoot',
-    provide: {
-      duoCodeReviewBotUsername,
-    },
     apolloProvider: new VueApollo({
       defaultClient: createDefaultClient(),
     }),
     component: HomepageApp,
     props: {
-      reviewRequestedPath,
       activityPath,
-      assignedMergeRequestsPath,
-      assignedWorkItemsPath,
-      authoredWorkItemsPath,
       lastPushEvent: parsedLastPushEvent,
+      showUseGitlabLocallyWidget: parseBoolean(showUseGitlabLocallyWidget),
+      showRebasedPromo: parseBoolean(showRebasedPromo),
     },
   });
 };

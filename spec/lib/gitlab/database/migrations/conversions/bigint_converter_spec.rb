@@ -104,7 +104,12 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
       new_bigint_columns.each do |column, expectation|
         metadata = all_columns[column.to_s]
         expect(metadata.sql_type).to eq(type)
-        expect(metadata).to have_attributes(expectation)
+
+        # Rails 8.1 type-casts column defaults, so an integer default reads back
+        # as 0 rather than "0". Compare it by value, not by type.
+        attributes = expectation.except(:default)
+        expect(metadata).to have_attributes(attributes)
+        expect(metadata.default&.to_s).to eq(expectation[:default]&.to_s) if expectation.key?(:default)
       end
     end
   end
@@ -600,6 +605,8 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
             it 'removes the swapped columns' do
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('integer')
               migration.extend(Gitlab::Database::MigrationHelpers::Swapping)
+              # The shared stub reports no open transaction, which `swap_columns` requires.
+              allow(migration).to receive(:transaction_open?).and_return(true)
               migration.swap_columns(table_name, :partition_id, :partition_id_convert_to_bigint)
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('bigint')
 
@@ -699,6 +706,8 @@ RSpec.describe Gitlab::Database::Migrations::Conversions::BigintConverter, featu
             it 'removes the swapped columns' do
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('integer')
               migration.extend(Gitlab::Database::MigrationHelpers::Swapping)
+              # The shared stub reports no open transaction, which `swap_columns` requires.
+              allow(migration).to receive(:transaction_open?).and_return(true)
               migration.swap_columns(table_name, :partition_id, :partition_id_convert_to_bigint)
               expect(migration.column_for(table_name, column_names.first).sql_type).to eq('bigint')
 

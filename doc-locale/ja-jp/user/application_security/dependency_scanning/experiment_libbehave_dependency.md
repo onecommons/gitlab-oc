@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 title: 動作の依存関係を分析
 description: Libbehaveは、マージリクエストで追加された新しい依存関係を危険な動作についてスキャンし、各動作にリスクスコアを割り当てます。結果は、ジョブの出力、マージリクエストコメント、およびジョブのアーティファクトに表示されます。
 ---

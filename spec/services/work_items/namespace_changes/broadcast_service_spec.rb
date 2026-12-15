@@ -2,7 +2,8 @@
 
 require 'spec_helper'
 
-RSpec.describe WorkItems::NamespaceChanges::BroadcastService, feature_category: :planning_views do
+RSpec.describe WorkItems::NamespaceChanges::BroadcastService, :clean_gitlab_redis_rate_limiting,
+  feature_category: :planning_views do
   let_it_be(:group) { create(:group) }
   let_it_be(:project) { create(:project, group: group) }
   let_it_be(:work_item) { create(:work_item, project: project) }
@@ -53,6 +54,24 @@ RSpec.describe WorkItems::NamespaceChanges::BroadcastService, feature_category: 
 
     context 'when a relevant field changed' do
       let(:updated_changes) { %w[title] }
+
+      it_behaves_like 'broadcasts the event'
+    end
+
+    context 'when its AI session changed' do
+      let(:updated_changes) { %w[ai_session] }
+
+      it_behaves_like 'broadcasts the event'
+    end
+
+    context 'when the work item was repositioned' do
+      let(:updated_changes) { %w[relative_position] }
+
+      it_behaves_like 'broadcasts the event'
+    end
+
+    context 'when the work item type changed' do
+      let(:updated_changes) { %w[work_item_type_id] }
 
       it_behaves_like 'broadcasts the event'
     end
@@ -145,37 +164,101 @@ RSpec.describe WorkItems::NamespaceChanges::BroadcastService, feature_category: 
     end
   end
 
+  context 'when the project sits in a personal namespace' do
+    let_it_be(:personal_project) { create(:project) }
+    let_it_be(:work_item) { create(:work_item, project: personal_project) }
+
+    it 'broadcasts to the project namespace and the user namespace', :aggregate_failures do
+      execute
+
+      [personal_project.project_namespace, personal_project.namespace].each do |namespace|
+        expect(GitlabSchema.subscriptions).to have_received(:trigger).with(
+          'namespaceWorkItemChanges',
+          { namespace_id: namespace.to_gid },
+          { work_item_id: work_item.id, action: action }
+        )
+      end
+    end
+  end
+
   context 'when a namespace is rate limited' do
     before do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
+        .with(:namespace_work_item_changes_broadcast, scope: anything).and_return(false)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
+        .with(:namespace_work_item_changes_broadcast, scope: { namespace: group.id.to_s }).and_return(true)
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
         .with(:namespace_work_item_changes_broadcast, scope: anything).and_return(false)
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-        .with(:namespace_work_item_changes_broadcast, scope: group).and_return(true)
+        .with(:namespace_work_item_changes_broadcast, scope: { namespace: group.id.to_s }).and_return(true)
+      allow(GitlabSchema.subscriptions).to receive(:trigger).and_call_original
+      allow(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
     end
 
-    it 'skips only the rate limited namespace' do
+    it 'broadcasts to the other namespaces and drops the rate limited one', :aggregate_failures do
+      topics = []
+      allow(GitlabSchema.subscriptions).to receive(:execute_all) { |event, _payload| topics << event.topic }
+
       execute
 
-      expect(GitlabSchema.subscriptions).to have_received(:trigger).with(
-        'namespaceWorkItemChanges',
-        { namespace_id: project.project_namespace.to_gid },
-        { work_item_id: work_item.id, action: action }
-      )
-      expect(GitlabSchema.subscriptions).not_to have_received(:trigger).with(
-        'namespaceWorkItemChanges',
-        { namespace_id: group.to_gid },
-        anything
-      )
+      encoded_gid = Base64.urlsafe_encode64(project.project_namespace.to_gid.to_s, padding: false)
+      expect(topics).to contain_exactly(":namespaceWorkItemChanges:namespaceId:#{encoded_gid}")
+      expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to have_received(:count)
+        .with('namespaceWorkItemChanges', :rate_limited).once
     end
   end
 
   context 'when every namespace is rate limited' do
     before do
-      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:peek)
         .with(:namespace_work_item_changes_broadcast, scope: anything).and_return(true)
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
     end
 
     it_behaves_like 'does not broadcast'
+
+    it 'skips the readability queries' do
+      expect(work_item).not_to receive(:hidden?)
+
+      execute
+    end
+
+    it 'counts one dropped event per namespace' do
+      expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:count)
+        .with(:namespace_work_item_changes, :rate_limited, 2)
+
+      execute
+    end
+
+    it 'logs the scope of each dropped namespace', :aggregate_failures do
+      allow(Gitlab::Graphql::Subscriptions::DroppedEvents).to receive(:log_rate_limited)
+
+      execute
+
+      [project.project_namespace, group].each do |namespace|
+        expect(Gitlab::Graphql::Subscriptions::DroppedEvents).to have_received(:log_rate_limited)
+          .with(Subscriptions::WorkItems::NamespaceWorkItemChanges, :namespace_work_item_changes_broadcast,
+            { namespace: namespace.id.to_s }).once
+      end
+    end
+
+    context 'when the log_graphql_subscription_dropped_events flag is disabled' do
+      before do
+        stub_feature_flags(log_graphql_subscription_dropped_events: false)
+      end
+
+      it 'skips building the scopes to log' do
+        expect(Gitlab::Graphql::Subscriptions::DroppedEvents).not_to receive(:log_rate_limited)
+
+        execute
+      end
+    end
+
+    it 'leaves the budget untouched' do
+      execute
+
+      expect(Gitlab::ApplicationRateLimiter).not_to have_received(:throttled?)
+    end
   end
 
   describe 'work items a namespace member cannot read' do
@@ -218,6 +301,26 @@ RSpec.describe WorkItems::NamespaceChanges::BroadcastService, feature_category: 
       end
 
       it_behaves_like 'a change that is never broadcast'
+    end
+  end
+
+  describe 'policy evaluation' do
+    let_it_be(:sibling_work_item) { create(:work_item, project: project) }
+
+    it 'evaluates the policy once per work item type and container in a request' do
+      expect(Ability).to receive(:policy_for).with(nil, anything).once.and_call_original
+
+      Gitlab::SafeRequestStore.ensure_request_store do
+        described_class.new(work_item, action: :created).execute
+        described_class.new(sibling_work_item, action: :created).execute
+      end
+    end
+
+    it 'evaluates the policy per work item outside a request' do
+      expect(Ability).to receive(:policy_for).with(nil, anything).twice.and_call_original
+
+      described_class.new(work_item, action: :created).execute
+      described_class.new(sibling_work_item, action: :created).execute
     end
   end
 

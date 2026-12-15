@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Artifacts::Metrics, :prometheus do
+RSpec.describe Gitlab::Ci::Artifacts::Metrics, :prometheus, feature_category: :job_artifacts do
   let(:metrics) { described_class.new }
 
   describe '.build_completed_report_type_counter' do

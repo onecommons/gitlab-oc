@@ -13,7 +13,8 @@ module Gitlab
         @authentication_context = authentication_context
       end
 
-      EMPTY = self.new(nil, nil, nil, nil).freeze
+      EMPTY = new(nil, nil, nil, nil).freeze
+      IAM_REVOCATION_CHECK_FAILED = new(nil, nil, :iam_revocation_check_failed, nil).freeze
 
       def ci?(for_project)
         type == :ci &&
@@ -29,6 +30,10 @@ module Gitlab
         type == :lfs_deploy_token &&
           actor.try(:has_access_to?, for_project) &&
           for_project.repository_access_level != ::ProjectFeature::DISABLED
+      end
+
+      def iam_revocation_check_failed?
+        type == :iam_revocation_check_failed
       end
 
       def success?
@@ -48,10 +53,6 @@ module Gitlab
         actor.is_a?(DeployToken) ? actor : nil
       end
 
-      def can?(action)
-        actor&.can?(action)
-      end
-
       def can_perform_action_on_project?(action, given_project)
         Ability.allowed?(actor, action, given_project)
       end
@@ -64,6 +65,18 @@ module Gitlab
 
       def personal_access_token
         authentication_context[:personal_access_token]
+      end
+
+      def oauth_access_token
+        authentication_context[:oauth_access_token]
+      end
+
+      def ci_job
+        authentication_context[:ci_job]
+      end
+
+      def access_token
+        personal_access_token || oauth_access_token
       end
     end
   end

@@ -1,7 +1,7 @@
 ---
 stage: Fulfillment
 group: Provision
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GraphQL APIを使用して、GitLab Duoシートをユーザーに割り当てます。前提条件、クエリ、ミューテーション、およびアドオンシートの割り当てを効率的に管理する方法について説明します。
 title: GraphQLを使用してGitLab Duoシートを割り当てる
 ---

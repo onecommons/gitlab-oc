@@ -178,7 +178,7 @@ describe('PackageTitle', () => {
       expect(findPipelineProject().props()).toMatchObject({
         text: packagePipelines()[0].project.name,
         icon: 'review-list',
-        link: packagePipelines()[0].project.webUrl,
+        link: packagePipelines()[0].project.webPath,
       });
     });
   });

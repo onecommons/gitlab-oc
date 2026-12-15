@@ -281,6 +281,24 @@ RSpec.describe Note, feature_category: :team_planning do
               expect(subject.errors[:confidential]).to include('reply should have same confidentiality as top-level note')
             end
           end
+
+          context 'when the original note is confidential' do
+            let_it_be(:original_note) { create(:note, confidential: true, noteable: noteable, project: noteable.project) }
+
+            it 'does not load the whole discussion' do
+              expect(described_class).not_to receive(:find_discussion)
+
+              subject.valid?
+            end
+
+            it 'does not query the first note when the discussion is already loaded' do
+              subject.discussion = original_note.to_discussion
+
+              recorder = ActiveRecord::QueryRecorder.new { subject.valid? }
+
+              expect(recorder.log).not_to include(a_string_including('"notes"."discussion_id"'))
+            end
+          end
         end
       end
     end
@@ -588,6 +606,95 @@ RSpec.describe Note, feature_category: :team_planning do
       end
     end
 
+    describe 'single sharding key validation' do
+      let_it_be(:issue) { create(:issue) }
+      let_it_be(:organization) { create(:organization) }
+
+      let(:error_message) { 'Exactly one of namespace_id, project_id, organization_id must be present' }
+
+      it 'rejects a note carrying both project_id and organization_id', :aggregate_failures do
+        note = build(:note, noteable: issue, project: issue.project, organization_id: organization.id)
+
+        expect(note).not_to be_valid
+        expect(note.errors.full_messages).to include(error_message)
+      end
+
+      it 'rejects a note carrying both namespace_id and organization_id', :aggregate_failures do
+        note = build(:note, noteable: issue, project: nil,
+          namespace_id: issue.project.project_namespace_id, organization_id: organization.id)
+
+        expect(note).not_to be_valid
+        expect(note.errors.full_messages).to include(error_message)
+      end
+
+      it 'accepts a project-keyed note' do
+        expect(build(:note, noteable: issue, project: issue.project)).to be_valid
+      end
+
+      it 'accepts a note whose namespace_id is repaired away by the callback' do
+        note = build(:note, noteable: issue, project: issue.project,
+          namespace_id: issue.project.project_namespace_id)
+
+        expect(note).to be_valid
+      end
+
+      it 'accepts an organization-keyed personal snippet note' do
+        expect(build(:note, noteable: create(:personal_snippet), project: nil)).to be_valid
+      end
+
+      context 'with a pre-existing multi-key row' do
+        let_it_be_with_reload(:note) do
+          create(:note, noteable: issue, project: issue.project).tap do |record|
+            record.update_columns(
+              namespace_id: issue.project.project_namespace_id,
+              organization_id: organization.id
+            )
+          end
+        end
+
+        it 'still saves when the write does not touch a sharding key' do
+          record = described_class.find(note.id)
+
+          expect(record.update(note: 'edited')).to be(true)
+        end
+
+        it 'still saves when validation runs twice on the same instance' do
+          record = described_class.find(note.id)
+          record.note = 'edited'
+
+          expect(record.valid?).to be(true)
+          expect(record.save).to be(true)
+        end
+
+        it 'rejects the write when the caller assigns a sharding key', :aggregate_failures do
+          record = described_class.find(note.id)
+          record.organization_id = create(:organization).id
+
+          expect(record).not_to be_valid
+          expect(record.errors.full_messages).to include(error_message)
+        end
+
+        it 'accepts the write when the caller reduces it to a single key' do
+          record = described_class.find(note.id)
+          record.namespace_id = nil
+          record.organization_id = nil
+
+          expect(record).to be_valid
+        end
+      end
+
+      context 'when an update introduces a second sharding key' do
+        let_it_be_with_reload(:single_key_note) { create(:note, noteable: issue, project: issue.project) }
+
+        it 'rejects the write', :aggregate_failures do
+          single_key_note.organization_id = organization.id
+
+          expect(single_key_note).not_to be_valid
+          expect(single_key_note.errors.full_messages).to include(error_message)
+        end
+      end
+    end
+
     describe '#save_markdown' do
       let_it_be(:merge_request) { create(:merge_request) }
 
@@ -765,7 +872,8 @@ RSpec.describe Note, feature_category: :team_planning do
                                         cache_key: [note1, "note"],
                                         project: note1.project,
                                         rendered: note1.note_html,
-                                        author: note1.author
+                                        author: note1.author,
+                                        record: note1
                                       }
                                     }]).and_call_original
 
@@ -778,7 +886,8 @@ RSpec.describe Note, feature_category: :team_planning do
                                         cache_key: [note2, "note"],
                                         project: note2.project,
                                         rendered: note2.note_html,
-                                        author: note2.author
+                                        author: note2.author,
+                                        record: note2
                                       }
                                     }]).and_call_original
 
@@ -808,8 +917,8 @@ RSpec.describe Note, feature_category: :team_planning do
       let(:noteable) { create(:commit, project: project, author: user1) }
 
       context 'if user is the noteable author' do
-        let(:note) { create(:discussion_note_on_commit, commit_id: noteable.id, project: project, author: user1) }
-        let(:diff_note) { create(:diff_note_on_commit, commit_id: noteable.id, project: project, author: user1) }
+        let(:note) { build_stubbed(:discussion_note_on_commit, commit_id: noteable.id, project: project, author: user1) }
+        let(:diff_note) { build_stubbed(:diff_note_on_commit, commit_id: noteable.id, project: project, author: user1) }
 
         it 'returns true' do
           expect(note.noteable_author?(noteable)).to be true
@@ -818,8 +927,8 @@ RSpec.describe Note, feature_category: :team_planning do
       end
 
       context 'if user is not the noteable author' do
-        let(:note) { create(:discussion_note_on_commit, commit_id: noteable.id, project: project, author: user2) }
-        let(:diff_note) { create(:diff_note_on_commit, commit_id: noteable.id, project: project, author: user2) }
+        let(:note) { build_stubbed(:discussion_note_on_commit, commit_id: noteable.id, project: project, author: user2) }
+        let(:diff_note) { build_stubbed(:diff_note_on_commit, commit_id: noteable.id, project: project, author: user2) }
 
         it 'returns false' do
           expect(note.noteable_author?(noteable)).to be false
@@ -829,10 +938,10 @@ RSpec.describe Note, feature_category: :team_planning do
     end
 
     context 'when note is on issue' do
-      let(:noteable) { create(:issue, project: project, author: user1) }
+      let(:noteable) { build_stubbed(:issue, project: project, author: user1) }
 
       context 'if user is the noteable author' do
-        let(:note) { create(:note, noteable: noteable, author: user1, project: project) }
+        let(:note) { build_stubbed(:note, noteable: noteable, author: user1, project: project) }
 
         it 'returns true' do
           expect(note.noteable_author?(noteable)).to be true
@@ -840,7 +949,7 @@ RSpec.describe Note, feature_category: :team_planning do
       end
 
       context 'if user is not the noteable author' do
-        let(:note) { create(:note, noteable: noteable, author: user2, project: project) }
+        let(:note) { build_stubbed(:note, noteable: noteable, author: user2, project: project) }
 
         it 'returns false' do
           expect(note.noteable_author?(noteable)).to be false
@@ -857,13 +966,13 @@ RSpec.describe Note, feature_category: :team_planning do
       it "returns last_edited_at" do
         note.last_edited_at = timestamp
 
-        expect(note.last_edited_at).to eq(timestamp)
+        expect(note.last_edited_at).to be_like_time(timestamp)
       end
     end
 
     context "without last_edited_at" do
       it "returns updated_at" do
-        expect(note.last_edited_at).to eq(timestamp + 5.hours)
+        expect(note.last_edited_at).to be_like_time(timestamp + 5.hours)
       end
     end
   end
@@ -940,7 +1049,7 @@ RSpec.describe Note, feature_category: :team_planning do
     context 'when note is not confidential' do
       context 'when include_noteable is set to true' do
         it 'is true when a noteable is confidential' do
-          issue = create(:issue, :confidential)
+          issue = build_stubbed(:issue, :confidential)
           note = build(:note, noteable: issue, project: issue.project)
 
           expect(note.confidential?(include_noteable: true)).to be_truthy
@@ -949,7 +1058,7 @@ RSpec.describe Note, feature_category: :team_planning do
 
       context 'when include_noteable is not set to true' do
         it 'is false when a noteable is confidential' do
-          issue = create(:issue, :confidential)
+          issue = build_stubbed(:issue, :confidential)
           note = build(:note, noteable: issue, project: issue.project)
 
           expect(note.confidential?).to be_falsey
@@ -957,7 +1066,7 @@ RSpec.describe Note, feature_category: :team_planning do
       end
 
       it 'is false when a noteable is not confidential' do
-        issue = create(:issue, confidential: false)
+        issue = build_stubbed(:issue, confidential: false)
         note = build(:note, noteable: issue, project: issue.project)
 
         expect(note.confidential?).to be_falsy
@@ -972,7 +1081,7 @@ RSpec.describe Note, feature_category: :team_planning do
 
     context 'when note is confidential' do
       it 'is true even when a noteable is not confidential' do
-        issue = create(:issue, confidential: false)
+        issue = build_stubbed(:issue, confidential: false)
         note = build(:note, :confidential, noteable: issue, project: issue.project)
 
         expect(note.confidential?).to be_truthy
@@ -1252,8 +1361,12 @@ RSpec.describe Note, feature_category: :team_planning do
     end
 
     context 'with a system note' do
-      let(:issue)     { create(:issue, project: create(:project, :repository)) }
-      let(:note)      { create(:system_note, note: "test", noteable: issue, project: issue.project) }
+      let(:issue)     { build_stubbed(:issue, project: build_stubbed(:project)) }
+      let(:note)      { build_stubbed(:system_note, note: "test", noteable: issue, project: issue.project) }
+
+      before do
+        allow(note).to receive(:system_note_metadata).and_return(metadata)
+      end
 
       shared_examples 'system_note_metadata includes note action' do
         it 'delegates to the cross-reference regex' do
@@ -1264,30 +1377,30 @@ RSpec.describe Note, feature_category: :team_planning do
       end
 
       context 'with :label action' do
-        let!(:metadata) { create(:system_note_metadata, note: note, action: :label) }
+        let(:metadata) { build_stubbed(:system_note_metadata, note: note, action: :label) }
 
         it_behaves_like 'system_note_metadata includes note action'
 
         it { expect(note.system_note_with_references?).to be_falsy }
 
         context 'with cross reference label note' do
-          let(:label) { create(:label, project: issue.project) }
-          let(:note) { create(:system_note, note: "added #{label.to_reference} label", noteable: issue, project: issue.project) }
+          let(:label) { build_stubbed(:label, project: issue.project) }
+          let(:note) { build_stubbed(:system_note, note: "added #{label.to_reference} label", noteable: issue, project: issue.project) }
 
           it { expect(note.system_note_with_references?).to be_truthy }
         end
       end
 
       context 'with :milestone action' do
-        let!(:metadata) { create(:system_note_metadata, note: note, action: :milestone) }
+        let(:metadata) { build_stubbed(:system_note_metadata, note: note, action: :milestone) }
 
         it_behaves_like 'system_note_metadata includes note action'
 
         it { expect(note.system_note_with_references?).to be_falsy }
 
         context 'with cross reference milestone note' do
-          let(:milestone) { create(:milestone, project: issue.project) }
-          let(:note) { create(:system_note, note: "added #{milestone.to_reference} milestone", noteable: issue, project: issue.project) }
+          let(:milestone) { build_stubbed(:milestone, project: issue.project) }
+          let(:note) { build_stubbed(:system_note, note: "added #{milestone.to_reference} milestone", noteable: issue, project: issue.project) }
 
           it { expect(note.system_note_with_references?).to be_truthy }
         end
@@ -1372,8 +1485,8 @@ RSpec.describe Note, feature_category: :team_planning do
   describe '#check_for_spam' do
     let_it_be(:project, freeze: false) { create(:project, :public) }
     let_it_be(:group)   { create(:group, :public) }
-    let(:issue)     { create(:issue, project: project) }
-    let(:note)      { create(:note, note: "test", noteable: issue, project: project) }
+    let(:issue)     { build_stubbed(:issue, project: project) }
+    let(:note)      { build_stubbed(:note, note: "test", noteable: issue, project: project) }
     let(:note_text) { 'content changed' }
 
     subject do
@@ -1624,9 +1737,42 @@ RSpec.describe Note, feature_category: :team_planning do
     end
   end
 
+  describe '.internal_supported_for_type?' do
+    using RSpec::Parameterized::TableSyntax
+
+    where(:type, :supported) do
+      nil              | true
+      'Note'           | true
+      'DiscussionNote' | true
+      'DiffNote'       | false
+      'LegacyDiffNote' | false
+    end
+
+    with_them do
+      it { expect(described_class.internal_supported_for_type?(type)).to be(supported) }
+    end
+  end
+
   describe '.simple_sorts' do
     it 'does not contain name sorts' do
       expect(described_class.simple_sorts.grep(/name/)).to be_empty
+    end
+  end
+
+  describe '#merge_requests' do
+    context 'when the note is on a commit' do
+      let(:merge_request) { create(:merge_request) }
+      let(:sha) { merge_request.merge_request_diff.merge_request_diff_commits.last.sha }
+      let(:note) { build(:note_on_commit, project: merge_request.project, commit_id: sha) }
+
+      it 'checks the feature flag with the project as actor' do
+        stub_feature_flags(merge_request_by_commit_sha_without_cross_join: merge_request.project)
+
+        aggregate_failures do
+          expect(note.merge_requests).to contain_exactly(merge_request)
+          expect(note.merge_requests.to_sql).not_to include('merge_request_diffs')
+        end
+      end
     end
   end
 
@@ -1736,8 +1882,8 @@ RSpec.describe Note, feature_category: :team_planning do
       expect(build(:note_on_commit).noteable_ability_name).to eq('commit')
     end
 
-    it 'returns alert_management_alert for an alert note' do
-      expect(build(:note_on_alert).noteable_ability_name).to eq('alert_management_alert')
+    it 'returns alert for an alert note' do
+      expect(build(:note_on_alert).noteable_ability_name).to eq('alert')
     end
 
     it 'returns wiki page for a wiki page note' do
@@ -1862,6 +2008,98 @@ RSpec.describe Note, feature_category: :team_planning do
     end
   end
 
+  context 'with a discussion of several notes' do
+    let_it_be(:merge_request) { create(:merge_request) }
+    let_it_be(:user) { create(:user) }
+    let_it_be_with_reload(:first_note) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project)
+    end
+
+    let_it_be_with_reload(:reply) do
+      create(:discussion_note_on_merge_request, noteable: merge_request, project: merge_request.project,
+        in_reply_to: first_note)
+    end
+
+    describe '.first_note_of_discussion' do
+      it 'returns the first note in one query' do
+        discussion_id = first_note.discussion_id
+
+        expect { described_class.first_note_of_discussion(discussion_id) }.not_to exceed_query_limit(1)
+        expect(described_class.first_note_of_discussion(discussion_id)).to eq(first_note)
+      end
+
+      it 'orders the notes by when they were created' do
+        reply.update!(created_at: first_note.created_at - 1.minute)
+
+        expect(described_class.first_note_of_discussion(first_note.discussion_id)).to eq(reply)
+      end
+
+      it 'returns nil when the discussion does not exist' do
+        expect(described_class.first_note_of_discussion('missing')).to be_nil
+      end
+    end
+
+    describe '#discussion_resolved?' do
+      using RSpec::Parameterized::TableSyntax
+
+      def set_state(note, state)
+        case state
+        when :open then note.update!(resolved_at: nil, resolved_by: nil)
+        when :resolved then note.update!(resolved_at: Time.current, resolved_by: user)
+        when :system then note.update!(system: true, resolved_at: nil, resolved_by: nil)
+        end
+      end
+
+      def notes_queries(&block)
+        ActiveRecord::QueryRecorder.new(&block).log.grep(/FROM "notes"/)
+      end
+
+      where(:first_state, :reply_state, :resolved) do
+        :open     | :open     | false
+        :resolved | :open     | false
+        :open     | :resolved | false
+        :resolved | :resolved | true
+        :resolved | :system   | true
+        :system   | :open     | false
+        :system   | :resolved | true
+        :system   | :system   | false
+      end
+
+      with_them do
+        before do
+          set_state(first_note, first_state)
+          set_state(reply, reply_state)
+        end
+
+        it 'matches the resolved state of the whole thread' do
+          expect(first_note.discussion_resolved?).to be(resolved)
+          expect(described_class.find_discussion(first_note.discussion_id).resolved?).to be(resolved)
+        end
+      end
+
+      it 'does not query the thread when the first note is unresolved' do
+        note = first_note
+
+        expect(notes_queries { note.discussion_resolved? }).to be_empty
+      end
+
+      it 'checks the other notes with one query when the first note is resolved' do
+        set_state(first_note, :resolved)
+        note = first_note
+
+        expect(notes_queries { note.discussion_resolved? }.size).to eq(1)
+      end
+
+      it 'ignores notes on other noteables that share the discussion id' do
+        set_state(first_note, :resolved)
+        set_state(reply, :resolved)
+        create(:discussion_note_on_merge_request, discussion_id: first_note.discussion_id)
+
+        expect(first_note.discussion_resolved?).to be(true)
+      end
+    end
+  end
+
   describe '#references' do
     context 'when part of a discussion' do
       it 'references all earlier notes in the discussion' do
@@ -1957,14 +2195,14 @@ RSpec.describe Note, feature_category: :team_planning do
 
   describe '#parent' do
     it 'returns project for project notes' do
-      project = create(:project)
-      note = create(:note_on_issue, project: project)
+      project = build_stubbed(:project)
+      note = build_stubbed(:note_on_issue, project: project)
 
       expect(note.resource_parent).to eq(project)
     end
 
     it 'returns nil for personal snippet note' do
-      note = create(:note_on_personal_snippet)
+      note = build_stubbed(:note_on_personal_snippet)
 
       expect(note.resource_parent).to be_nil
     end
@@ -2075,6 +2313,28 @@ RSpec.describe Note, feature_category: :team_planning do
       end
     end
 
+    describe '.with_api_search_entity_associations' do
+      let_it_be(:issue_note) { create(:note_on_issue) }
+      let_it_be(:merge_request_note) { create(:note_on_merge_request) }
+      let_it_be(:commit_note) { create(:note_on_commit) }
+
+      subject(:notes) do
+        described_class.id_in([issue_note, merge_request_note, commit_note]).with_api_search_entity_associations.to_a
+      end
+
+      it 'preloads authors for all notes and noteables for non-commit notes', :aggregate_failures do
+        expect(notes).to contain_exactly(issue_note, merge_request_note, commit_note)
+        expect(notes.map { |note| note.association(:author) }).to all(be_loaded)
+        expect(notes.reject(&:for_commit?).map { |note| note.association(:noteable) }).to all(be_loaded)
+      end
+    end
+
+    describe '.inc_duo_relations_for_view', unless: Gitlab.ee? do
+      it 'adds no preloads' do
+        expect(described_class.inc_duo_relations_for_view.preload_values).to be_empty
+      end
+    end
+
     describe '.without_hidden' do
       subject { described_class.without_hidden }
 
@@ -2133,6 +2393,36 @@ RSpec.describe Note, feature_category: :team_planning do
     end
   end
 
+  describe '#hidden?' do
+    subject { note.hidden? }
+
+    # The `:banned` user trait, not `create(:banned_user)`: `#hidden?` reads the
+    # user's state-machine state, and that factory writes only the table row.
+    context 'when the author is banned' do
+      let_it_be(:banned_author) { create(:user, :banned) }
+      let_it_be(:note) { create(:note, author: banned_author) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when the author is not banned' do
+      let_it_be(:note) { create(:note) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when the author has been deleted' do
+      let_it_be(:note) { create(:note) }
+
+      before do
+        allow(note).to receive(:author).and_return(nil)
+      end
+
+      # `false`, not `nil`: the value is serialised into a `boolean` ES field.
+      it { is_expected.to be(false) }
+    end
+  end
+
   describe 'banzai_render_context' do
     let(:project) { build(:project_empty_repo) }
 
@@ -2160,6 +2450,21 @@ RSpec.describe Note, feature_category: :team_planning do
       it 'sets the parent user in the context' do
         expect(context[:user]).to eq(noteable.author)
       end
+    end
+  end
+
+  describe 'reference extraction context' do
+    let_it_be(:work_item_group) { create(:group) }
+    let_it_be(:group_work_item) { create(:work_item, :group_level, namespace: work_item_group) }
+
+    it 'extracts references from a note on a group level work item in the context of its group' do
+      note = create(:note, :on_group_work_item, noteable: group_work_item, note: 'hello')
+
+      expect_next_instance_of(Gitlab::ReferenceExtractor) do |extractor|
+        expect(extractor).to receive(:analyze).with(note.note, hash_including(group: work_item_group)).and_call_original
+      end
+
+      note.all_references(create(:user))
     end
   end
 

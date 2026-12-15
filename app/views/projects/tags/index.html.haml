@@ -4,8 +4,8 @@
 
 - if !@gitaly_unavailable && !@tags.any? && !@search.present?
   -# Empty state - no tags exist
-  - button_text = s_('TagsPage|New tag') if can?(current_user, :admin_tag, @project)
-  - button_link = new_project_tag_path(@project) if can?(current_user, :admin_tag, @project)
+  - button_text = s_('TagsPage|New tag') if can?(current_user, :create_repository_tag, @project)
+  - button_link = new_project_tag_path(@project) if can?(current_user, :create_repository_tag, @project)
 
   = render Pajamas::EmptyStateComponent.new(svg_path: 'illustrations/empty-state/empty-labels-md.svg',
     title: s_('TagsPage|Repository has no tags yet'),
@@ -24,7 +24,7 @@
     description: s_('TagsPage|Tags give the ability to mark specific points in history as being important')) do |c|
     - c.with_actions do
       = link_button_to nil, project_tags_path(@project, rss_url_options), title: _("Tags feed"), class: 'has-tooltip', icon: 'rss'
-      - if can?(current_user, :admin_tag, @project)
+      - if can?(current_user, :create_repository_tag, @project)
         = link_button_to new_project_tag_path(@project), data: { testid: "new-tag-button" }, variant: :confirm do
           = s_('TagsPage|New tag')
 
@@ -44,5 +44,5 @@
           = render partial: 'tag', collection: @tags
         = paginate @tags, theme: 'gitlab'
 
-    - if can?(current_user, :admin_tag, @project)
+    - if can?(current_user, :delete_repository_tag, @project)
       .js-delete-tag-modal

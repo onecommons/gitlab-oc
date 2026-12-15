@@ -21,6 +21,16 @@ RSpec.describe Gitlab::Ci::Trace::Stream, :clean_gitlab_redis_cache, feature_cat
     it { is_expected.to delegate_method(:valid?).to(:stream).as(:present?) }
   end
 
+  describe '#archived?' do
+    it 'is false by default' do
+      expect(described_class.new { nil }.archived?).to be(false)
+    end
+
+    it 'is true when the stream reads an archived trace' do
+      expect(described_class.new(archived: true) { nil }.archived?).to be(true)
+    end
+  end
+
   describe '#limit' do
     shared_examples_for 'limits' do
       it 'if size is larger we start from beginning' do
@@ -592,6 +602,42 @@ RSpec.describe Gitlab::Ci::Trace::Stream, :clean_gitlab_redis_cache, feature_cat
         it { is_expected.to eq('65') }
       end
 
+      context 'using a regex with alternate captures' do
+        let(:regex) { 'Coverage: (\d+\.\d+)\%|Total coverage: (\d+)\%' }
+
+        context 'when the first alternative matches' do
+          let(:data) { 'Coverage: 98.29%' }
+
+          it { is_expected.to eq('98.29') }
+        end
+
+        context 'when the last alternative matches' do
+          let(:data) { 'Total coverage: 65%' }
+
+          it { is_expected.to eq('65') }
+        end
+      end
+
+      context 'using a regex that can match without capturing' do
+        let(:regex) { 'Coverage: (\d+\.\d+)\%|coverage reported' }
+
+        context 'when nothing is captured' do
+          let(:data) { 'coverage reported' }
+
+          it 'returns nil without tracking an error' do
+            expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+            is_expected.to be_nil
+          end
+        end
+
+        context 'when an earlier line captures a value' do
+          let(:data) { "Coverage: 98.29%\ncoverage reported\n" }
+
+          it { is_expected.to eq('98.29') }
+        end
+      end
+
       context 'malicious regexp' do
         let(:data) { malicious_text }
         let(:regex) { malicious_regexp_re2 }
@@ -674,6 +720,8 @@ RSpec.describe Gitlab::Ci::Trace::Stream, :clean_gitlab_redis_cache, feature_cat
     end
 
     context 'when stream is ChunkedIO' do
+      include ChunkedIOHelpers
+
       let(:stream) do
         described_class.new do
           Gitlab::Ci::Trace::ChunkedIO.new(build).tap do |chunked_io|
@@ -684,6 +732,31 @@ RSpec.describe Gitlab::Ci::Trace::Stream, :clean_gitlab_redis_cache, feature_cat
       end
 
       it_behaves_like 'extract_coverages'
+
+      context 'when the first line spans the whole trace' do
+        let(:chunk_size) { 4.kilobytes }
+        let(:tail) { "\n(98.29%) covered\n" }
+        let(:data) { ('a' * ((5 * chunk_size) - tail.bytesize)) + tail }
+        let(:regex) { '\(\d+.\d+\%\) covered' }
+
+        # A ChunkedIO caches the chunks it writes, so read through a fresh one to
+        # make every chunk it visits a fetch.
+        let(:stream) { described_class.new { Gitlab::Ci::Trace::ChunkedIO.new(build) } }
+
+        before do
+          stub_buffer_size(chunk_size)
+
+          Gitlab::Ci::Trace::ChunkedIO.new(build) { |chunked_io| chunked_io.write(data) }
+        end
+
+        it 'fetches only the header chunk and the tail chunk' do
+          stream # open the reader up front, so its size lookup is not recorded
+
+          recorder = ActiveRecord::QueryRecorder.new { is_expected.to eq('98.29') }
+
+          expect(recorder.log.grep(/ci_build_trace_chunks/).size).to eq(2)
+        end
+      end
     end
 
     context 'when stream is HttpIO' do
@@ -712,6 +785,23 @@ RSpec.describe Gitlab::Ci::Trace::Stream, :clean_gitlab_redis_cache, feature_cat
       end
 
       it_behaves_like 'extract_coverages'
+
+      context 'when the first line spans the whole trace' do
+        let(:chunk_size) { 4.kilobytes }
+        let(:tail) { "\n(98.29%) covered\n" }
+        let(:data) { ('a' * ((5 * chunk_size) - tail.bytesize)) + tail }
+        let(:regex) { '\(\d+.\d+\%\) covered' }
+
+        before do
+          stub_const('Gitlab::HttpIO::BUFFER_SIZE', chunk_size)
+        end
+
+        it 'reads only the header prefix and the tail chunk' do
+          is_expected.to eq('98.29')
+
+          expect(WebMock).to have_requested(:get, url).twice
+        end
+      end
     end
 
     context 'when extraction raises' do

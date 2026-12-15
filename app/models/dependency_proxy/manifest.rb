@@ -5,7 +5,6 @@ class DependencyProxy::Manifest < ApplicationRecord
   include ObjectStorable
   include TtlExpirable
   include Packages::Destructible
-  include EachBatch
   include UpdateNamespaceStatistics
 
   belongs_to :group

@@ -10,13 +10,15 @@ class GraphqlController < ApplicationController
     # ApplicationController has similar rescues but we declare these again here because the
     # `rescue_from StandardError` above would prevent these from bubbling up to ApplicationController.
     # These also return errors in a JSON format similar to GraphQL errors.
-    ActionController::InvalidAuthenticityToken => { status: :unprocessable_entity },
+    ActionController::InvalidAuthenticityToken => { status: :unprocessable_entity, track: false },
 
     # Domain errors -> 422
-    Gitlab::Graphql::Variables::Invalid => { status: :unprocessable_entity },
-    Gitlab::Graphql::Errors::ArgumentError => { status: :unprocessable_entity },
+    Gitlab::Graphql::Variables::Invalid => { status: :unprocessable_entity, track: false },
+    Gitlab::Graphql::Errors::ArgumentError => { status: :unprocessable_entity, track: false },
     Issuables::GroupMembersFilterable::TooManyGroupMembersError => { status: :unprocessable_entity },
     Issuables::GroupMembersFilterable::TooManyAssignedIssuesError => { status: :unprocessable_entity },
+
+    Gitlab::Current::Organization::UnknownOrganizationError => { status: :not_found, track: false },
 
     # Auth errors
     Gitlab::Auth::RestrictedLanguageServerClientError => { status: :unauthorized },
@@ -24,10 +26,17 @@ class GraphqlController < ApplicationController
 
     # # Other errors
     Gitlab::Auth::TooManyIps => { status: :forbidden },
-    RateLimitedService::RateLimitedError => { status: :too_many_requests },
+    RateLimitedService::RateLimitedError => { status: :too_many_requests, track: false },
+    ClickHouse::QueryLimiting::UserBudget::ExceededError => { status: :too_many_requests, track: false },
     Gitlab::Git::ResourceExhaustedError => { status: :service_unavailable },
-    Gitlab::Graphql::Errors::OrganizationReadOnlyError => { status: :service_unavailable },
+    # Time-bounded blocks are retryable (503 + Retry-After); indefinite blocks are not (403).
+    Gitlab::Graphql::Errors::TimeBoundedOrganizationMaintenanceModeError => { status: :service_unavailable },
+    Gitlab::Graphql::Errors::IndefiniteOrganizationMaintenanceModeError => { status: :forbidden },
     ActiveRecord::QueryAborted => { status: :service_unavailable },
+    ActiveRecord::ConnectionFailed => {
+      status: :service_unavailable,
+      custom_message: 'Database connection failed. Please retry the request.'
+    },
     ActiveRecord::QueryCanceled => {
       status: :service_unavailable,
       custom_message: 'Request timed out. Please try a less complex query or a smaller set of records.'
@@ -45,11 +54,15 @@ class GraphqlController < ApplicationController
     current_user.nil? || sessionless_user? || !any_mutating_query?
   }
   skip_before_action :check_two_factor_requirement, if: -> { sessionless_user? }
-  # GraphQL handles read-only enforcement per-operation in
-  # #disallow_mutations_for_organization_read_only: all GraphQL traffic is POST,
-  # so the generic write-method check from EnforcesReadOnlyOrganization would
-  # block read queries too.
-  skip_before_action :enforce_read_only_organization
+  # Rails resolves the format to HTML when a client sends no `Accept` header, or a browser-like
+  # one without `X-Requested-With`, so this JSON-only controller would otherwise build the `gon`
+  # variables for a page it never renders.
+  skip_before_action :add_gon_variables
+  # GraphQL handles maintenance-mode enforcement in
+  # #disallow_requests_for_organization_maintenance_mode so the error is returned
+  # as a GraphQL-shaped response instead of the generic HTML/JSON error from
+  # EnforcesOrganizationMaintenanceMode.
+  skip_before_action :enforce_organization_maintenance_mode
 
   # Header can be passed by tests to disable SQL query limits.
   DISABLE_SQL_QUERY_LIMIT_HEADER = 'HTTP_X_GITLAB_DISABLE_SQL_QUERY_LIMIT'
@@ -80,14 +93,13 @@ class GraphqlController < ApplicationController
 
   EXTENDED_MAX_QUERY_SIZE = 12_000
 
-  # The query string of a standard IntrospectionQuery, used to compare incoming requests for caching
-  CACHED_INTROSPECTION_QUERY_STRING = CachedIntrospectionQuery.query_string
   INTROSPECTION_QUERY_OPERATION_NAME = 'IntrospectionQuery'
 
   # must come first: current_user is set up here
   prepend_before_action { authenticate_sessionless_user!(:graphql_api) }
 
   before_action :authorize_access_api!
+  before_action :disallow_requests_for_organization_maintenance_mode
   before_action(only: [:execute]) { check_dpop! }
   before_action :set_graphql_caller_id, only: [:execute]
   before_action :set_user_last_activity
@@ -102,7 +114,6 @@ class GraphqlController < ApplicationController
   before_action :enforce_language_server_restrictions
 
   before_action :disallow_mutations_for_get
-  before_action :disallow_mutations_for_organization_read_only
 
   # Since we deactivate authentication from the main ApplicationController and
   # defer it to :authorize_access_api!, we need to override the bypass session
@@ -150,19 +161,29 @@ class GraphqlController < ApplicationController
 
   def handle_exception(exception)
     @exception_object = exception
-    http_status = ERROR_STATUS_MAP.dig(exception.class, :status)
-    custom_message = ERROR_STATUS_MAP.dig(exception.class, :custom_message)
+    error_config = error_status_config(exception)
+    http_status = error_config[:status]
+    custom_message = error_config[:custom_message]
 
     response.headers.merge!(exception.headers) if exception.respond_to?(:headers)
 
     # For exceptions that support logging of the request
     exception.try(:log_request, request, current_user)
 
-    log_exception(exception)
+    # Client errors (`track: false`) are rendered without reporting them to error tracking.
+    log_exception(exception) unless error_config[:track] == false
 
     return handle_internal_error(exception) if http_status.nil? || http_status == :internal
 
     render_error(custom_message || exception.message, status: http_status)
+  end
+
+  # Uses the closest mapped ancestor, so a subclass of a mapped error
+  # (for example ActiveRecord::ConnectionFailed) keeps its status.
+  def error_status_config(exception)
+    mapped_class = exception.class.ancestors.find { |klass| ERROR_STATUS_MAP.key?(klass) }
+
+    ERROR_STATUS_MAP.fetch(mapped_class, {})
   end
 
   def check_dpop!
@@ -170,7 +191,7 @@ class GraphqlController < ApplicationController
     return unless current_user && Feature.enabled?(:dpop_authentication, current_user)
 
     token = extract_personal_access_token
-    return unless PersonalAccessToken.find_by_token(token.to_s) # The token is not PAT, exit early
+    return unless personal_access_token_for(token.to_s) # The token is not PAT, exit early
 
     # For authenticated requests we check if the user has DPoP enabled
     ::Auth::DpopAuthenticationService.new(current_user: current_user,
@@ -206,7 +227,9 @@ class GraphqlController < ApplicationController
 
   def permitted_standalone_query_params
     params.permit(:query, :operationName, :remove_deprecated, variables: {}).tap do |permitted_params|
-      permitted_params[:variables] = params[:variables]
+      # GraphQL variables may be a JSON-encoded String, which `permit(variables: {})` would drop.
+      # Read the raw value to preserve both Hash and String forms.
+      permitted_params[:variables] = params[:variables] # rubocop:disable Rails/StrongParams -- see comment above
     end
   end
 
@@ -221,15 +244,21 @@ class GraphqlController < ApplicationController
     raise ::Gitlab::Graphql::Errors::ArgumentError, "Mutations are forbidden in #{request.request_method} requests"
   end
 
-  def disallow_mutations_for_organization_read_only
-    return unless any_mutating_query?
-
+  # Blocks all operations, including read queries: HTTP verb and operation type
+  # are unreliable proxies for "no write"
+  # (https://gitlab.com/gitlab-org/gitlab/-/issues/607966).
+  def disallow_requests_for_organization_maintenance_mode
     organization = ::Current.organization
-    return unless organization&.read_only?
-    return unless Feature.enabled?(:organization_read_only_enforcement, organization)
+    return unless organization&.under_maintenance?
 
-    raise ::Gitlab::Graphql::Errors::OrganizationReadOnlyError,
-      "Mutations are forbidden because the organization is in read-only mode"
+    if organization.maintenance_time_bounded?
+      raise ::Gitlab::Graphql::Errors::TimeBoundedOrganizationMaintenanceModeError.new(
+        organization.maintenance_message,
+        headers: { 'Retry-After' => ::Organizations::Organization::MAINTENANCE_MODE_RETRY_AFTER_SECONDS.to_s })
+    else
+      raise ::Gitlab::Graphql::Errors::IndefiniteOrganizationMaintenanceModeError,
+        organization.maintenance_message
+    end
   end
 
   def limit_query_size
@@ -247,6 +276,13 @@ class GraphqlController < ApplicationController
     end
   end
 
+  # Queries and mutations are both POST application/json, so the HTTP verb and format
+  # cannot tell them apart; key on the operation type instead.
+  override :data_fetch?
+  def data_fetch?
+    !any_mutating_query?
+  end
+
   def any_mutating_query?
     if multiplex?
       multiplex_param.any? { |q| mutation?(q[:query], q[:operationName]) }
@@ -254,6 +290,7 @@ class GraphqlController < ApplicationController
       mutation?(query)
     end
   end
+  strong_memoize_attr :any_mutating_query?
 
   def mutation?(query_string, operation_name = permitted_params[:operationName])
     parsed = GraphQL.parse(query_string)
@@ -279,7 +316,6 @@ class GraphqlController < ApplicationController
   # is a Prometheus label (endpoint_id) and is forwarded to Gitaly. Multiplex requests
   # have no single operation, so they keep the base caller_id.
   def set_graphql_caller_id
-    return unless Feature.enabled?(:graphql_caller_id_with_operation_name, Feature.current_request)
     return if multiplex?
 
     operation = ::Gitlab::Graphql::KnownOperations.default.from_operation_name(permitted_params[:operationName])
@@ -361,7 +397,7 @@ class GraphqlController < ApplicationController
 
     additional_properties = {
       label: graphql_operation_name,
-      pat_type: token_info[:pat_type],
+      pat_type: token_info[:token_granularity],
       response_code: response.status
     }
 
@@ -444,7 +480,7 @@ class GraphqlController < ApplicationController
   # #permitted_params itself calls #multiplex? to decide which permit set to use,
   # so reading #permitted_params here would create infinite recursion.
   def multiplex?
-    params[:_json].is_a?(Array)
+    params[:_json].is_a?(Array) # rubocop:disable Rails/StrongParams -- routing check, see comment above
   end
 
   def authorize_access_api!
@@ -465,7 +501,7 @@ class GraphqlController < ApplicationController
   end
 
   def render_error(message, status: 500, raised_at: nil)
-    error = { errors: [message: message] }
+    error = { errors: [{ message: message }] }
     error[:errors].first['raisedAt'] = raised_at if raised_at
 
     render json: error, status: status
@@ -517,8 +553,15 @@ class GraphqlController < ApplicationController
     else
       query.include?('__schema') ||
         (query.include?('__type') && query.exclude?('__typename')) ||
-        graphql_query_object.selected_operation_name == INTROSPECTION_QUERY_OPERATION_NAME
+        named_introspection_query?
     end
+  end
+
+  # An operation can only be named IntrospectionQuery if the document text contains that name, so the
+  # string check keeps the throw-away query object (an extra parse of the document) out of the common case.
+  def named_introspection_query?
+    query.include?(INTROSPECTION_QUERY_OPERATION_NAME) &&
+      graphql_query_object.selected_operation_name == INTROSPECTION_QUERY_OPERATION_NAME
   end
 
   def graphql_query_object

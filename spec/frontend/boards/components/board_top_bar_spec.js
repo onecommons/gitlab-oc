@@ -45,7 +45,6 @@ describe('BoardTopBar', () => {
       propsData: {
         boardId: 'gid://gitlab/Board/1',
         isSwimlanesOn: false,
-        addColumnFormVisible: false,
         filters: {},
       },
       provide: {
@@ -101,6 +100,13 @@ describe('BoardTopBar', () => {
     it('emits set-filters when set-filters is emitted by filtered search', () => {
       wrapper.findComponent(IssueBoardFilteredSearch).vm.$emit('set-filters');
       expect(wrapper.emitted('set-filters')).toHaveLength(1);
+    });
+
+    it('emits submit-filters when submit-filters is emitted by filtered search', () => {
+      wrapper
+        .findComponent(IssueBoardFilteredSearch)
+        .vm.$emit('submit-filters', { milestoneTitle: 'v1' });
+      expect(wrapper.emitted('submit-filters')).toEqual([[{ milestoneTitle: 'v1' }]]);
     });
 
     it('emits update-board when update-board is emitted by boards selector', () => {

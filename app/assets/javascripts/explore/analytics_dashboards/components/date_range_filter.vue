@@ -1,7 +1,16 @@
 <script>
-import { GlCollapsibleListbox, GlDaterangePicker, GlIcon, GlTooltipDirective } from '@gitlab/ui';
-import { n__, s__ } from '~/locale';
-import { dateRangeOptionToFilter, getDateRangeOption } from './utils';
+import {
+  GlBadge,
+  GlCollapsibleListbox,
+  GlDaterangePicker,
+  GlIcon,
+  GlTooltipDirective,
+} from '@gitlab/ui';
+import { getCurrentUtcDate, nDaysBefore } from '~/lib/utils/datetime_utility';
+import { createDateTimeFormat, n__ } from '~/locale';
+import { dateRangeFilterToUtc, dateRangeOptionToFilter, getDateRangeOption } from './utils';
+import DashboardFilterToggle from './dashboard_filter_toggle.vue';
+import dashboardFilterThemeMixin from './dashboard_filter_theme_mixin';
 import {
   TODAY,
   DATE_RANGE_OPTIONS,
@@ -13,6 +22,8 @@ import {
 export default {
   name: 'AnalyticsDashboardsDateRangeFilter',
   components: {
+    GlBadge,
+    DashboardFilterToggle,
     GlCollapsibleListbox,
     GlDaterangePicker,
     GlIcon,
@@ -20,6 +31,7 @@ export default {
   directives: {
     GlTooltip: GlTooltipDirective,
   },
+  mixins: [dashboardFilterThemeMixin],
   props: {
     defaultOption: {
       type: String,
@@ -37,6 +49,12 @@ export default {
       default: null,
     },
     dateRangeLimit: {
+      type: Number,
+      required: false,
+      default: 0,
+    },
+    // How many days back a custom range can start. 0 means no limit.
+    dateRangeHistoryLimit: {
       type: Number,
       required: false,
       default: 0,
@@ -60,7 +78,12 @@ export default {
       get() {
         return { startDate: this.startDate, endDate: this.endDate };
       },
+      // GlDaterangePicker emits each bound as the user picks it, so a custom range arrives
+      // half filled. A panel would fill the missing bound with a default and query a window
+      // nobody asked for, so hold the change until both are set.
       set({ startDate, endDate }) {
+        if (!startDate || !endDate) return;
+
         this.$emit(
           'change',
           dateRangeOptionToFilter({
@@ -71,15 +94,38 @@ export default {
         );
       },
     },
-    tooltip() {
-      if (this.dateRangeLimit) {
-        return n__(
-          'Analytics|Dates and times are displayed in the UTC timezone. Date range is limited to %d day.',
-          'Analytics|Dates and times are displayed in the UTC timezone. Date range is limited to %d days.',
-          this.dateRangeLimit,
-        );
-      }
-      return s__('Analytics|Dates and times are displayed in the UTC timezone.');
+    minDate() {
+      if (!this.dateRangeHistoryLimit) return null;
+
+      // The picker works in local days, so start from the UTC calendar day at local midnight.
+      return nDaysBefore(getCurrentUtcDate(), this.dateRangeHistoryLimit);
+    },
+    showDateRangeLimit() {
+      return Boolean(this.selectedItem.showDateRangePicker && this.dateRangeLimit);
+    },
+    dateRangeLimitText() {
+      return n__(
+        'Analytics|Limited to %d day',
+        'Analytics|Limited to %d days',
+        this.dateRangeLimit,
+      );
+    },
+    // The presets are already whole UTC days, but a custom range is picked in local time.
+    displayedDateRange() {
+      if (!this.selectedItem.showDateRangePicker) return this.selectedItem;
+
+      return dateRangeFilterToUtc(
+        dateRangeOptionToFilter({ ...this.selectedItem, ...this.dateRange }),
+      );
+    },
+    dateRangeText() {
+      const { startDate, endDate } = this.displayedDateRange;
+      if (!startDate || !endDate) return '';
+
+      return createDateTimeFormat({ dateStyle: 'medium', timeZone: 'UTC' }).formatRange(
+        startDate,
+        endDate,
+      );
     },
     dropdownItems() {
       return this.options
@@ -99,8 +145,6 @@ export default {
       if (!showDateRangePicker && startDate && endDate) {
         this.dateRange = { startDate, endDate };
       }
-
-      this.showDateRangePicker = showDateRangePicker;
     },
   },
   DATE_RANGE_OPTIONS,
@@ -112,33 +156,68 @@ export default {
   <div
     data-testid="dashboard-filters-date-range"
     class="gl-flex gl-w-full gl-gap-3 @sm/panel:gl-w-auto @sm/panel:gl-flex-row"
-    :class="{ 'gl-flex-col': selectedItem.showDateRangePicker }"
+    :class="{
+      'gl-flex-col': selectedItem.showDateRangePicker,
+      '@sm/panel:gl-items-start': softChrome,
+      '@sm/panel:gl-items-end': !softChrome,
+    }"
   >
-    <gl-collapsible-listbox
-      class="gl-w-full @sm/panel:gl-w-auto"
-      :items="dropdownItems"
-      :selected="selectedItem.key"
-      @select="selectItem($event)"
+    <component :is="filterWrapper" class="gl-mb-0">
+      <template #label>
+        {{ s__('AnalyticsDashboards|Date range') }}
+        <gl-icon
+          v-gl-tooltip
+          :title="s__('Analytics|Dates and times are displayed in the UTC timezone.')"
+          name="information-o"
+          variant="subtle"
+        />
+      </template>
+      <gl-collapsible-listbox
+        class="gl-w-full @sm/panel:gl-w-auto"
+        :items="dropdownItems"
+        :selected="selectedItem.key"
+        @select="selectItem($event)"
+      >
+        <template v-if="softChrome" #toggle="{ accessibilityAttributes }">
+          <dashboard-filter-toggle
+            :label="s__('AnalyticsDashboards|Period')"
+            :value="selectedItem.text"
+            :accessibility-attributes="accessibilityAttributes"
+          />
+        </template>
+      </gl-collapsible-listbox>
+    </component>
+    <gl-daterange-picker
+      v-if="selectedItem.showDateRangePicker"
+      v-model="dateRange"
+      :default-start-date="dateRange.startDate"
+      :default-end-date="dateRange.endDate"
+      :default-min-date="minDate"
+      :default-max-date="$options.TODAY"
+      :max-date-range="dateRangeLimit"
+      :to-label="__('To')"
+      :from-label="__('From')"
+      :label-class="softChrome ? 'gl-sr-only' : ''"
+      start-picker-class="gl-flex-col @sm:gl-gap-y-0"
+      end-picker-class="gl-flex-col @sm:gl-gap-y-0"
+      same-day-selection
     />
-    <div class="gl-flex gl-gap-3">
-      <gl-daterange-picker
-        v-if="selectedItem.showDateRangePicker"
-        v-model="dateRange"
-        :default-start-date="dateRange.startDate"
-        :default-end-date="dateRange.endDate"
-        :default-max-date="$options.TODAY"
-        :max-date-range="dateRangeLimit"
-        :to-label="__('To')"
-        :from-label="__('From')"
-        same-day-selection
-      />
+    <div
+      v-if="dateRangeText || showDateRangeLimit"
+      class="gl-flex gl-min-h-7 gl-flex-wrap gl-items-center gl-gap-3"
+    >
+      <span v-if="dateRangeText" data-testid="date-range-text">{{ dateRangeText }}</span>
       <gl-icon
+        v-if="softChrome"
         v-gl-tooltip
-        :title="tooltip"
+        :title="s__('Analytics|Dates and times are displayed in the UTC timezone.')"
         name="information-o"
-        class="gl-mb-3 gl-min-w-5 gl-self-end"
         variant="subtle"
+        data-testid="date-range-utc-icon"
       />
+      <gl-badge v-if="showDateRangeLimit" variant="info" icon="information-o">
+        {{ dateRangeLimitText }}
+      </gl-badge>
     </div>
   </div>
 </template>

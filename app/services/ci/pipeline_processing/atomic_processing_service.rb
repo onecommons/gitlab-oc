@@ -17,6 +17,9 @@ module Ci
         @collection = AtomicProcessingService::StatusCollection.new(
           pipeline, observe_processing_delay: @observe_processing_delay
         )
+        @preload_processable_job_users = Feature.enabled?(
+          :ci_atomic_processing_preload_processable_job_users, pipeline.project
+        )
       end
 
       def execute
@@ -59,7 +62,14 @@ module Ci
       end
 
       def update_stages!
-        pipeline.stages.ordered.each { |stage| update_stage!(stage) }
+        stages = pipeline.stages.ordered.to_a
+        # Saving a stage validates its project; share the pipeline's instance
+        # instead of loading one per stage.
+        ActiveRecord::Associations::Preloader.new(
+          records: stages, associations: :project, available_records: [project]
+        ).call
+
+        stages.each { |stage| update_stage!(stage) }
       end
 
       def update_stage!(stage)
@@ -69,7 +79,20 @@ module Ci
       end
 
       def sorted_update_stage!(stage)
-        ordered_jobs(stage).each { |job| update_job!(job) }
+        jobs = ordered_jobs(stage)
+        preload_processable_job_users(jobs) if @preload_processable_job_users
+        jobs.each { |job| update_job!(job) }
+      end
+
+      # A job that becomes processable only after an earlier job of the same stage
+      # is processed is not preloaded; it loads its user when used.
+      def preload_processable_job_users(jobs)
+        processable_jobs = jobs.select { |job| previous_jobs_completed?(job) }
+        return if processable_jobs.empty?
+
+        ActiveRecord::Associations::Preloader.new(
+          records: processable_jobs, associations: :user, available_records: [pipeline.user].compact
+        ).call
       end
 
       def ordered_jobs(stage)
@@ -141,6 +164,10 @@ module Ci
         # update internal representation of job
         # to make the status change of job to be taken into account during further processing
         @collection.set_job_status(job.id, job.status, job.lock_version, job.finished_at)
+      end
+
+      def previous_jobs_completed?(job)
+        Ci::HasStatus::COMPLETED_STATUSES.include?(status_of_previous_jobs(job))
       end
 
       def status_of_previous_jobs(job)

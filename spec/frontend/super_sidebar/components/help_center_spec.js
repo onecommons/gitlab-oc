@@ -6,26 +6,12 @@ import WhatsNewForYouMenuItem from '~/whats_new/components/whats_new_for_you_men
 import { helpPagePath } from '~/helpers/help_page_helper';
 import { FORUM_URL, PROMO_URL, CONTRIBUTE_URL } from '~/constants';
 import { mockTracking } from 'helpers/tracking_helper';
-import { stubExperiments } from 'helpers/experimentation_helper';
 import HelpCenterUpgradeSubscription from 'ee_component/super_sidebar/components/help_center_upgrade_subscription.vue';
-import { sidebarData } from '../mock_data';
+import { sidebarData, loggedOutSidebarData } from '../mock_data';
 
 describe('HelpCenter component', () => {
   let wrapper;
   let trackingSpy;
-  let origGl;
-
-  beforeEach(() => {
-    origGl = window.gl;
-    window.gl = { ...window.gl, experiments: {} };
-  });
-
-  afterEach(() => {
-    window.gl = origGl;
-  });
-
-  const GlEmoji = { template: '<img/>' };
-
   const findDropdown = () => wrapper.findComponent(GlDisclosureDropdown);
   const findAllGroups = () => wrapper.findAllComponents(GlDisclosureDropdownGroup);
   const findDropdownGroup = (i = 0) => findAllGroups().at(i);
@@ -37,7 +23,7 @@ describe('HelpCenter component', () => {
   const createWrapper = (sidebarDataOverride = sidebarData, provide = {}) => {
     wrapper = mountExtended(HelpCenter, {
       propsData: { sidebarData: sidebarDataOverride },
-      stubs: { GlEmoji, HelpCenterUpgradeSubscription: true },
+      stubs: { HelpCenterUpgradeSubscription: true },
       provide: {
         isSaas: false,
         isIconOnly: false,
@@ -56,7 +42,7 @@ describe('HelpCenter component', () => {
   };
 
   const PRIVACY_HELP_ITEM = {
-    text: HelpCenter.i18n.privacy,
+    text: 'Privacy statement',
     href: `${PROMO_URL}/privacy`,
     extraAttrs: trackingAttrs('privacy'),
   };
@@ -64,37 +50,37 @@ describe('HelpCenter component', () => {
   const getDefaultHelpItems = (customSidebarData = sidebarData) => [
     { text: HelpCenter.i18n.help, href: helpPagePath(), extraAttrs: trackingAttrs('help') },
     {
-      text: HelpCenter.i18n.support,
+      text: 'Support',
       href: customSidebarData.support_path,
       extraAttrs: trackingAttrs('support'),
     },
     {
-      text: HelpCenter.i18n.docs,
+      text: 'GitLab documentation',
       href: '/help/docs',
       extraAttrs: trackingAttrs('gitlab_documentation'),
     },
     {
-      text: HelpCenter.i18n.university,
+      text: 'GitLab University',
       href: 'https://university.gitlab.com',
       extraAttrs: trackingAttrs('gitlab_university'),
     },
     {
-      text: HelpCenter.i18n.plans,
+      text: 'Compare GitLab plans',
       href: customSidebarData.compare_plans_url,
       extraAttrs: trackingAttrs('compare_gitlab_plans'),
     },
     {
-      text: HelpCenter.i18n.forum,
+      text: 'GitLab community forum',
       href: FORUM_URL,
       extraAttrs: trackingAttrs('community_forum'),
     },
     {
-      text: HelpCenter.i18n.contribute,
+      text: 'Contribute to GitLab',
       href: CONTRIBUTE_URL,
       extraAttrs: trackingAttrs('contribute_to_gitlab'),
     },
     {
-      text: HelpCenter.i18n.feedback,
+      text: 'Provide feedback',
       href: `${PROMO_URL}/submit-feedback`,
       extraAttrs: trackingAttrs('submit_feedback'),
     },
@@ -109,7 +95,7 @@ describe('HelpCenter component', () => {
       expect(findDropdownGroup(0).props('group').items).toEqual(getDefaultHelpItems());
 
       expect(findDropdownGroup(1).props('group').items).toEqual([
-        expect.objectContaining({ text: HelpCenter.i18n.shortcuts }),
+        expect.objectContaining({ text: 'Keyboard shortcuts' }),
       ]);
     });
 
@@ -138,7 +124,7 @@ describe('HelpCenter component', () => {
         createWrapper(customSidebarData);
 
         const helpItems = findDropdownGroup(0).props('group').items;
-        const plansItem = helpItems.find((item) => item.text === HelpCenter.i18n.plans);
+        const plansItem = helpItems.find((item) => item.text === 'Compare GitLab plans');
 
         expect(plansItem.href).toBe('/custom/billing/path');
       });
@@ -147,7 +133,7 @@ describe('HelpCenter component', () => {
         createWrapper();
 
         const helpItems = findDropdownGroup(0).props('group').items;
-        const plansItem = helpItems.find((item) => item.text === HelpCenter.i18n.plans);
+        const plansItem = helpItems.find((item) => item.text === 'Compare GitLab plans');
 
         expect(plansItem.href).toBe(sidebarData.compare_plans_url);
       });
@@ -164,7 +150,7 @@ describe('HelpCenter component', () => {
       it('shows version information as first item', () => {
         expect(findDropdownGroup(0).props('group').items).toEqual([
           {
-            text: HelpCenter.i18n.version,
+            text: 'Your GitLab version',
             href: helpPagePath('update/_index.md'),
             version: '16.0',
             extraAttrs: trackingAttrs('version_help_dropdown'),
@@ -185,7 +171,7 @@ describe('HelpCenter component', () => {
         expect(findDropdownGroup(0).props('group').items).toEqual([
           ...getDefaultHelpItems(customSidebarData),
           expect.objectContaining({
-            text: HelpCenter.i18n.terms,
+            text: 'Terms and privacy',
             href: '/-/users/terms',
             extraAttrs: {
               ...trackingAttrs('terms'),
@@ -267,64 +253,22 @@ describe('HelpCenter component', () => {
   });
 
   describe("What's new for you", () => {
-    describe('when not in the candidate variant', () => {
-      it('renders WhatsNewForYouMenuItem with help_menu placement (no experiment data)', () => {
-        createWrapper();
+    describe('when logged out', () => {
+      it('renders WhatsNewForYouMenuItem with help_menu placement', () => {
+        createWrapper(loggedOutSidebarData);
         const item = findWhatsNewForYouMenuItem();
+
         expect(item.exists()).toBe(true);
         expect(item.props('placement')).toBe('help_menu');
-        expect(item.props('sidebarData')).toBe(sidebarData);
-      });
-
-      it('renders the item when explicitly in control variant', () => {
-        stubExperiments({ whats_new_placement: 'control' });
-        createWrapper();
-        expect(findWhatsNewForYouMenuItem().exists()).toBe(true);
-      });
-
-      it('fires the render tracking event when the dropdown is opened', () => {
-        createWrapper();
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.objectContaining({ property: 'help_menu' }),
-        );
+        expect(item.props('trackingProperty')).toBe('nav_help_menu');
+        expect(item.props('sidebarData')).toBe(loggedOutSidebarData);
       });
     });
 
-    describe('when in the candidate variant', () => {
-      beforeEach(() => {
-        stubExperiments({ whats_new_placement: 'candidate' });
-        createWrapper();
-      });
-
+    describe('when logged in', () => {
       it('does not render WhatsNewForYouMenuItem in the help menu', () => {
+        createWrapper();
         expect(findWhatsNewForYouMenuItem().exists()).toBe(false);
-      });
-
-      it('does not fire the render tracking event when the dropdown is opened', () => {
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).not.toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.anything(),
-        );
-      });
-    });
-
-    describe('when display_whats_new is false', () => {
-      beforeEach(() => {
-        createWrapper({ ...sidebarData, display_whats_new: false });
-      });
-
-      it('does not fire the render tracking event when the dropdown is opened', () => {
-        findDropdown().vm.$emit('shown');
-        expect(trackingSpy).not.toHaveBeenCalledWith(
-          undefined,
-          'render_whats_new_for_you_menu_item',
-          expect.anything(),
-        );
       });
     });
   });

@@ -22,6 +22,9 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     it { is_expected.to allow_value(true, false).for(:terraform_module_duplicates_allowed) }
     it { is_expected.not_to allow_value(nil).for(:terraform_module_duplicates_allowed) }
     it { is_expected.to validate_length_of(:terraform_module_duplicate_exception_regex).is_at_most(255) }
+    it { is_expected.to allow_value(true, false).for(:rubygems_duplicates_allowed) }
+    it { is_expected.not_to allow_value(nil).for(:rubygems_duplicates_allowed) }
+    it { is_expected.to validate_length_of(:rubygems_duplicate_exception_regex).is_at_most(255) }
 
     describe 'regex values' do
       # `freeze: false` is required in this spec: one or more `let_it_be` subjects
@@ -36,7 +39,9 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
       valid_regexps = %w[SNAPSHOT .* v.+ v10.1.* (?:v.+|SNAPSHOT|TEMP)]
       invalid_regexps = ['[', '(?:v.+|SNAPSHOT|TEMP']
 
-      %i[maven_duplicate_exception_regex generic_duplicate_exception_regex nuget_duplicate_exception_regex].each do |attribute|
+      %i[
+        maven_duplicate_exception_regex generic_duplicate_exception_regex nuget_duplicate_exception_regex
+      ].each do |attribute|
         valid_regexps.each do |valid_regexp|
           it { is_expected.to allow_value(valid_regexp).for(attribute) }
         end
@@ -79,7 +84,8 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
         it { is_expected.to eq([package_settings]) }
       end
 
-      context 'when terraform_module_duplicates_allowed is false and terraform_module_duplicate_exception_regex is empty' do
+      context 'when terraform_module_duplicates_allowed is false ' \
+        'and terraform_module_duplicate_exception_regex is empty' do
         before do
           package_settings.update_columns(
             terraform_module_duplicates_allowed: false,
@@ -111,7 +117,7 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
 
     subject { described_class.duplicates_allowed?(package) }
 
-    context 'package types with package_settings' do
+    context 'with package types with package_settings' do
       Namespace::PackageSetting::PACKAGES_WITH_SETTINGS.each do |package_type|
         context "with package_type: #{package_type}" do
           let_it_be(:package) { create("#{package_type}_package", package_name_and_version(package_type)) }
@@ -131,11 +137,23 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
             true  | 'asdf'                | true
             true  | '.*'                  | false
             true  | '.*be.*'              | false
+            # The | and \Q rows, here and below, rely on the name foo (foo/bar for
+            # terraform_module) and the version 1.0.0-beta from package_name_and_version.
+            # Wrapping the regex in \A...\z fails fo|asdf, asdf|beta and \Q1.0.0-beta;
+            # asdf|1\.0\.0-beta passes either way.
+            true  | 'asdf|1\.0\.0-beta'   | false
+            true  | 'fo|asdf'             | true
+            true  | 'asdf|beta'           | true
+            true  | '\Q1.0.0-beta'        | false
             false | ref(:package_name)    | true
             false | ref(:package_version) | true
             false | 'asdf'                | false
             false | '.*'                  | true
             false | '.*be.*'              | true
+            false | 'asdf|1\.0\.0-beta'   | true
+            false | 'fo|asdf'             | false
+            false | 'asdf|beta'           | false
+            false | '\Q1.0.0-beta'        | true
           end
 
           with_them do
@@ -170,6 +188,7 @@ RSpec.describe Namespace::PackageSetting, feature_category: :package_registry do
     version = '1.0.0-beta'
 
     package_name = 'foo/bar' if package_type == 'terraform_module'
+    package_name = 'foo.bar' if package_type == 'swift'
     version = 'v1.0.1' if package_type == 'golang'
 
     { name: package_name, version: version }

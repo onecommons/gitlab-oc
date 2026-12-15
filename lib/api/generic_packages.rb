@@ -56,10 +56,10 @@ module API
 
           put 'authorize' do
             authorize_job_token_policies!(authorized_user_project)
+            authorize_upload!(authorized_user_project)
+            protect_package!(declared_params[:package_name], :generic)
 
-            authorize_workhorse!(**authorize_workhorse_params).tap do
-              protect_package!(declared_params[:package_name], :generic)
-            end
+            authorize_workhorse!(**authorize_workhorse_params)
           end
 
           desc 'Upload package file' do
@@ -96,36 +96,39 @@ module API
 
             authorize_upload!(project)
             authorize_job_token_policies!(project)
-            bad_request!('File is too large') if max_file_size_exceeded?
 
-            track_package_event('push_package', :generic, project: project, namespace: project.namespace)
-            create_package_file_params = declared_params.merge(
-              file_name: encoded_file_name,
-              build: current_authenticated_job
-            )
+            discarding_unstored_upload(project) do
+              bad_request!('File is too large') if max_file_size_exceeded?
 
-            response = ::Packages::Generic::CreatePackageFileService
-              .new(project, current_user, create_package_file_params)
-              .execute
+              track_package_event('push_package', :generic, project: project, namespace: project.namespace)
+              create_package_file_params = declared_params.merge(
+                file_name: encoded_file_name,
+                build: current_authenticated_job
+              )
 
-            if response.error?
-              if response.cause.package_file_already_exists?
-                bad_request!('Duplicate package is not allowed')
-              elsif response.cause.package_protected?
-                forbidden!('Package protected.')
-              elsif response.cause.package_status_change_not_allowed?
-                forbidden!(response.message)
-              elsif response.cause.package_already_exists?
-                bad_request!('Package already exists')
-              else
-                bad_request!(response.message)
+              response = ::Packages::Generic::CreatePackageFileService
+                .new(project, current_user, create_package_file_params)
+                .execute
+
+              if response.error?
+                if response.cause.package_file_already_exists?
+                  bad_request!('Duplicate package is not allowed')
+                elsif response.cause.package_protected?
+                  forbidden!('Package protected.')
+                elsif response.cause.package_status_change_not_allowed?
+                  forbidden!(response.message)
+                elsif response.cause.package_already_exists?
+                  bad_request!('Package already exists')
+                else
+                  bad_request!(response.message)
+                end
               end
-            end
 
-            if params[:select] == 'package_file'
-              present response[:package_file]
-            else
-              created!
+              if params[:select] == 'package_file'
+                present response[:package_file]
+              else
+                created!
+              end
             end
           rescue ObjectStorage::RemoteStoreError => e
             Gitlab::ErrorTracking.track_exception(e, extra: { file_name: params[:file_name], project_id: project.id })
@@ -149,6 +152,9 @@ module API
             requires :package_version, type: String, desc: 'Package version', regexp: Gitlab::Regex.generic_package_version_regex
             optional :path, type: String, desc: 'File directory path', file_path: true
             requires :file_name, type: String, desc: 'Package file name', regexp: Gitlab::Regex.generic_package_file_name_regex, file_path: true
+            optional :download_mode, type: String, values: %w[proxy direct],
+              desc: 'Requested download transfer mode (`proxy` or `direct`). Only honored when allowed by the ' \
+                'object storage configuration.'
           end
 
           route_setting :authentication, job_token_allowed: %i[request basic_auth], basic_auth_personal_access_token: true, deploy_token_allowed: true

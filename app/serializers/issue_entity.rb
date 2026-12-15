@@ -16,7 +16,9 @@ class IssueEntity < IssuableEntity
   expose :updated_by_id
   expose :created_at, format_with: :iso8601
   expose :updated_at, format_with: :iso8601
-  expose :milestone, using: API::Entities::Milestone
+  expose :milestone, using: API::Entities::Milestone do |issue|
+    issue.milestone if can?(request.current_user, :read_milestone, issue.milestone)
+  end
   expose :labels, using: LabelEntity
   expose :lock_version
   expose :author_id
@@ -27,15 +29,11 @@ class IssueEntity < IssuableEntity
   expose :project_id
 
   expose :moved_to_id do |issue|
-    if issue.moved? && can?(request.current_user, :read_issue, issue.moved_to)
-      issue.moved_to_id
-    end
+    issue.moved_to_id if issue.moved? && can?(request.current_user, :read_issue, issue.moved_to)
   end
 
   expose :duplicated_to_id do |issue|
-    if issue.duplicated? && can?(request.current_user, :read_issue, issue.duplicated_to)
-      issue.duplicated_to_id
-    end
+    issue.duplicated_to_id if issue.duplicated? && can?(request.current_user, :read_issue, issue.duplicated_to)
   end
 
   expose :web_url do |issue|

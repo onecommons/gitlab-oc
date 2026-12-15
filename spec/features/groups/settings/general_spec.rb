@@ -31,6 +31,8 @@ RSpec.describe 'Group settings > General', :with_current_organization, feature_c
 
   describe 'edit group avatar' do
     before do
+      stub_feature_flags(group_general_settings_vue: false)
+
       visit edit_group_path(group)
 
       attach_file(:group_avatar, Rails.root.join('spec/fixtures/banana_sample.gif'))

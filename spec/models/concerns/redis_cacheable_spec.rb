@@ -138,6 +138,32 @@ RSpec.describe RedisCacheable do
     end
   end
 
+  describe '.preload_cached_attributes', :clean_gitlab_redis_cache do
+    let(:records) { [model.new(1, payload), model.new(2, payload)] }
+
+    before do
+      model.cached_attr_reader(:name)
+      records.first.cache_attributes(name: 'cached value')
+      records.last.cache_attributes(name: 'other cached value')
+    end
+
+    it 'reads the cached attributes of all records with one batched read' do
+      expect(RedisCacheable::CachedAttributesReader).to receive(:preload).once
+        .with(records.map(&:cached_attributes_reader)).and_call_original
+
+      model.preload_cached_attributes(records)
+    end
+
+    it 'serves later reads from memory' do
+      model.preload_cached_attributes(records)
+
+      recorder = RedisCommands::Recorder.new { records.each(&:name) }
+
+      expect(recorder.count).to eq(0)
+      expect(records.map(&:name)).to eq(['cached value', 'other cached value'])
+    end
+  end
+
   describe '#cast_value_from_cache' do
     subject { instance.__send__(:cast_value_from_cache, attribute, value) }
 

@@ -29,9 +29,6 @@ module API
     helpers ::API::Helpers::Packages::Maven::ApiErrorFormatter
 
     helpers do
-      # overridden in EE
-      def enforce_dependency_firewall_on_upload!(_package_name, _version); end
-
       def path_exists?(path)
         return false if path.blank?
 
@@ -51,10 +48,6 @@ module API
         else
           conflict!
         end
-      end
-
-      def fast_path_maven_checksum_upload?(format)
-        %w[sha1 md5].include?(format) && ::Feature.enabled?(:maven_checksum_upload_fast_path, user_project)
       end
 
       # Checksums (.sha1/.md5) are stored as columns on the package file, so they
@@ -86,17 +79,24 @@ module API
       end
 
       def maven_upload_authorize_params
-        use_final_store_path = ::Feature.enabled?(:skip_copy_operation_in_maven_packages_upload, user_project)
-
-        params = {
+        {
           has_length: true,
           maximum_size: user_project.actual_limits.maven_max_file_size,
-          use_final_store_path: use_final_store_path
+          use_final_store_path: !maven_checksum_upload_to_temporary_path?,
+          final_store_path_config: { root_hash: user_project.id }
         }
+      end
 
-        params[:final_store_path_config] = { root_hash: user_project.id } if use_final_store_path
+      # Checksum uploads are never stored. A final store path would leave a pending
+      # direct upload entry and an object behind until the stale upload cleanup runs.
+      def maven_checksum_upload_to_temporary_path?
+        _, format = extract_format(params[:file_name], skip_fips_check: true)
 
-        params
+        maven_checksum_format?(format)
+      end
+
+      def maven_checksum_format?(format)
+        %w[sha1 md5].include?(format)
       end
 
       def find_and_present_package_file(package, file_name, format, params)
@@ -128,7 +128,9 @@ module API
         when 'sha1'
           package_file.file_sha1.to_s
         else
-          track_package_event('pull_package', :maven, project: project, namespace: project.namespace) if jar_file?(format)
+          if jar_file?(format)
+            track_package_event('pull_package', :maven, project: project, namespace: project.namespace)
+          end
 
           download_package_file!(package_file)
         end
@@ -286,10 +288,9 @@ module API
       put ':id/packages/maven/*path/:file_name/authorize', requirements: MAVEN_ENDPOINT_REQUIREMENTS do
         authorize_upload!
 
-        package_name, version = extract_maven_package_name_and_version(params[:path], params[:file_name])
+        package_name, _version = extract_maven_package_name_and_version(params[:path], params[:file_name])
         protect_package!(package_name, :maven)
-
-        enforce_dependency_firewall_on_upload!(package_name, version)
+        check_final_store_path_authorize_rate_limit! unless maven_checksum_upload_to_temporary_path?
 
         status 200
         content_type Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE
@@ -318,43 +319,34 @@ module API
       put ':id/packages/maven/*path/:file_name', requirements: MAVEN_ENDPOINT_REQUIREMENTS do
         unprocessable_entity! if Gitlab::FIPS.enabled? && params[:file].md5
         authorize_upload!
-        bad_request!('File is too large') if user_project.actual_limits.exceeded?(:maven_max_file_size, params[:file].size)
 
-        # In FIPS mode, we've already told Workhorse not to generate a
-        # MD5 checksum via UploadHashFunctions, and the FIPS check above
-        # ensures that Workhorse obeys that. However, Gradle will attempt to issue a PUT request
-        # with the MD5 checksum, and the publish step will fail if this endpoint returns a
-        # 422 (https://github.com/gradle/gradle/blob/v8.5.0/platforms/software/maven/src/main/java/org/gradle/api/publish/maven/internal/publisher/AbstractMavenPublisher.java#L240),
-        # so we need to skip the second FIPS check here.
-        file_name, format = extract_format(params[:file_name], skip_fips_check: true)
-
-        # Fast-path checksum uploads (skips find-or-create); flag-gated while de-risking.
-        break upload_maven_checksum_file(file_name, format) if fast_path_maven_checksum_upload?(format)
-
-        lb = ::ApplicationRecord.load_balancer
-        ::Gitlab::Database::LoadBalancing::SessionMap.current(lb).use_primary do
-          result = ::Packages::Maven::FindOrCreatePackageService
-                     .new(user_project, current_user, params.merge(build: current_authenticated_job)).execute
-
-          if result.error?
-            forbidden!(result.errors.first) if result.cause.package_protected?
-            bad_request!(result.errors.first)
+        discarding_unstored_upload(user_project) do
+          if user_project.actual_limits.exceeded?(:maven_max_file_size, params[:file].size)
+            bad_request!('File is too large')
           end
 
-          package = result.payload[:package]
+          # In FIPS mode, we've already told Workhorse not to generate a
+          # MD5 checksum via UploadHashFunctions, and the FIPS check above
+          # ensures that Workhorse obeys that. However, Gradle will attempt to issue a PUT request
+          # with the MD5 checksum, and the publish step will fail if this endpoint returns a
+          # 422 (https://github.com/gradle/gradle/blob/v8.5.0/platforms/software/maven/src/main/java/org/gradle/api/publish/maven/internal/publisher/AbstractMavenPublisher.java#L240),
+          # so we need to skip the second FIPS check here.
+          file_name, format = extract_format(params[:file_name], skip_fips_check: true)
 
-          case format
-          when 'sha1'
-            # After uploading a file, Maven tries to upload a sha1 and md5 version of it.
-            # Since we store md5/sha1 in database we simply need to validate our hash
-            # against one uploaded by Maven. We do this for `sha1` format.
-            package_file = ::Packages::PackageFileFinder
-              .new(package, file_name).execute!
+          break upload_maven_checksum_file(file_name, format) if maven_checksum_format?(format)
 
-            verify_package_file(package_file, params[:file])
-          when 'md5'
-            ''
-          else
+          lb = ::ApplicationRecord.load_balancer
+          ::Gitlab::Database::LoadBalancing::SessionMap.current(lb).use_primary do
+            result = ::Packages::Maven::FindOrCreatePackageService
+                       .new(user_project, current_user, params.merge(build: current_authenticated_job)).execute
+
+            if result.error?
+              forbidden!(result.errors.first) if result.cause.package_protected?
+              bad_request!(result.errors.first)
+            end
+
+            package = result.payload[:package]
+
             file_params = {
               file: params[:file],
               size: params[:file].size,
@@ -364,12 +356,13 @@ module API
             }
 
             ::Packages::CreatePackageFileService.new(package, file_params.merge(build: current_authenticated_job)).execute
-            track_package_event('push_package', :maven, project: user_project, namespace: user_project.namespace) if jar_file?(format)
+
+            if jar_file?(format)
+              track_package_event('push_package', :maven, project: user_project, namespace: user_project.namespace)
+            end
           end
         end
       end
     end
   end
 end
-
-API::MavenPackages.prepend_mod

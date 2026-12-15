@@ -15,7 +15,6 @@ import { RENDER_ALL_SLOTS_TEMPLATE, stubComponent } from 'helpers/stub_component
 import setWindowLocation from 'helpers/set_window_location_helper';
 import CommitChangesModal from '~/repository/components/commit_changes_modal.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
-import { sprintf } from '~/locale';
 
 jest.mock('~/lib/utils/csrf', () => ({ token: 'mock-csrf-token' }));
 
@@ -29,8 +28,6 @@ const initialProps = {
   emptyRepo: false,
   handleFormSubmit: jest.fn(),
 };
-
-const { i18n } = CommitChangesModal;
 
 describe('CommitChangesModal', () => {
   let wrapper;
@@ -82,15 +79,11 @@ describe('CommitChangesModal', () => {
   };
 
   describe('LFS files', () => {
-    const lfsTitleText = i18n.LFS_WARNING_TITLE;
-    const primaryLfsText = sprintf(i18n.LFS_WARNING_PRIMARY_CONTENT, {
-      branch: initialProps.targetBranch,
-    });
-
-    const secondaryLfsText = sprintf(i18n.LFS_WARNING_SECONDARY_CONTENT, {
-      linkStart: '',
-      linkEnd: '',
-    });
+    const lfsTitleText = "The file you're about to delete is tracked by LFS";
+    const primaryLfsText =
+      'If you delete the file, it will be removed from the branch some-target-branch.';
+    const secondaryLfsText =
+      'This file will still take up space in your LFS storage. How do I remove tracked objects from Git LFS?';
 
     describe('LFS warning', () => {
       beforeEach(() => createComponent({ props: { isUsingLfs: true } }));
@@ -206,9 +199,26 @@ describe('CommitChangesModal', () => {
       expect(findRadioGroup().exists()).toBe(false);
       expect(findBranchNameInput().exists()).toBe(true);
       expect(findBranchNameLabel().text()).toBe(
-        "You don't have permission to commit to main. Learn more.",
+        "You can't commit directly to main, so your changes go to a new branch. Learn more about protected branches.",
       );
       expect(findCreateMrCheckbox().text()).toBe('Create a merge request for this change');
+    });
+
+    it('asks for a new branch when the original ref is a commit SHA', () => {
+      createComponent({
+        props: {
+          canPushToBranch: false,
+          canPushCode: true,
+          originalBranch: 'b83d6e391c22777fca1ed3012fce84f633d7fed0',
+        },
+      });
+
+      expect(findRadioGroup().exists()).toBe(false);
+      expect(findBranchNameInput().exists()).toBe(true);
+      expect(findBranchNameLabel().text()).toBe(
+        "You're viewing commit b83d6e39, which isn't a branch. Commit your changes to a new branch.",
+      );
+      expect(findCreateMrCheckbox().exists()).toBe(true);
     });
 
     describe('when `canPushToCode` is `false`', () => {
@@ -411,6 +421,13 @@ describe('CommitChangesModal', () => {
 
     it('displays error message when error prop is provided', () => {
       expect(findError().text()).toBe(error);
+    });
+
+    it('preserves newlines in multi-line error messages', () => {
+      const longErrorMessage = 'Line one\nLine two\nLine three';
+      createComponent({ props: { error: longErrorMessage } });
+      expect(findError().element.textContent).toBe(longErrorMessage);
+      expect(findError().classes()).toContain('gl-whitespace-pre-line');
     });
 
     it('does not display error message when error prop is null', () => {

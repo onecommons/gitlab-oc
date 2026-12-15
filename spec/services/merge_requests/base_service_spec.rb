@@ -40,7 +40,7 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
     end
 
     shared_examples 'does not enqueue Jira sync worker' do
-      it do
+      it 'does not add a job to the Jira merge request sync queue' do
         Sidekiq::Testing.fake! do
           expect { subject }.not_to change { JiraConnect::SyncMergeRequestWorker.jobs.size }
         end
@@ -164,21 +164,6 @@ RSpec.describe MergeRequests::BaseService, feature_category: :code_review_workfl
             .and_return(service)
 
           expect(service).to receive(:execute_async).with(merge_request)
-
-          subject.execute(merge_request, async: true, checkout_sha: pinned_sha)
-        end
-
-        it 'does not fall back to diff_head_sha when checkout_sha is explicitly provided' do
-          service = instance_double(MergeRequests::CreatePipelineService)
-
-          expect(MergeRequests::CreatePipelineService)
-            .to receive(:new)
-            .with(hash_including(params: hash_including(checkout_sha: pinned_sha)))
-            .and_return(service)
-
-          allow(service).to receive(:execute_async)
-
-          expect(merge_request).not_to receive(:diff_head_sha)
 
           subject.execute(merge_request, async: true, checkout_sha: pinned_sha)
         end

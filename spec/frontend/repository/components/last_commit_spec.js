@@ -11,8 +11,13 @@ import CiIcon from '~/vue_shared/components/ci_icon/ci_icon.vue';
 import eventHub from '~/repository/event_hub';
 import pathLastCommitQuery from 'shared_queries/repository/path_last_commit.query.graphql';
 import pipelineStatusUpdatedSubscription from '~/repository/subscriptions/pipeline_status_updated.subscription.graphql';
+import projectPathQuery from '~/repository/queries/project_path.query.graphql';
+import refQuery from '~/repository/queries/ref.query.graphql';
 import { FORK_UPDATED_EVENT } from '~/repository/constants';
+import { markRepositoryContent } from '~/repository/utils/performance';
 import { mockPipelineStatusUpdatedResponse, createCommitData } from '../mock_data';
+
+jest.mock('~/repository/utils/performance');
 
 Vue.use(VueApollo);
 
@@ -33,16 +38,29 @@ describe('Repository last commit component', () => {
 
   const subscriptionHandler = jest.fn().mockResolvedValue(mockPipelineStatusUpdatedResponse);
 
-  const createComponent = (data = {}, pipelineSubscriptionHandler = subscriptionHandler) => {
+  const createComponent = (
+    data = {},
+    pipelineSubscriptionHandler = subscriptionHandler,
+    resolver = null,
+  ) => {
     const currentPath = 'path';
 
     commitData = createCommitData(data);
-    mockResolver = jest.fn().mockResolvedValue(commitData);
+    mockResolver = resolver || jest.fn().mockResolvedValue(commitData);
 
     apolloProvider = createMockApollo([
       [pathLastCommitQuery, mockResolver],
       [pipelineStatusUpdatedSubscription, pipelineSubscriptionHandler],
     ]);
+
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: projectPathQuery,
+      data: { projectPath: 'gitlab-org/gitlab' },
+    });
+    apolloProvider.clients.defaultClient.cache.writeQuery({
+      query: refQuery,
+      data: { ref: 'main', escapedRef: 'main' },
+    });
 
     wrapper = shallowMountExtended(LastCommit, {
       apolloProvider,
@@ -75,7 +93,7 @@ describe('Repository last commit component', () => {
 
     await waitForPromises();
 
-    const commit = { ...commitData.project?.repository.paginatedTree.nodes[0].lastCommit };
+    const { pipelines, ...commit } = commitData.data.project.repository.lastCommit;
 
     expect(findCommitInfo().props().commit).toMatchObject(commit);
   });
@@ -124,6 +142,18 @@ describe('Repository last commit component', () => {
     expect(findPipelineStatus().exists()).toBe(false);
   });
 
+  it('renders no commit widget when the response has no project', async () => {
+    createComponent(
+      {},
+      subscriptionHandler,
+      jest.fn().mockResolvedValue({ data: { project: null } }),
+    );
+
+    await waitForPromises();
+
+    expect(findCommitInfo().exists()).toBe(false);
+  });
+
   it('renders pipeline components when pipeline exists', async () => {
     createComponent();
 
@@ -142,7 +172,7 @@ describe('Repository last commit component', () => {
     });
   });
 
-  describe('beforeDestroy', () => {
+  describe('beforeUnmount', () => {
     it('unbinds `epicsListScrolled` event listener via eventHub', () => {
       jest.spyOn(eventHub, '$off').mockImplementation(() => {});
 
@@ -180,6 +210,17 @@ describe('Repository last commit component', () => {
 
       expect(subscriptionHandler).toHaveBeenCalledWith({
         pipelineId: 'gid://gitlab/Ci::Pipeline/167',
+      });
+    });
+
+    it('updates the pipeline status when the subscription pushes a new status', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      expect(findPipelineStatus().props('status')).toMatchObject({
+        icon: 'status_success',
+        text: 'Passed',
       });
     });
 
@@ -307,6 +348,41 @@ describe('Repository last commit component', () => {
       wrapper.destroy();
 
       expect(unsubscribeMock).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('timing', () => {
+    const commitMeasure = {
+      mark: 'repository-last-commit-rendered',
+      treeMeasure: 'Repository File List: Last commit',
+      blobMeasure: 'Repository File Viewer: Last commit',
+    };
+
+    it('marks the commit after it renders', async () => {
+      const rendered = [];
+      markRepositoryContent.mockImplementationOnce(() => rendered.push(findCommitInfo().exists()));
+
+      createComponent();
+      await waitForPromises();
+
+      expect(markRepositoryContent).toHaveBeenCalledWith(undefined, commitMeasure);
+      expect(rendered).toEqual([true]);
+    });
+
+    it('marks once per path, not on refetches', async () => {
+      createComponent();
+      await waitForPromises();
+
+      eventHub.$emit(FORK_UPDATED_EVENT);
+      await waitForPromises();
+
+      expect(mockResolver).toHaveBeenCalledTimes(2);
+      expect(markRepositoryContent).toHaveBeenCalledTimes(1);
+
+      await wrapper.setProps({ currentPath: 'another-path' });
+      await waitForPromises();
+
+      expect(markRepositoryContent).toHaveBeenCalledTimes(2);
     });
   });
 

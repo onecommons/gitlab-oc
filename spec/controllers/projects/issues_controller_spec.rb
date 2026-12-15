@@ -134,6 +134,14 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         expect(response).to have_gitlab_http_status(:ok)
         expect(assigns(:issues).size).to eq(0)
       end
+
+      it 'does not count issues for atom feeds' do
+        expect(Gitlab::IssuablesCountForState).not_to receive(:new)
+
+        get :index, params: params, format: 'atom'
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
     end
 
     context 'external authorization' do
@@ -166,6 +174,16 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
       expect(response).to redirect_to project_work_item_path(project, issue.iid)
     end
 
+    context 'when an incident_tab is requested for an issue that is not an incident' do
+      it 'redirects to the issue path' do
+        get :show, params: {
+          namespace_id: project.namespace, project_id: project, id: issue.iid, incident_tab: 'timeline'
+        }
+
+        expect(response).to redirect_to project_issue_path(project, issue)
+      end
+    end
+
     context 'when issue is of type task' do
       let(:query) { {} }
 
@@ -195,19 +213,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         it_behaves_like 'redirects to show work item page' do
           subject(:make_request) do
             get :edit, params: { namespace_id: project.namespace, project_id: project, id: task.iid, query: 'any' }
-          end
-        end
-      end
-
-      context 'update action' do
-        it_behaves_like 'redirects to show work item page' do
-          subject(:make_request) do
-            put :update, params: {
-              namespace_id: project.namespace,
-              project_id: project,
-              id: task.iid,
-              issue: { title: 'New title' }
-            }
           end
         end
       end
@@ -290,6 +295,12 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         get :new, params: { namespace_id: project.namespace, project_id: project }
 
         expect(response).to redirect_to new_project_work_item_url(project)
+      end
+
+      it 'keeps add_related_issue when redirecting to new work item' do
+        get :new, params: { namespace_id: project.namespace, project_id: project, add_related_issue: 1 }
+
+        expect(response).to redirect_to new_project_work_item_url(project, add_related_issue: 1)
       end
     end
 
@@ -588,6 +599,22 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
       end
 
+      context 'when adding labels past the work item labels limit' do
+        let(:issue_params) { { label_ids: create_list(:label, 2, project: project).map(&:id) } }
+
+        before do
+          stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+        end
+
+        it 'responds with the error as JSON', :aggregate_failures do
+          subject
+
+          expect(response).to have_gitlab_http_status(:unprocessable_entity)
+          expect(json_response['errors']).to include(a_string_matching(/Cannot add more than 1 labels/))
+          expect(issue.reload.labels).to be_empty
+        end
+      end
+
       it 'updates the issue' do
         subject
 
@@ -650,6 +677,23 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
 
       it 'responds with 404' do
         subject
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the request format is HTML' do
+      before_all do
+        project.add_developer(user)
+      end
+
+      it 'responds with 404' do
+        put :update, params: {
+          namespace_id: project.namespace,
+          project_id: project,
+          id: issue.to_param,
+          issue: issue_params
+        }
 
         expect(response).to have_gitlab_http_status(:not_found)
       end
@@ -783,7 +827,7 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
       end
 
       context 'when admin mode is disabled' do
-        xit 'returns 404 for admin' do
+        it 'returns 404 for admin', skip: 'Some actions redirect to the work item instead of returning 404' do
           sign_in(admin)
           go(id: unescaped_parameter_value.to_param)
 
@@ -997,20 +1041,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
           }
       end
     end
-
-    describe 'PUT #update' do
-      it_behaves_like 'restricted action', success: 302
-
-      def go(id:)
-        put :update,
-          params: {
-            namespace_id: project.namespace.to_param,
-            project_id: project,
-            id: id,
-            issue: { title: 'New title' }
-          }
-      end
-    end
   end
 
   describe 'POST #create' do
@@ -1026,6 +1056,17 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
       }.merge(additional_params)
 
       project.issues.first
+    end
+
+    context 'when add_related_issue is given' do
+      it 'links the new issue to it' do
+        related_issue = create(:issue, project: project)
+
+        post_new_issue({}, { add_related_issue: related_issue.iid })
+
+        new_issue = project.issues.find_by!(title: 'Title')
+        expect(related_issue.related_issues(user)).to contain_exactly(new_issue)
+      end
     end
 
     context 'when creating an incident' do
@@ -1558,82 +1599,6 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
     end
   end
 
-  describe 'POST #import_csv' do
-    let_it_be(:project) { create(:project, :public) }
-
-    let(:file) { fixture_file_upload('spec/fixtures/csv_comma.csv') }
-
-    context 'unauthorized' do
-      it 'returns 404 for guests' do
-        sign_out(:user)
-
-        import_csv
-
-        expect(response).to have_gitlab_http_status :not_found
-      end
-
-      context 'when user is a reporter' do
-        before_all do
-          project.add_reporter(user)
-        end
-
-        before do
-          sign_in(user)
-        end
-
-        it 'returns 404 for project members with reporter role' do
-          import_csv
-
-          expect(response).to have_gitlab_http_status :not_found
-        end
-      end
-    end
-
-    context 'authorized' do
-      before_all do
-        project.add_developer(user)
-      end
-
-      before do
-        sign_in(user)
-      end
-
-      context 'when upload proceeds correctly' do
-        it "returns 302 for project members with developer role" do
-          import_csv
-
-          expect(flash[:notice]).to eq(_("Your issues are being imported. Once finished, you'll get a confirmation email."))
-          expect(response).to redirect_to(project_issues_path(project))
-        end
-
-        it 'enqueues an import job' do
-          expect(ImportIssuesCsvWorker).to receive(:perform_async).with(user.id, project.id, Integer)
-
-          import_csv
-        end
-      end
-
-      context 'when upload fails' do
-        it "shows error when upload fails" do
-          expect_next_instance_of(UploadService) do |upload_service|
-            expect(upload_service).to receive(:execute).and_return(nil)
-          end
-
-          import_csv
-
-          expect(flash[:alert]).to include(_('File upload error.'))
-          expect(response).to redirect_to(project_issues_path(project))
-        end
-      end
-    end
-
-    def import_csv
-      post :import_csv, params: { namespace_id: project.namespace.to_param,
-                                  project_id: project.to_param,
-                                  file: file }
-    end
-  end
-
   describe 'POST export_csv' do
     let(:viewer) { user }
 
@@ -1676,38 +1641,20 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
 
   describe 'GET service_desk' do
     let_it_be(:project) { create(:project_empty_repo, :public) }
-    let_it_be(:support_bot) { create(:support_bot) }
-    let_it_be_with_reload(:other_user) { create(:user) }
-    let_it_be(:service_desk_issue_1) { create(:issue, project: project, author: support_bot) }
-    let_it_be(:service_desk_issue_2) { create(:issue, project: project, author: support_bot, assignees: [other_user]) }
-    let_it_be(:other_user_issue) { create(:issue, project: project, author: other_user) }
 
     def get_service_desk(extra_params = {})
       get :service_desk, params: extra_params.merge(namespace_id: project.namespace, project_id: project)
     end
 
-    it 'adds an author filter for the support bot user' do
-      get_service_desk
+    it 'renders the page without loading the issue list' do
+      sign_in(user)
 
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_1, service_desk_issue_2)
-    end
+      expect(IssuesFinder).not_to receive(:new)
 
-    it 'does not allow any other author to be set' do
-      get_service_desk(author_username: other_user.username)
+      get_service_desk(author_username: user.username, assignee_id: user.id)
 
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_1, service_desk_issue_2)
-    end
-
-    it 'supports other filters' do
-      get_service_desk(assignee_username: other_user.username)
-
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_2)
-    end
-
-    it 'allows an assignee to be specified by id' do
-      get_service_desk(assignee_id: other_user.id)
-
-      expect(assigns(:issues)).to contain_exactly(service_desk_issue_2)
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response).to render_template(:service_desk)
     end
   end
 
@@ -1724,7 +1671,7 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         sign_in(user)
       end
 
-      context do
+      context 'with discussions on the issue' do
         it_behaves_like 'discussions provider' do
           let_it_be(:note_on_issue1) { create(:discussion_note_on_issue, noteable: issue, project: issue.project, author: create(:user)) }
           let_it_be(:note_on_issue2) { create(:discussion_note_on_issue, noteable: issue, project: issue.project, author: create(:user)) }
@@ -1868,6 +1815,41 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
         end
       end
     end
+
+    context 'with a milestone event from a group the user cannot read #security' do
+      let_it_be(:public_project) { create(:project, :public) }
+      let_it_be(:public_issue) { create(:issue, project: public_project) }
+      let_it_be(:private_group) { create(:group, :private) }
+      let_it_be(:private_milestone) { create(:milestone, group: private_group, title: 'secret milestone') }
+
+      before_all do
+        # Simulates an event left behind by an earlier group transfer
+        create(:resource_milestone_event, issue: public_issue, milestone: private_milestone, action: :add)
+      end
+
+      def milestone_notes
+        get :discussions, params: { namespace_id: public_project.namespace, project_id: public_project, id: public_issue.iid }
+
+        json_response.flat_map { |discussion| discussion['notes'] }.select { |note| note['note'].include?('milestone') }
+      end
+
+      it 'hides the event from anonymous users' do
+        expect(milestone_notes).to be_empty
+      end
+
+      it 'hides the event from signed-in non-members' do
+        sign_in(user)
+
+        expect(milestone_notes).to be_empty
+      end
+
+      it 'shows the event to members of the milestone group' do
+        private_group.add_guest(user)
+        sign_in(user)
+
+        expect(milestone_notes.pluck('note')).to contain_exactly(a_string_including(private_group.full_path))
+      end
+    end
   end
 
   describe 'GET #designs' do
@@ -1883,6 +1865,16 @@ RSpec.describe Projects::IssuesController, :request_store, feature_category: :te
       get :designs, params: { namespace_id: project.namespace, project_id: project, id: issue.iid }
 
       expect(response).to redirect_to(project_work_item_path(project, issue.iid, params: {}))
+    end
+
+    it 'keeps the vueroute when one is given' do
+      get :designs, params: {
+        namespace_id: project.namespace, project_id: project, id: issue.iid, vueroute: 'design.png'
+      }
+
+      expect(response).to redirect_to(
+        designs_project_work_item_path(project, issue.iid, vueroute: 'design.png', params: {})
+      )
     end
 
     context 'when project has moved' do

@@ -2,13 +2,15 @@
 
 const { statSync, existsSync } = require('fs');
 const path = require('path');
+const { styleText } = require('node:util');
 const glob = require('glob');
 const sass = require('sass');
 const webpack = require('webpack');
-const { red } = require('chalk');
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
+const { VueLoaderPlugin } = require('vue-loader');
 const IS_EE = require('../../config/helpers/is_ee_env');
 const IS_JH = require('../../config/helpers/is_jh_env');
+
 const gitlabWebpackConfig = require('../../config/webpack.config');
 
 const ROOT_PATH = path.resolve(__dirname, '..', '..');
@@ -140,6 +142,31 @@ const transpileDependencyConfig = {
   },
 };
 
+// Run stories on @vue/compat with the GitLab compiler options, like the app.
+// Call after the GitLab aliases are merged, because they add the `vue` alias.
+const useGitLabVue3 = (config) => {
+  const isVueRule = (rule) => String(rule.test) === String(/\.vue$/);
+  const gitlabVueRule = gitlabWebpackConfig.module.rules.find(isVueRule);
+
+  // Replace the preset's vue-loader 16. The app's vue-loader-vue3 needs webpack 4.
+  config.module.rules = [
+    ...config.module.rules.filter((rule) => !isVueRule(rule)),
+    { test: /\.vue$/, loader: require.resolve('vue-loader'), options: gitlabVueRule.options },
+  ];
+  config.plugins = [
+    ...config.plugins.filter((plugin) => plugin.constructor.name !== 'VueLoaderPlugin'),
+    new VueLoaderPlugin(),
+  ];
+
+  // The preset aliases `vue$` to plain Vue 3, which takes precedence over the GitLab `vue` alias.
+  delete config.resolve.alias.vue$;
+  // Stories and decorators use `template` strings, which need the build with the compiler.
+  config.resolve.alias['@vue/compat'] = path.resolve(
+    ROOT,
+    'node_modules/@vue/compat/dist/vue.esm-bundler.js',
+  );
+};
+
 module.exports = function storybookWebpackConfig({ config }) {
   // Add any missing extensions from the main GitLab webpack config
   config.resolve.extensions = Array.from(
@@ -147,7 +174,6 @@ module.exports = function storybookWebpackConfig({ config }) {
   );
   config.resolve.alias = {
     ...config.resolve.alias,
-    '@cubejs-client/core': require.resolve('@cubejs-client/core/dist/cubejs-client-core.js'),
     uuid: require.resolve('uuid'),
     '/assets': path.resolve(__dirname, '../../app/assets'),
   };
@@ -178,6 +204,15 @@ module.exports = function storybookWebpackConfig({ config }) {
       loader: 'file-loader',
       options: {
         esModule: false,
+      },
+    },
+    {
+      // Source Editor schema extensions import these as URLs for Monaco's YAML worker.
+      test: /editor\/schema\/.+\.json$/,
+      type: 'javascript/auto',
+      loader: 'file-loader',
+      options: {
+        name: '[name].[contenthash:8].[ext]',
       },
     },
     {
@@ -250,14 +285,12 @@ module.exports = function storybookWebpackConfig({ config }) {
     );
   }
 
-  const baseIntegrationTestHelpersPath = 'spec/frontend_integration/test_helpers';
-
   // Add any missing aliases from the main GitLab webpack config
   Object.assign(config.resolve.alias, gitlabWebpackConfig.resolve.alias, {
-    test_helpers: path.resolve(ROOT, baseIntegrationTestHelpersPath),
-    ee_else_ce_test_helpers: path.resolve(ROOT, IS_EE ? 'ee' : '', baseIntegrationTestHelpersPath),
     test_fixtures: path.resolve(ROOT, 'tmp/tests/frontend', IS_EE ? 'fixtures-ee' : 'fixtures'),
   });
+  useGitLabVue3(config);
+
   // The main GitLab project aliases this `icons.svg` file to app/assets/javascripts/lib/utils/icons_path.js,
   // which depends on the existence of a global `gon` variable.
   // By deleting the alias, imports of this path will resolve as expected.
@@ -273,7 +306,9 @@ module.exports = function storybookWebpackConfig({ config }) {
         config.resolve.alias.test_fixtures,
       );
       if (!existsSync(filename)) {
-        console.error(red(`\nFixture '${filename}' wasn't found.\n`));
+        console.error(
+          styleText('red', `\nFixture '${filename}' wasn't found.\n`, { stream: process.stderr }),
+        );
         resource.request = path.join(ROOT, 'storybook', 'fixture_stub.js');
       }
     }),

@@ -13,6 +13,6 @@ fragment TimelogFragment on Timelog {
   }
   summary
   userPermissions {
-    adminTimelog
+    deleteTimelog @gl_introduced(version: "19.6.0")
   }
 }

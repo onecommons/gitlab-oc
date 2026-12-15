@@ -7,6 +7,9 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
 
   subject { described_class.new.perform(build.id) }
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.3, feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_two
+
   describe '#perform' do
     context 'when build exists' do
       let_it_be_with_reload(:build) do
@@ -86,7 +89,7 @@ RSpec.describe Ci::BuildFinishedWorker, feature_category: :continuous_integratio
         end
 
         it 'removes the token' do
-          expect { subject }.to change { build.reload.token }.to(nil)
+          expect { subject }.to change { build.reload.token_encrypted }.from(be_present).to(nil)
         end
       end
 

@@ -6,6 +6,7 @@ import {
   initSentry,
   isExternalOriginError,
   isServerUnavailableError,
+  isRateLimitedRequestError,
   isNonActionableError,
   isCspViolationEvent,
 } from '~/sentry/init_sentry';
@@ -88,6 +89,7 @@ describe('SentryConfig', () => {
               /Request aborted/,
               /signal is aborted/i,
               /Timeout on validation of query/,
+              /ResizeObserver loop (completed with undelivered notifications|limit exceeded)/,
             ],
             tracePropagationTargets: [/^\//],
             tracesSampleRate: mockSentryClientsideTracesSampleRate,
@@ -328,6 +330,14 @@ describe('SentryConfig', () => {
         ).toBeNull();
       });
 
+      it('drops events caused by a rate-limited (429) request', () => {
+        const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+        error.name = 'ServerParseError';
+        error.statusCode = 429;
+
+        expect(beforeSend({ event_id: '429' }, { originalException: error })).toBeNull();
+      });
+
       it('drops CSP violation events with a csp envelope', () => {
         const event = { event_id: 'csp1', csp: { blocked_uri: 'https://example.com' } };
 
@@ -375,6 +385,31 @@ describe('SentryConfig', () => {
       beforeEach(() => {
         window.gon.sentry_dsn = undefined;
         initSentry();
+      });
+
+      it('Sentry.init is not called', () => {
+        expect(mockSentryInit).not.toHaveBeenCalled();
+
+        // eslint-disable-next-line no-underscore-dangle
+        expect(window._Sentry).toBe(undefined);
+      });
+    });
+
+    describe.each([
+      ['Array.prototype.at', Array.prototype, 'at'],
+      ['Object.hasOwn', Object, 'hasOwn'],
+    ])('when the browser does not support %s', (_, target, property) => {
+      const original = target[property];
+
+      beforeEach(() => {
+        // eslint-disable-next-line no-param-reassign
+        target[property] = undefined;
+        initSentry();
+      });
+
+      afterEach(() => {
+        // eslint-disable-next-line no-param-reassign
+        target[property] = original;
       });
 
       it('Sentry.init is not called', () => {
@@ -446,6 +481,42 @@ describe('SentryConfig', () => {
     });
   });
 
+  describe('isRateLimitedRequestError', () => {
+    const serverParseError = (statusCode) => {
+      const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+      error.name = 'ServerParseError';
+      error.statusCode = statusCode;
+      return error;
+    };
+
+    it('returns true for a ServerParseError with statusCode 429', () => {
+      expect(isRateLimitedRequestError({ originalException: serverParseError(429) })).toBe(true);
+    });
+
+    it('returns true for an ApolloError wrapping a 429 network error', () => {
+      const error = new Error(`Unexpected token 'R', "Rate limit"... is not valid JSON`);
+      error.networkError = serverParseError(429);
+
+      expect(isRateLimitedRequestError({ originalException: error })).toBe(true);
+    });
+
+    it('returns false for a ServerParseError with a different status code', () => {
+      expect(isRateLimitedRequestError({ originalException: serverParseError(200) })).toBe(false);
+    });
+
+    it('returns false for exceptions without a status code', () => {
+      expect(isRateLimitedRequestError({ originalException: new TypeError('fail') })).toBe(false);
+    });
+
+    it('returns false when originalException is undefined', () => {
+      expect(isRateLimitedRequestError({})).toBe(false);
+    });
+
+    it('returns false when hint is undefined', () => {
+      expect(isRateLimitedRequestError(undefined)).toBe(false);
+    });
+  });
+
   describe('isNonActionableError', () => {
     const eventWithMessage = (value) => ({ exception: { values: [{ type: 'Error', value }] } });
 
@@ -476,6 +547,13 @@ describe('SentryConfig', () => {
     it('returns true for GraphQL server-side validation timeout errors', () => {
       const error = new Error('Timeout on validation of query');
       expect(isNonActionableError({}, { originalException: error })).toBe(true);
+    });
+
+    it.each([
+      'ResizeObserver loop completed with undelivered notifications.',
+      'ResizeObserver loop limit exceeded',
+    ])('returns true for benign ResizeObserver loop errors: %s', (message) => {
+      expect(isNonActionableError(eventWithMessage(message))).toBe(true);
     });
 
     it('returns false for actionable application errors', () => {

@@ -24,11 +24,11 @@ RSpec.describe 'User page', feature_category: :user_profile do
     expect(page).to have_content("Copy user ID: #{user.id}")
   end
 
-  it 'shows name on breadcrumbs', :js do
+  it 'shows user profile on breadcrumbs', :js do
     subject
 
     within_testid('breadcrumb-links') do
-      expect(page).to have_content(user.name)
+      expect(page).to have_content('User profile')
     end
   end
 
@@ -230,6 +230,15 @@ RSpec.describe 'User page', feature_category: :user_profile do
       expect(page).not_to have_content("Info")
       expect(page).not_to have_content("Member since")
     end
+
+    it 'shows the pronunciation of the user if there was one' do
+      user.user_detail.update_column(:pronunciation, 'pruh-nuhn-see-ay-shn')
+
+      subject
+
+      expect(page).to have_content("Pronounced as: pruh-nuhn-see-ay-shn")
+      expect(page).not_to have_content("Member since")
+    end
   end
 
   context 'with blocked profile' do
@@ -352,7 +361,8 @@ RSpec.describe 'User page', feature_category: :user_profile do
 
     subject
 
-    expect(page).to have_content("Pronouns: they/them")
+    expect(page).to have_css('[data-testid="page-heading"]', exact_text: user.name)
+    expect(page).to have_css('[data-testid="user-profile-header"]', text: '(they/them)')
   end
 
   it 'shows the pronunctiation of the user if there was one' do

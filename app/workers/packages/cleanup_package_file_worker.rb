@@ -31,13 +31,17 @@ module Packages
     def after_destroy
       # Ml::ModelVersion need the package to be able to upload files later
       # Issue https://gitlab.com/gitlab-org/gitlab/-/issues/461322
-      return if package.ml_model?
+      return destroy_orphaned_ml_model_package if package.ml_model?
 
       cleanup_conan_objects if package.conan?
 
       package.transaction do
         package.destroy if model.for_package_ids(package.id).empty?
       end
+    end
+
+    def destroy_orphaned_ml_model_package
+      ::Packages::MlModel::DestroyOrphanedPackagesService.new([package.id]).execute
     end
 
     def model

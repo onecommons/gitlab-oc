@@ -25,3 +25,8 @@ warning: IO::Buffer is experimental and both the Ruby and C interface may change
 # entries once the gems stop using it.
 DEPRECATION WARNING: ActiveSupport::Configurable is deprecated without replacement, and will be removed in Rails 8\.2\.
 You can emulate the previous behavior with `class_attribute`\.
+
+# Rails 8.1 deprecates passing route options as a positional hash. Devise 4.9's
+# `devise_registration` still does so for `resource :registration`. Devise 5 fixes
+# it; remove this entry once we upgrade to it.
+DEPRECATION WARNING: resource received a hash argument (only|path|path_names|controller)\. Please use a keyword instead\. Support to hash argument will be removed in Rails 8\.2\.

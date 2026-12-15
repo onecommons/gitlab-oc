@@ -18,9 +18,7 @@ module Banzai
           labels_absolute_indexed.each do |absolute_path, fitered_ids|
             label_ids = fitered_ids&.pluck(:label_id)&.compact
 
-            if label_ids.present?
-              relation << find_labels(parent, absolute_path: absolute_path).where(id: label_ids)
-            end
+            relation << find_labels(parent, absolute_path: absolute_path).where(id: label_ids) if label_ids.present?
 
             label_names = fitered_ids&.pluck(:label_name)&.compact
             if label_names.present?
@@ -133,7 +131,7 @@ module Banzai
 
         def wrap_link(link, label)
           presenter = label.present(issuable_subject: project || group)
-          LabelsHelper.wrap_label_html(link, label: presenter)
+          LabelsHelper.wrap_label_html(link, label: presenter, for_email: context[:for_email])
         end
 
         def full_path_ref?(matches)

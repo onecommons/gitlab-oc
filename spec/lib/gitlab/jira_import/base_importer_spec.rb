@@ -28,7 +28,7 @@ RSpec.describe Gitlab::JiraImport::BaseImporter do
           let_it_be(:project) { create(:project) }
           let_it_be(:jira_import) { create(:jira_import_state, project: project) }
 
-          let(:subject) { described_class.new(project) }
+          subject { described_class.new(project) }
 
           context 'when #imported_items_cache_key is not implemented' do
             it { expect { subject.send(:imported_items_cache_key) }.to raise_error(NotImplementedError) }

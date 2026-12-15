@@ -159,6 +159,29 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
           "assigned to @#{assignee3.username} and unassigned @#{assignee.username}, @#{assignee1.username}, and @#{assignee2.username}"
       end
     end
+
+    context 'when the assignees are unchanged' do
+      before do
+        issue.assignees = [assignee1, assignee2]
+      end
+
+      it 'does not create a note', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = nil
+        expect { result = service.change_issuable_assignees([assignee2, assignee1]) }
+          .not_to change { issue.notes.count }
+
+        expect(result).to be_nil
+      end
+
+      it 'still tracks the assignee changed event' do
+        expect(Gitlab::UsageDataCounters::IssueActivityUniqueCounter)
+          .to receive(:track_issue_assignee_changed_action).with(author: author, project: project)
+
+        service.change_issuable_assignees([assignee2, assignee1])
+      end
+    end
   end
 
   describe '#change_issuable_reviewers' do
@@ -216,6 +239,22 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
         expect(build_note([reviewer, reviewer1, reviewer2], [reviewer3])).to(
           eq("requested review from @#{reviewer3.username} and removed review request for @#{reviewer.username}, @#{reviewer1.username}, and @#{reviewer2.username}")
         )
+      end
+    end
+
+    context 'when the reviewers are unchanged' do
+      before do
+        noteable.reviewers = [reviewer1, reviewer2]
+      end
+
+      it 'does not create a note', :aggregate_failures do
+        expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+        result = nil
+        expect { result = service.change_issuable_reviewers([reviewer2, reviewer1]) }
+          .not_to change { noteable.notes.count }
+
+        expect(result).to be_nil
       end
     end
   end
@@ -397,6 +436,19 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     it_behaves_like 'a system note' do
       let(:action) { 'cross_reference' }
+    end
+
+    context 'with note_author', :request_store do
+      let_it_be(:service_account) { create(:user, :ai_service_account, developer_of: project) }
+
+      before do
+        ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, author, context: :authentication)
+      end
+
+      it 'authors the note as note_author without composite identity resolution', :aggregate_failures do
+        expect(service.cross_reference(mentioned_in).author).to eq(service_account)
+        expect(service.cross_reference(create(:issue, project: project), note_author: author).author).to eq(author)
+      end
     end
 
     context 'when cross-reference disallowed' do
@@ -695,6 +747,32 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       end
     end
 
+    context 'when task contains references' do
+      let_it_be(:mentioned_user) { create(:user, :with_namespace, username: 'mentioneduser', developer_of: project) }
+
+      let(:task) { Taskable.get_tasks(description).first }
+
+      where(:description, :expected_text) do
+        [
+          ['- [ ] ask `@mentioneduser` to help', 'ask \@mentioneduser to help'],
+          ['- [ ] ask \@mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] [ask @mentioneduser](https://example.com)', 'ask \@mentioneduser'],
+          ['- [ ] <a href="https://example.com">@mentioneduser</a>', '\@mentioneduser'],
+          ["- [ ] item\n\n  <pre>@mentioneduser</pre>", 'item&#10;\@mentioneduser'],
+          ['- [ ] ask @mentioneduser to help', 'ask \@mentioneduser to help'],
+          ['- [ ] see %Backlog, $1 and ^alert#1', 'see \%Backlog, \$1 and \^alert\#1'],
+          ['- [ ] 50%% off for @mentioneduser', '50\%\% off for \@mentioneduser']
+        ]
+      end
+
+      with_them do
+        it 'escapes them so nobody is mentioned' do
+          expect(subject.note).to eq("marked the checklist item **#{expected_text}** as incomplete")
+          expect(subject.mentioned_users(mentioned_user)).to be_empty
+        end
+      end
+    end
+
     context 'with task table items' do
       let(:markdown_before) do
         <<~MARKDOWN
@@ -975,18 +1053,53 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
 
     context 'when mentioned_in is a MergeRequest' do
       let(:mentioned_in) { create(:merge_request, :simple, source_project: project) }
-      let(:noteable) { project.commit }
 
-      it 'is truthy when noteable is in commits' do
-        expect(mentioned_in).to receive(:commits).and_return([noteable])
+      context 'when noteable is in commits' do
+        let(:noteable) { project.commit(mentioned_in.source_branch) }
 
-        expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+        it 'is truthy' do
+          expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+        end
+
+        it 'does not load the merge request diff commits' do
+          merge_request = MergeRequest.find(mentioned_in.id)
+
+          service.cross_reference_disallowed?(merge_request)
+
+          expect(merge_request.merge_request_diff.association(:merge_request_diff_commits)).not_to be_loaded
+        end
       end
 
-      it 'is falsey when noteable is not in commits' do
-        expect(mentioned_in).to receive(:commits).and_return([])
+      context 'when noteable is not in commits' do
+        let(:noteable) { project.commit }
 
-        expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+        it 'is falsey' do
+          expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+        end
+      end
+
+      context 'when the merge request diff is not persisted' do
+        let(:mentioned_in) { build(:merge_request, :simple, source_project: project) }
+
+        before do
+          mentioned_in.compare_commits = project.repository.commits_between('master', 'feature')
+        end
+
+        context 'when noteable is in commits' do
+          let(:noteable) { project.commit('feature') }
+
+          it 'is truthy' do
+            expect(service.cross_reference_disallowed?(mentioned_in)).to be_truthy
+          end
+        end
+
+        context 'when noteable is not in commits' do
+          let(:noteable) { project.commit('master') }
+
+          it 'is falsey' do
+            expect(service.cross_reference_disallowed?(mentioned_in)).to be_falsey
+          end
+        end
       end
     end
 
@@ -1126,7 +1239,9 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
   end
 
   describe "#move_child_to_new_parent" do
-    let(:child) { create(:work_item, project: project) }
+    include I18nHelper
+
+    let(:child) { create(:work_item, :task, project: project) }
     let(:new_parent) { create(:work_item, project: project) }
 
     subject { service.move_child_to_new_parent(child, new_parent) }
@@ -1136,8 +1251,15 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
     end
 
     it 'sets the moved text' do
-      child_type = child.issue_type.humanize(capitalize: false)
-      expect(subject.note).to eq "moved child #{child_type} ##{child.iid} to ##{new_parent.iid}"
+      expect(subject.note).to eq "moved child Task ##{child.iid} to ##{new_parent.iid}"
+    end
+
+    it 'keeps the note body in the default locale when the user locale is different' do
+      key = 'IssuableEvents|moved child %{child_type} %{child_ref} to %{new_parent_ref}'
+
+      with_stubbed_translations('es', { key => 'hijo %{child_type} %{child_ref} movido a %{new_parent_ref}' }) do
+        expect(subject.note).to eq "moved child Task ##{child.iid} to ##{new_parent.iid}"
+      end
     end
 
     context 'when child and parent are in different namespaces' do
@@ -1146,9 +1268,8 @@ RSpec.describe ::SystemNotes::IssuablesService, feature_category: :team_planning
       let(:new_parent) { create(:work_item, project: other_project) }
 
       it 'sets the moved text using full reference' do
-        child_type = child.issue_type.humanize(capitalize: false)
         expect(subject.note).to eq(
-          "moved child #{child_type} #{child.to_reference(full: true)} to #{new_parent.to_reference(full: true)}"
+          "moved child Task #{child.to_reference(full: true)} to #{new_parent.to_reference(full: true)}"
         )
       end
     end

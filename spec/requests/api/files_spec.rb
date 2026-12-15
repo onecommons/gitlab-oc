@@ -102,9 +102,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
       expect(response).to have_gitlab_http_status(:bad_request)
 
-      if response.body.present?
-        expect(json_response['error']).to eq(invalid_file_message)
-      end
+      expect(json_response['error']).to eq(invalid_file_message) if response.body.present?
     end
   end
 
@@ -116,9 +114,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
     context 'when authenticated with a token that has the ai_workflows scope' do
       before do
-        allow(Ability).to receive(:allowed?).and_call_original
-        allow(Ability).to receive(:allowed?).with(user, :duo_workflow, project)
-                                          .and_return(true)
+        stub_ability(user, project, duo_workflow: true)
       end
 
       it 'is successful' do
@@ -127,11 +123,9 @@ RSpec.describe API::Files, feature_category: :source_code_management do
         expect(response).to have_gitlab_http_status(expected_status)
       end
 
-      context 'when the user has agentic chat permission for the project' do
+      context 'when the user has agentic chat permission for the project', if: Gitlab.ee? do
         before do
-          allow(Ability).to receive(:allowed?).and_call_original
-          allow(Ability).to receive(:allowed?).with(user, :access_duo_agentic_chat, project)
-                                              .and_return(true)
+          stub_ability(user, project, duo_workflow: false, access_duo_agentic_chat: true)
         end
 
         it 'is successful' do
@@ -143,9 +137,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
       context 'when the user does not have duo_workflow permission for the project' do
         before do
-          allow(Ability).to receive(:allowed?).and_call_original
-          allow(Ability).to receive(:allowed?).with(user, :duo_workflow, project)
-            .and_return(false)
+          stub_ability(user, project, duo_workflow: false)
         end
 
         it 'returns a forbidden error' do
@@ -153,6 +145,43 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
           expect(response).to have_gitlab_http_status(:forbidden)
         end
+      end
+    end
+  end
+
+  shared_examples 'ai_workflows file size limit' do
+    subject(:file_action) { nil }
+
+    let(:other_file_action) { nil }
+    let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+    before do
+      stub_const('API::Files::MAX_AI_WORKFLOW_BLOB_SIZE', 5)
+      stub_ability(user, project, duo_workflow: true)
+    end
+
+    it 'rejects a file over the limit', :aggregate_failures do
+      file_action
+
+      expect(response).to have_gitlab_http_status(:payload_too_large)
+      expect(json_response['message']).to match(/File is too large to read: \d+ bytes exceeds the limit of 5 bytes/)
+    end
+
+    it 'does not limit tokens without the ai_workflows scope' do
+      other_file_action
+
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    context 'when limit_repository_file_size_for_ai_workflows is disabled' do
+      before do
+        stub_feature_flags(limit_repository_file_size_for_ai_workflows: false)
+      end
+
+      it 'returns the file' do
+        file_action
+
+        expect(response).to have_gitlab_http_status(:ok)
       end
     end
   end
@@ -236,7 +265,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
       it 'applies rate limiting' do
         allow_next_instance_of(described_class) do |controller|
-          expect(controller).to receive(:check_rate_limit!).with(:user_large_commit_request, scope: user)
+          expect(controller).to receive(:check_rate_limit!).with(:user_large_commit_request, scope: { user: user })
         end
 
         workhorse_body_upload(url, params)
@@ -244,7 +273,91 @@ RSpec.describe API::Files, feature_category: :source_code_management do
     end
   end
 
+  shared_examples 'size-limited content SHA header' do
+    def stub_blob_size(size, forbid_sha_computation: false)
+      allow_next_instance_of(Gitlab::Git::Blob) do |blob|
+        allow(blob).to receive(:size).and_return(size)
+
+        if forbid_sha_computation
+          expect(blob).not_to receive(:streamed_sha256)
+          expect(blob).not_to receive(:load_all_data!)
+        end
+      end
+    end
+
+    context 'when the file is at the size cap', :use_clean_rails_memory_store_caching do
+      it 'computes the SHA', :aggregate_failures do
+        stub_blob_size(API::Files::CONTENT_SHA_MAX_SIZE)
+
+        sha_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['X-Gitlab-Content-Sha256']).to eq(content_sha256)
+      end
+    end
+
+    context 'when the file is larger than the size cap', :use_clean_rails_memory_store_caching do
+      it 'omits the header on a cache miss without computing the SHA', :aggregate_failures do
+        stub_blob_size(API::Files::CONTENT_SHA_MAX_SIZE + 1, forbid_sha_computation: true)
+
+        sha_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers).not_to have_key('X-Gitlab-Content-Sha256')
+        expect(response.headers['X-Gitlab-Size']).to eq((API::Files::CONTENT_SHA_MAX_SIZE + 1).to_s)
+      end
+
+      it 'omits the header even when the SHA is cached', :aggregate_failures do
+        blob = project.repository.blob_at(project.commit(params[:ref]).sha, CGI.unescape(file_path))
+        Rails.cache.write("blob_content_sha256:#{project.full_path}:#{blob.id}", 'cached-sha')
+
+        stub_blob_size(API::Files::CONTENT_SHA_MAX_SIZE + 1, forbid_sha_computation: true)
+
+        sha_request
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers).not_to have_key('X-Gitlab-Content-Sha256')
+      end
+
+      context 'when files_api_content_sha_size_cap is disabled' do
+        before do
+          stub_feature_flags(files_api_content_sha_size_cap: false)
+        end
+
+        it 'computes the SHA', :aggregate_failures do
+          stub_blob_size(API::Files::CONTENT_SHA_MAX_SIZE + 1)
+
+          sha_request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers['X-Gitlab-Content-Sha256']).to eq(content_sha256)
+        end
+      end
+    end
+  end
+
+  describe 'documented request body of file writes' do
+    def documented_fields(method)
+      route = described_class.routes.find do |r|
+        r.request_method == method && r.path.include?('/repository/files/:file_path(')
+      end
+
+      route.params.keys - %w[id file_path file]
+    end
+
+    it 'lists the fields the handler keeps', :aggregate_failures do
+      fields = described_class::FILE_WRITE_ATTRS.map(&:to_s)
+
+      expect(documented_fields('PUT')).to match_array(fields)
+      expect(documented_fields('POST')).to match_array(fields - ['last_commit_id'])
+    end
+  end
+
   describe 'HEAD /projects/:id/repository/files/:file_path' do
+    it_behaves_like 'size-limited content SHA header' do
+      let(:sha_request) { head api(route(file_path), user), params: params }
+    end
+
     shared_examples_for 'repository files' do
       let(:options) { {} }
 
@@ -315,7 +428,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
         end
       end
 
-      context 'when file_path does not exist' do
+      context 'when the repository is disabled' do
         include_context 'disabled repository'
 
         it 'responds with a 403 status' do
@@ -384,6 +497,17 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
   describe 'GET /projects/:id/repository/files/:file_path' do
     let(:options) { {} }
+
+    it 'includes the content SHA for a file larger than the size cap', :aggregate_failures do
+      allow_next_instance_of(Gitlab::Git::Blob) do |blob|
+        allow(blob).to receive(:size).and_return(API::Files::CONTENT_SHA_MAX_SIZE + 1)
+      end
+
+      get api(route(file_path), user), params: params
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['content_sha256']).to eq(content_sha256)
+    end
 
     shared_examples 'returns non-executable file attributes as json' do
       specify do
@@ -630,6 +754,12 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
         let(:expected_status) { :ok }
       end
+
+      it_behaves_like 'ai_workflows file size limit' do
+        subject(:file_action) { get api(route(file_path), oauth_access_token: oauth_token), params: params }
+
+        let(:other_file_action) { get api(route(file_path), user), params: params }
+      end
     end
 
     context 'when a large file/blob is requested' do
@@ -647,7 +777,110 @@ RSpec.describe API::Files, feature_category: :source_code_management do
     end
   end
 
+  describe 'commit lookup failures on file read endpoints' do
+    using RSpec::Parameterized::TableSyntax
+
+    def stub_find_commit_to_raise(error)
+      allow_next_instance_of(Gitlab::GitalyClient::CommitService) do |svc|
+        allow(svc).to receive(:find_commit).and_raise(error)
+      end
+    end
+
+    def expect_response(status, message)
+      make_request
+
+      expect(response).to have_gitlab_http_status(status)
+      expect(json_response['message']).to eq(message) if http_method == :get
+    end
+
+    where(:http_method, :path_suffix) do
+      :get  | ''
+      :head | ''
+      :get  | '/raw'
+      :head | '/raw'
+      :get  | '/blame'
+      :head | '/blame'
+    end
+
+    with_them do
+      subject(:make_request) do
+        public_send(http_method, api(route(file_path) + path_suffix, user), params: request_params)
+      end
+
+      let(:request_params) { params }
+
+      context 'when FindCommit fails with a transport error' do
+        [GRPC::Unavailable, GRPC::DeadlineExceeded, GRPC::Internal, GRPC::Cancelled].each do |error_class|
+          it "returns 503 for #{error_class} without a health check", :aggregate_failures do
+            stub_find_commit_to_raise(error_class.new('boom'))
+            expect(Gitlab::GitalyClient::HealthCheckService).not_to receive(:new)
+
+            expect_response(:service_unavailable, '503 Service Unavailable')
+          end
+        end
+      end
+
+      [GRPC::NotFound, GRPC::InvalidArgument].each do |error_class|
+        it "returns 404 Commit Not Found when FindCommit raises #{error_class}", :aggregate_failures do
+          stub_find_commit_to_raise(error_class.new('boom'))
+
+          expect_response(:not_found, '404 Commit Not Found')
+        end
+      end
+
+      context 'when the ref does not exist' do
+        let(:request_params) { { ref: '1111111111111111111111111111111111111111' } }
+
+        it 'returns 404 Commit Not Found', :aggregate_failures do
+          expect_response(:not_found, '404 Commit Not Found')
+        end
+      end
+
+      context 'when the ref is not a valid commit id' do
+        let(:request_params) { { ref: '-master' } }
+
+        it 'returns 404 Commit Not Found without calling Gitaly', :aggregate_failures do
+          expect(Gitlab::Git::Commit).not_to receive(:find_commit)
+
+          expect_response(:not_found, '404 Commit Not Found')
+        end
+      end
+
+      context 'when the repository does not exist' do
+        before do
+          allow_next_instance_of(Repository) do |repository|
+            allow(repository).to receive(:exists?).and_return(false)
+          end
+        end
+
+        it 'returns 404 Commit Not Found', :aggregate_failures do
+          expect_response(:not_found, '404 Commit Not Found')
+        end
+      end
+    end
+
+    it 'logs the Gitaly error when returning 503', :aggregate_failures do
+      stub_find_commit_to_raise(GRPC::Unavailable.new('boom'))
+
+      expect(Gitlab::ErrorTracking).to receive(:log_exception).with(instance_of(Gitlab::Git::CommandError))
+
+      get api(route(file_path), user), params: params
+
+      expect(response).to have_gitlab_http_status(:service_unavailable)
+    end
+  end
+
   describe 'GET /projects/:id/repository/files/:file_path/blame' do
+    it_behaves_like 'size-limited content SHA header' do
+      let(:sha_request) { get api(route(file_path) + '/blame', user), params: params }
+    end
+
+    context 'HEAD /projects/:id/repository/files/:file_path/blame' do
+      it_behaves_like 'size-limited content SHA header' do
+        let(:sha_request) { head api(route(file_path) + '/blame', user), params: params }
+      end
+    end
+
     shared_examples_for 'repository blame files' do
       let(:expected_blame_range_sizes) do
         [3, 2, 1, 2, 1, 1, 1, 1, 8, 1, 3, 1, 2, 1, 4, 1, 2, 2]
@@ -903,9 +1136,88 @@ RSpec.describe API::Files, feature_category: :source_code_management do
         expect(response).to have_gitlab_http_status(:ok)
       end
     end
+
+    context 'when rate limited' do
+      let(:public_blame_route) { "/projects/#{public_project.id}/repository/files/#{file_path}/blame" }
+
+      context 'when authenticated' do
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :project_repositories_blame do
+          let(:current_user) { user }
+
+          def request
+            get api(route(file_path) + '/blame', current_user), params: params
+          end
+
+          # The limit is per user and project, so a second project is a second scope.
+          def request_with_second_scope
+            get api(public_blame_route, current_user), params: params
+          end
+        end
+      end
+
+      context 'when unauthenticated' do
+        it_behaves_like 'rate limited endpoint',
+          rate_limit_key: :project_repositories_blame_unauthenticated, use_second_scope: false do
+          let(:current_user) { nil }
+
+          def request
+            get api(public_blame_route), params: params
+          end
+        end
+      end
+
+      # Only GET is limited. HEAD returns blob metadata without running Gitlab::Blame.
+      context 'when requesting blame metadata' do
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :project_repositories_blame do
+          def request
+            head api(route(file_path) + '/blame', user), params: params
+          end
+        end
+      end
+
+      context 'with the limits applied', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(
+            project_repositories_blame_limit: 1,
+            project_repositories_blame_unauthenticated_limit: 1
+          )
+        end
+
+        it 'throttles a second anonymous request from the same IP', :aggregate_failures do
+          get api(public_blame_route), params: params
+          expect(response).to have_gitlab_http_status(:ok)
+
+          get api(public_blame_route), params: params
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+
+        it 'does not charge an anonymous request to the authenticated limit', :aggregate_failures do
+          get api(public_blame_route), params: params
+          expect(response).to have_gitlab_http_status(:ok)
+
+          get api(public_blame_route, user), params: params
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
+        # The throttle must run before the blame computation, not merely short-circuit the response.
+        it 'does not run blame once throttled', :aggregate_failures do
+          get api(route(file_path) + '/blame', user), params: params
+          expect(response).to have_gitlab_http_status(:ok)
+
+          expect(Gitlab::Blame).not_to receive(:new)
+
+          get api(route(file_path) + '/blame', user), params: params
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+        end
+      end
+    end
   end
 
   describe 'HEAD /projects/:id/repository/files/:file_path/raw' do
+    it_behaves_like 'size-limited content SHA header' do
+      let(:sha_request) { head api(route(file_path) + '/raw', user), params: params, headers: workhorse_headers }
+    end
+
     let(:request) { head api(route(file_path) + '/raw', current_user), params: params, headers: workhorse_headers }
 
     describe 'response headers' do
@@ -924,6 +1236,16 @@ RSpec.describe API::Files, feature_category: :source_code_management do
           expect(headers['X-Gitlab-Blob-Id']).to eq('7e3e39ebb9b2bf433b4ad17313770fbe4051649c')
           expect(headers['X-Gitlab-Commit-Id']).to eq(project.repository.commit.id)
           expect(headers['X-Gitlab-Last-Commit-Id']).to eq('570e7b2abdd848b95f2f578043fc23bd6f6fd24d')
+        end
+
+        it 'computes the content hash without loading the whole blob into memory' do
+          expect_next_instance_of(Gitlab::Git::Blob) do |instance|
+            expect(instance).not_to receive(:load_all_data!)
+          end
+
+          request
+
+          expect(response.headers['X-Gitlab-Content-Sha256']).to eq(content_sha256)
         end
 
         context 'when lfs parameter is true and the project has lfs enabled' do
@@ -987,6 +1309,10 @@ RSpec.describe API::Files, feature_category: :source_code_management do
   end
 
   describe 'GET /projects/:id/repository/files/:file_path/raw' do
+    it_behaves_like 'size-limited content SHA header' do
+      let(:sha_request) { get api(route(file_path) + '/raw', user), params: params, headers: workhorse_headers }
+    end
+
     it_behaves_like 'enforcing job token policies', :read_repositories,
       allow_public_access_for_enabled_project_features: :repository do
       let(:request) do
@@ -1165,6 +1491,16 @@ RSpec.describe API::Files, feature_category: :source_code_management do
 
         let(:expected_status) { :ok }
       end
+
+      it_behaves_like 'ai_workflows file size limit' do
+        subject(:file_action) do
+          get api(route(file_path) + '/raw', oauth_access_token: oauth_token), params: params, headers: workhorse_headers
+        end
+
+        let(:other_file_action) do
+          get api(route(file_path) + '/raw', user), params: params, headers: workhorse_headers
+        end
+      end
     end
 
     context 'when PATs are used' do
@@ -1233,6 +1569,46 @@ RSpec.describe API::Files, feature_category: :source_code_management do
         )
 
         get api(route(file_path) + '/raw', user), params: params
+      end
+    end
+  end
+
+  shared_examples 'ai_workflows token cannot write without push access' do
+    let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+    let(:request) { workhorse_body_upload(api(route(file_path), oauth_access_token: oauth_token), params) }
+
+    # ProtectedBranches::CacheService memoizes protection in Redis, which outlives the DB rollback
+    context 'when the branch is protected', :clean_gitlab_redis_cache do
+      before do
+        create(:protected_branch, :no_one_can_push, project: project, name: 'master')
+      end
+
+      it 'returns 403 and does not commit' do
+        expect { request }.not_to change { project.repository.commit.id }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden - You are not allowed to push into this branch')
+      end
+    end
+
+    context 'when the user is not a member of a private project' do
+      let(:project) { private_project }
+
+      it 'returns 404 and does not commit' do
+        expect { request }.not_to change { project.repository.commit.id }
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context 'when the user is not a member of a public project' do
+      let(:project) { public_project }
+
+      it 'returns 403 and does not commit' do
+        expect { request }.not_to change { project.repository.commit.id }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to eq('403 Forbidden - You are not allowed to push into this branch')
       end
     end
   end
@@ -1334,6 +1710,7 @@ RSpec.describe API::Files, feature_category: :source_code_management do
               workhorse_body_upload(api(route(file_path), personal_access_token: token), params)
 
               expect(response).to have_gitlab_http_status(:forbidden)
+              expect(json_response['error']).to eq('insufficient_scope')
             end
 
             it 'returns 201 with `api` scope' do
@@ -1342,6 +1719,18 @@ RSpec.describe API::Files, feature_category: :source_code_management do
               workhorse_body_upload(api(route(file_path), personal_access_token: token), params)
 
               expect(response).to have_gitlab_http_status(:created)
+            end
+          end
+
+          context 'and OAuth tokens are used' do
+            let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+            it 'creates the file with the `ai_workflows` scope' do
+              workhorse_body_upload(api(route(file_path), oauth_access_token: oauth_token), params)
+
+              expect(response).to have_gitlab_http_status(:created)
+              expect(json_response['file_path']).to eq(CGI.unescape(file_path))
+              expect(project.repository.commit.raw.author_email).to eq(user.email)
             end
           end
 
@@ -1512,6 +1901,8 @@ RSpec.describe API::Files, feature_category: :source_code_management do
       end
     end
 
+    it_behaves_like 'ai_workflows token cannot write without push access'
+
     context 'for arbitrary local file read (security issue #627748)' do
       let(:unsigned_upload_url) do
         api("/projects/#{public_project.id}/repository/files/new-file.rb", nil)
@@ -1556,6 +1947,18 @@ RSpec.describe API::Files, feature_category: :source_code_management do
           workhorse_body_upload(url, params)
 
           expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
+      context 'when the file does not exist on the branch' do
+        let(:missing_file_path) { 'files%2Fruby%2Fno_such_file%2Erb' }
+
+        it 'returns a 400 bad request with the file-not-found message', :aggregate_failures do
+          expect { workhorse_body_upload(api(route(missing_file_path), user), params) }
+            .not_to change { project.repository.commit('master').id }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq("A file with this name doesn't exist")
         end
       end
 
@@ -1690,6 +2093,17 @@ RSpec.describe API::Files, feature_category: :source_code_management do
         end
       end
 
+      context 'and an OAuth token with the `ai_workflows` scope is used' do
+        let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+        it 'updates existing file in project repo' do
+          workhorse_body_upload(api(route(file_path), oauth_access_token: oauth_token), params)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['file_path']).to eq(CGI.unescape(file_path))
+        end
+      end
+
       context 'and user is an inherited member from the group' do
         let(:project) { private_project }
         let(:url) { api(route(file_path), current_user) }
@@ -1766,6 +2180,8 @@ RSpec.describe API::Files, feature_category: :source_code_management do
       end
     end
 
+    it_behaves_like 'ai_workflows token cannot write without push access'
+
     context 'for arbitrary local file read (security issue #627748)' do
       let(:unsigned_upload_url) do
         api("/projects/#{public_project.id}/repository/files/#{file_path}", nil)
@@ -1829,6 +2245,18 @@ RSpec.describe API::Files, feature_category: :source_code_management do
           expect(response).to have_gitlab_http_status(:no_content)
         end
       end
+
+      context 'with an OAuth token that has the `ai_workflows` scope' do
+        let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+        it 'returns 403 insufficient_scope and keeps the file' do
+          delete api(route(file_path), oauth_access_token: oauth_token), params: params
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['error']).to eq('insufficient_scope')
+          expect(project.repository.blob_at('master', CGI.unescape(file_path))).to be_present
+        end
+      end
     end
 
     describe 'when files are not deleted' do
@@ -1841,6 +2269,18 @@ RSpec.describe API::Files, feature_category: :source_code_management do
           delete api(route(file_path), user)
 
           expect(response).to have_gitlab_http_status(:bad_request)
+        end
+      end
+
+      context 'when the file does not exist on the branch' do
+        let(:missing_file_path) { 'files%2Fruby%2Fno_such_file%2Erb' }
+
+        it 'returns a 400 bad request with the file-not-found message', :aggregate_failures do
+          expect { delete api(route(missing_file_path), user), params: params }
+            .not_to change { project.repository.commit('master').id }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq("A file with this name doesn't exist")
         end
       end
 
@@ -1981,6 +2421,17 @@ RSpec.describe API::Files, feature_category: :source_code_management do
           post api(url, user)
 
           expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+
+      context 'with an OAuth token that has the `ai_workflows` scope' do
+        let(:oauth_token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+
+        it 'authorizes the upload' do
+          public_send(verb, api(url, oauth_access_token: oauth_token), headers: workhorse_headers)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response['TempPath']).to be_present
         end
       end
 

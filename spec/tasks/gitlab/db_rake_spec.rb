@@ -787,9 +787,8 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       [
         instance_double(inconsistency_class, display: 'index_statement_1', type: 'wrong_indexes'),
         instance_double(inconsistency_class, display: 'index_statement_2', type: 'missing_indexes'),
-        instance_double(inconsistency_class, display: 'table_statement_1', type: 'extra_tables',
-          table_name: 'test_replication'),
-        instance_double(inconsistency_class, display: 'trigger_statement', type: 'missing_triggers',
+        instance_double(inconsistency_class, display: 'trigger_statement',
+          type: Gitlab::Schema::Validation::Validators::MissingTriggers.name,
           object_name: 'gitlab_schema_write_trigger_for_users')
       ]
     end
@@ -817,6 +816,10 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
         expect { run_schema_checker }
           .to output(a_string_including('index_statement_1', 'index_statement_2', diagnostic_message)).to_stdout
+      end
+
+      it 'does not print the ignored trigger' do
+        expect { run_schema_checker }.not_to output(/trigger_statement/).to_stdout
       end
     end
 
@@ -866,6 +869,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
   end
 
   describe 'validate_schema' do
+    let(:environment_task) { Rake::Task['environment'] }
     let(:schema_checker_task) { Rake::Task['gitlab:db:schema_checker:run'] }
 
     before do
@@ -876,6 +880,30 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       expect(schema_checker_task).to receive(:invoke).with(:stable)
 
       run_rake_task('gitlab:db:validate_schema')
+    end
+
+    context 'when the Rails environment fails to boot' do
+      using RSpec::Parameterized::TableSyntax
+
+      where(:boot_error) do
+        [StandardError, LoadError]
+      end
+
+      with_them do
+        before do
+          allow(environment_task).to receive(:invoke).and_raise(boot_error, 'boot failed')
+          allow(Rails.application).to receive(:initialized?).and_return(false)
+        end
+
+        it 'exits with code 2 without running the schema checker or tracking the error' do
+          expect(schema_checker_task).not_to receive(:invoke)
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect { run_rake_task('gitlab:db:validate_schema') }
+            .to output(/Schema validation failed: boot failed/).to_stderr
+            .and raise_error(SystemExit) { |error| expect(error.status).to eq(2) }
+        end
+      end
     end
 
     context 'when the schema checker exits due to inconsistencies' do
@@ -1178,11 +1206,12 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
     let(:openbao_ha_locks_table_path) { 'db/docs/openbao_ha_locks.yml' }
 
     before do
-      allow(Gitlab::Database).to receive(:db_config_for_connection).and_return(db_config)
-      allow(Gitlab::Database).to receive(:database_base_models).and_return(base_models)
+      allow(Gitlab::Database).to receive_messages(
+        db_config_for_connection: db_config,
+        database_base_models: base_models
+      )
 
-      allow(connection).to receive(:tables).and_return(tables)
-      allow(connection).to receive(:views).and_return(views)
+      allow(connection).to receive_messages(tables: tables, views: views)
     end
 
     after do
@@ -1403,10 +1432,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       before do
         skip_if_multiple_databases_are_setup
 
-        allow(connection).to receive(:execute).and_return(nil)
-
-        allow(connection).to receive(:tables).and_return(tables)
-        allow(connection).to receive(:views).and_return(views)
+        allow(connection).to receive_messages(execute: nil, tables: tables, views: views)
 
         allow(Backup::DatabaseConnection).to receive(:new).with('main')
           .and_return(instance_double(Backup::DatabaseConnection, connection: connection))
@@ -1504,8 +1530,8 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
         skip_if_multiple_databases_are_setup
       end
 
-      it 'delegates syncing of partitions without limiting databases' do
-        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions)
+      it 'delegates syncing of partitions without limiting databases or analyzing default-interval tables' do
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args).and_return([[], true])
 
         run_rake_task('gitlab:db:create_dynamic_partitions')
       end
@@ -1518,7 +1544,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
       context 'when running the multi-database variant' do
         it 'delegates syncing of partitions without limiting databases' do
-          expect(Gitlab::Database::Partitioning).to receive(:sync_partitions)
+          expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(no_args).and_return([[], true])
 
           run_rake_task('gitlab:db:create_dynamic_partitions')
         end
@@ -1527,9 +1553,77 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
       context 'when running a single-database variant' do
         it 'delegates syncing of partitions for the chosen database' do
           expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).with(only_on: 'main')
+            .and_return([[], true])
 
           run_rake_task('gitlab:db:create_dynamic_partitions:main')
         end
+      end
+    end
+
+    context 'when partitions are synced' do
+      it 'prints nothing' do
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions).and_return([[], true])
+
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions') }.not_to output.to_stdout
+      end
+    end
+
+    context 'when partition_manager_sync_partitions is disabled' do
+      let(:note) { /partition_manager_sync_partitions feature is currently disabled/ }
+
+      before do
+        stub_feature_flags(partition_manager_sync_partitions: false)
+      end
+
+      it 'prints a note naming the flag' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions') }.to output(note).to_stdout
+      end
+
+      context 'when running a single-database variant' do
+        before do
+          skip_if_shared_database(:ci)
+        end
+
+        it 'prints a note naming the flag' do
+          expect { run_rake_task('gitlab:db:create_dynamic_partitions:main') }.to output(note).to_stdout
+        end
+      end
+    end
+
+    context 'when disallow_database_ddl_feature_flags is enabled' do
+      before do
+        stub_feature_flags(disallow_database_ddl_feature_flags: true)
+      end
+
+      it 'prints a note naming the flag' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions') }
+          .to output(/disallow_database_ddl_feature_flags feature is currently enabled/).to_stdout
+      end
+    end
+
+    context 'when the flag for one database is disabled' do
+      before do
+        skip_if_shared_database(:ci)
+
+        stub_feature_flags(partition_manager_sync_partitions_ci: false)
+      end
+
+      it 'prints a note naming the flag for that database' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions:ci') }
+          .to output(/partition_manager_sync_partitions_ci feature is currently disabled/).to_stdout
+      end
+
+      it 'prints a note for the skipped database when syncing all databases' do
+        expect(Gitlab::Database::Partitioning).to receive(:sync_partitions)
+          .and_return([[:partition_manager_sync_partitions_ci], false])
+
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions') }
+          .to output(/partition_manager_sync_partitions_ci feature is currently disabled/).to_stdout
+      end
+
+      it 'prints no note for the other databases' do
+        expect { run_rake_task('gitlab:db:create_dynamic_partitions:main') }
+          .not_to output(/feature is currently disabled/).to_stdout
       end
     end
 
@@ -1860,7 +1954,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
         subject { run_rake_task("gitlab:db:migration_testing:up:#{db}") }
 
         let(:migrations_id_runner) do
-          instance_double('Gitlab::Database::Migrations::BatchedMigrationLastId', store: true)
+          instance_double(Gitlab::Database::Migrations::BatchedMigrationLastId, store: true)
         end
 
         before do
@@ -1908,6 +2002,22 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
         end
       end
     end
+
+    context 'when the pm database is not configured' do
+      before do
+        skip_if_database_exists(:pm)
+      end
+
+      it 'defines the pm tasks and skips them', :aggregate_failures do
+        expect(::Gitlab::Database::Migrations::Runner).not_to receive(:up)
+        expect(::Gitlab::Database::Migrations::Runner).not_to receive(:down)
+        expect(::Gitlab::Database::Migrations::Runner).not_to receive(:batched_background_migrations)
+
+        run_rake_task('gitlab:db:migration_testing:up:pm')
+        run_rake_task('gitlab:db:migration_testing:down:pm')
+        run_rake_task('gitlab:db:migration_testing:sample_batched_background_migrations:pm')
+      end
+    end
   end
 
   describe '#execute_batched_migrations' do
@@ -1922,8 +2032,8 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
     let(:runners) do
       {
-        main: instance_double('Gitlab::Database::BackgroundMigration::BatchedMigrationRunner'),
-        ci: instance_double('Gitlab::Database::BackgroundMigration::BatchedMigrationRunner')
+        main: instance_double(Gitlab::Database::BackgroundMigration::BatchedMigrationRunner),
+        ci: instance_double(Gitlab::Database::BackgroundMigration::BatchedMigrationRunner)
       }
     end
 
@@ -1935,7 +2045,7 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
     end
 
     before do
-      each_database = class_double('Gitlab::Database::EachDatabase').as_stubbed_const
+      each_database = class_double(Gitlab::Database::EachDatabase).as_stubbed_const
 
       allow(each_database).to receive(:each_connection)
         .and_yield(connections[:main], 'main')
@@ -1995,36 +2105,117 @@ RSpec.describe 'gitlab:db namespace rake task', :silence_stdout, feature_categor
 
   describe 'gitlab:db:reset_as_non_superuser' do
     let(:connection_pool) { instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool) }
-    let(:connection) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+    let(:owner_pool) { instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool, db_config: configuration) }
+    let(:owner_connection) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+    let(:guard_pool) { instance_double(ActiveRecord::ConnectionAdapters::ConnectionPool) }
+    let(:guard_connection) { instance_double(ActiveRecord::ConnectionAdapters::PostgreSQLAdapter) }
+    let(:migration_context) { instance_double(ActiveRecord::MigrationContext, needs_migration?: false) }
     let(:configurations) { double(ActiveRecord::DatabaseConfigurations) }
-    let(:configuration) { instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, env_name: 'test', name: 'main') }
-    let(:config_hash) { { username: 'foo' } }
+    let(:configuration) do
+      instance_double(
+        ActiveRecord::DatabaseConfigurations::HashConfig,
+        env_name: 'test',
+        name: 'main',
+        database: 'gitlabhq_test',
+        configuration_hash: { host: 'localhost' }
+      )
+    end
 
     before do
       skip_if_shared_database(:ci)
 
       allow(Rake::Task['db:drop']).to receive(:invoke)
       allow(Rake::Task['db:create']).to receive(:invoke)
-      allow(ActiveRecord::Base).to receive(:configurations).and_return(configurations)
-      allow(configurations).to receive(:configs_for).and_return([configuration])
-      allow(configuration).to receive(:configuration_hash).and_return(config_hash)
-      allow(ActiveRecord::Base).to receive(:establish_connection).and_return(connection_pool)
+      allow(Rake::Task['db:migrate:main']).to receive(:invoke)
+      allow(ActiveRecord).to receive(:dump_schema_after_migration=)
+      allow(ActiveRecord::Base).to receive(:configurations=)
+      allow(configurations).to receive(:configs_for).with(env_name: 'test').and_return([configuration])
+      allow(configurations).to receive(:configs_for).with(include_hidden: true).and_return([configuration])
+      allow(ActiveRecord::Tasks::DatabaseTasks)
+        .to receive(:with_temporary_pool_for_each).with(env: 'test').and_yield(owner_pool)
+      allow(ActiveRecord::Tasks::DatabaseTasks)
+        .to receive(:with_temporary_pool_for_each).with(name: 'main').and_yield(guard_pool)
+      allow(owner_pool).to receive(:with_connection).and_yield(owner_connection)
+      allow(owner_connection).to receive(:execute)
+      allow(owner_connection).to receive(:quote_column_name) { |name| %("#{name}") }
+      allow(guard_pool).to receive(:with_connection).and_yield(guard_connection)
+      allow(guard_pool).to receive(:migration_context).and_return(migration_context)
+      allow(guard_connection).to receive(:select_value).and_return(42)
+      allow(ActiveRecord::Base).to receive_messages(
+        configurations: configurations,
+        establish_connection: connection_pool
+      )
+      allow(Gitlab::Database).to receive(:check_for_non_superuser)
     end
 
-    it 'migrate as nonsuperuser check with default username' do
-      expect(config_hash).to receive(:merge).with({ username: 'gitlab' }).and_call_original
-      expect(Gitlab::Database).to receive(:check_for_non_superuser)
+    it 'transfers database ownership to the default username before migrating' do
+      expect(owner_connection).to receive(:execute).with('ALTER DATABASE "gitlabhq_test" OWNER TO "gitlab"')
       expect(Rake::Task['db:migrate:main']).to receive(:invoke)
 
       run_rake_task('gitlab:db:reset_as_non_superuser')
     end
 
-    it 'migrate as nonsuperuser check with specified username' do
-      expect(config_hash).to receive(:merge).with({ username: 'foo' }).and_call_original
-      expect(Gitlab::Database).to receive(:check_for_non_superuser)
-      expect(Rake::Task['db:migrate:main']).to receive(:invoke)
+    it 'transfers database ownership to the specified username' do
+      expect(owner_connection).to receive(:execute).with('ALTER DATABASE "gitlabhq_test" OWNER TO "foo"')
 
       run_rake_task('gitlab:db:reset_as_non_superuser', '[foo]')
+    end
+
+    it 'rebuilds the configurations with the username and with schema_dump disabled' do
+      expect(ActiveRecord::DatabaseConfigurations::HashConfig).to receive(:new)
+        .with('test', 'main', hash_including(username: 'gitlab', schema_dump: false)).and_call_original
+      expect(ActiveRecord::Base).to receive(:configurations=)
+
+      run_rake_task('gitlab:db:reset_as_non_superuser')
+    end
+
+    it 'checks the connection user is not a superuser' do
+      expect(Gitlab::Database).to receive(:check_for_non_superuser)
+
+      run_rake_task('gitlab:db:reset_as_non_superuser')
+    end
+
+    it 'skips dumping the schema after migrating' do
+      expect(ActiveRecord).to receive(:dump_schema_after_migration=).with(false)
+
+      run_rake_task('gitlab:db:reset_as_non_superuser')
+    end
+
+    it 'raises when no migrations were applied' do
+      allow(guard_connection).to receive(:select_value).and_return(0)
+
+      expect { run_rake_task('gitlab:db:reset_as_non_superuser') }
+        .to raise_error(/No migrations were applied on the main database/)
+    end
+
+    it 'raises when migrations are still pending' do
+      allow(migration_context).to receive(:needs_migration?).and_return(true)
+
+      expect { run_rake_task('gitlab:db:reset_as_non_superuser') }
+        .to raise_error(/Migrations are still pending on the main database/)
+    end
+
+    context 'with a configuration belonging to another environment' do
+      let(:other_env_configuration) do
+        instance_double(ActiveRecord::DatabaseConfigurations::HashConfig, env_name: 'development', name: 'main')
+      end
+
+      before do
+        allow(configurations).to receive(:configs_for).with(include_hidden: true)
+          .and_return([configuration, other_env_configuration])
+      end
+
+      it 'rebuilds only the current environment configs and passes the rest through unchanged' do
+        expect(ActiveRecord::DatabaseConfigurations::HashConfig).to receive(:new)
+          .with('test', 'main', hash_including(username: 'gitlab', schema_dump: false)).and_call_original
+        expect(ActiveRecord::DatabaseConfigurations::HashConfig).not_to receive(:new)
+          .with('development', anything, anything)
+        expect(ActiveRecord::Base).to receive(:configurations=) do |rebuilt|
+          expect(rebuilt.configurations).to include(other_env_configuration)
+        end
+
+        run_rake_task('gitlab:db:reset_as_non_superuser')
+      end
     end
   end
 

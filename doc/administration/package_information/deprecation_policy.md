@@ -1,7 +1,7 @@
 ---
 stage: GitLab Delivery
 group: Build
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linux package deprecation policy
 ---
 
@@ -22,7 +22,7 @@ setup, various configuration requires removal.
 
 ### Policy
 
-The Linux package retains configuration for at least **one major**
+The Linux package retains configuration for at least one major
 version. We can't guarantee that deprecated configuration
 is available in the next major release. See [example](#example) for more details.
 
@@ -62,7 +62,7 @@ Common steps:
 
 Removal target:
 
-For regular configuration, the removal target should always be the date of the **next major** release. If the date is not known, you can reference the next major version.
+For regular configuration, the removal target should always be the date of the next major release. If the date is not known, you can reference the next major version.
 
 For sensitive configuration things are a bit more complicated.
 We should aim to not remove sensitive configuration in the next major release if the next major release is 2 minor releases away (This number is chosen to match our security backport release policy).
@@ -102,5 +102,6 @@ However, setting the old version of the configuration prints out a deprecation
 notice at the end of installation/upgrade/reconfigure run.
 
 In GitLab 11, `gitlab_rails['configuration'] = true` no longer works and you must manually change the configuration in `/etc/gitlab/gitlab.rb` to the new valid configuration.
-**Note** If this configuration option is sensitive and can put the integrity of the installation or
+
+If this configuration option is sensitive and can put the integrity of the installation or
 data in danger, the installation or upgrade is aborted.

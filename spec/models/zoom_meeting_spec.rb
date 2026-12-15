@@ -47,7 +47,7 @@ RSpec.describe ZoomMeeting do
       it { is_expected.to validate_length_of(:url).is_at_most(255) }
 
       shared_examples 'invalid Zoom URL' do
-        it do
+        it 'is invalid with an error that the url must contain one valid Zoom URL' do
           expect(subject).to be_invalid
           expect(subject.errors[:url])
             .to contain_exactly('must contain one valid Zoom URL')
@@ -83,7 +83,7 @@ RSpec.describe ZoomMeeting do
       context 'for a different project' do
         let(:issue) { build(:issue) }
 
-        it do
+        it 'is invalid with an error that the issue must belong to the same project' do
           expect(subject).to be_invalid
           expect(subject.errors[:issue])
             .to contain_exactly('must associate the same project')

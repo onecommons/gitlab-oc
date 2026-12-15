@@ -2,7 +2,8 @@ import { GlFormInput, GlFormTextarea, GlButton } from '@gitlab/ui';
 import { nextTick } from 'vue';
 import { shallowMountExtended, mountExtended } from 'helpers/vue_test_utils_helper';
 import ProjectGeneralSettings from '~/projects/settings/components/project_general_settings.vue';
-import AvatarUploadDropzone from '~/organizations/shared/components/avatar_upload_dropzone.vue';
+import AvatarUploadDropzone from '~/vue_shared/components/avatar_upload_dropzone.vue';
+import RepositorySizeLimitRegistrationCta from '~/groups_projects/components/repository_size_limit_registration_cta.vue';
 import TopicsTokenSelector from '~/projects/settings/topics/components/topics_token_selector.vue';
 
 jest.mock('~/lib/utils/csrf', () => ({
@@ -13,7 +14,7 @@ jest.mock('~/lib/utils/csrf', () => ({
 // FOSS test runs.
 const RepositorySizeLimitFieldStub = {
   name: 'RepositorySizeLimitField',
-  props: ['value', 'helpText'],
+  props: ['value', 'lfsEnabled', 'fieldNamePrefix'],
   template: '<div data-testid="repository-size-limit-field"></div>',
 };
 
@@ -35,7 +36,7 @@ describe('ProjectGeneralSettings', () => {
     organizationId: '1',
     canEditRepositorySizeLimit: false,
     repositorySizeLimitValue: null,
-    repositorySizeLimitHelpText: '',
+    repositorySizeLimitLfsEnabled: false,
     showRepositorySizeLimitCta: false,
   };
 
@@ -348,23 +349,34 @@ describe('ProjectGeneralSettings', () => {
       expect(findEeRepositorySizeLimitField().props('value')).toBe(100);
     });
 
-    it('renders the disabled CTA field when CTA should be shown', () => {
-      createComponent({ canEditRepositorySizeLimit: false, showRepositorySizeLimitCta: true });
+    it('passes the project field name prefix to the EE field', () => {
+      createComponent({ canEditRepositorySizeLimit: true, repositorySizeLimitValue: 100 });
 
-      const field = findRepositorySizeLimitField();
-      expect(field.exists()).toBe(true);
+      expect(findEeRepositorySizeLimitField().props('fieldNamePrefix')).toBe('project');
+    });
+
+    it('renders the registration features CTA when CTA should be shown', () => {
+      createComponent({
+        canEditRepositorySizeLimit: false,
+        showRepositorySizeLimitCta: true,
+        servicePingSettingsPath: '/admin/settings',
+      });
+
+      expect(wrapper.findComponent(RepositorySizeLimitRegistrationCta).props()).toEqual({
+        fieldNamePrefix: 'project',
+        servicePingSettingsPath: '/admin/settings',
+      });
       expect(findEeRepositorySizeLimitField().exists()).toBe(false);
     });
 
-    it('passes the help text to the EE field', () => {
-      const helpText = 'Repository size limit help <a href="#">Learn more</a>';
+    it('passes whether LFS is enabled to the EE field', () => {
       createComponent({
         canEditRepositorySizeLimit: true,
         repositorySizeLimitValue: 100,
-        repositorySizeLimitHelpText: helpText,
+        repositorySizeLimitLfsEnabled: true,
       });
 
-      expect(findEeRepositorySizeLimitField().props('helpText')).toBe(helpText);
+      expect(findEeRepositorySizeLimitField().props('lfsEnabled')).toBe(true);
     });
 
     it('updates repository size limit when value changes', async () => {

@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Layouts::SettingsBlockComponent, type: :component, feature_category: :shared do
+RSpec.describe Layouts::SettingsBlockComponent, feature_category: :shared do
   let(:heading) { 'Settings block heading' }
   let(:description) { 'Settings block description' }
   let(:body) { 'Settings block content' }
@@ -53,7 +53,7 @@ RSpec.describe Layouts::SettingsBlockComponent, type: :component, feature_catego
     it 'renders collapsed if not expanded' do
       render_inline described_class.new(heading, expanded: nil)
 
-      # expect(page).to have_css('.js-settings-toggle', text: 'Expand')
+      expect(page).to have_css('.js-settings-toggle', text: 'Expand')
       expect(page).to have_selector('.settings-toggle[aria-label^="Expand"]')
     end
 
@@ -61,7 +61,7 @@ RSpec.describe Layouts::SettingsBlockComponent, type: :component, feature_catego
       render_inline described_class.new(heading, expanded: true)
 
       expect(page).to have_css('.settings.expanded')
-      # expect(page).to have_css('.js-settings-toggle', text: 'Collapse')
+      expect(page).to have_css('.js-settings-toggle', text: 'Collapse')
       expect(page).to have_selector('.settings-toggle[aria-label^="Collapse"]')
     end
   end

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::Parser::Gemfile do
+RSpec.describe Gitlab::DependencyLinker::Parser::Gemfile, feature_category: :source_code_management do
   describe '#parse' do
     let(:file_content) do
       <<-CONTENT.strip_heredoc

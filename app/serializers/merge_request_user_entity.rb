@@ -13,7 +13,7 @@ class MergeRequestUserEntity < ::API::Entities::UserBasic
   end
 
   expose :can_update_merge_request do |reviewer, options|
-    request.current_user&.can?(:update_merge_request, options[:merge_request])
+    Ability.allowed?(request.current_user, :update_merge_request, options[:merge_request])
   end
 
   expose :reviewed, if: satisfies(:present?, :allows_reviewers?) do |user, options|

@@ -12,6 +12,7 @@ module Gitlab
 
       def trigger
         return false unless valid_token?
+        return rate_limited_message if workspace_rate_limited?
         return Gitlab::SlashCommands::ApplicationHelp.new(nil, params).execute if help_command?
 
         unless integration = find_slack_integration
@@ -29,7 +30,7 @@ module Gitlab
 
         # Checked here so an unusable account is reported as such. A deactivated account is
         # otherwise only refused during pipeline creation, which blames a missing CI job.
-        unless user.can?(:use_slash_commands)
+        unless Ability.allowed?(user, :use_slash_commands)
           return Gitlab::SlashCommands::Presenters::Access.new.deactivated if user.deactivated?
 
           return Gitlab::SlashCommands::Presenters::Access.new.access_denied(integration.project)
@@ -41,15 +42,41 @@ module Gitlab
       private
 
       def valid_token?
-        ActiveSupport::SecurityUtils.secure_compare(
-          Gitlab::CurrentSettings.current_application_settings
-            .slack_app_verification_token,
-          params[:token]
-        )
+        verification_token = Gitlab::CurrentSettings.current_application_settings.slack_app_verification_token
+        return false if verification_token.blank?
+
+        ActiveSupport::SecurityUtils.secure_compare(verification_token, params[:token].to_s)
       end
 
       def help_command?
         params[:original_command] == 'help'
+      end
+
+      # Checked only after the token is verified so an unauthenticated
+      # caller can't burn a workspace's budget. Logged like
+      # ApplicationRateLimiter.throttled_request? does; there is no request
+      # object here to hand it.
+      def workspace_rate_limited?
+        return false if params[:team_id].blank?
+
+        throttled = Gitlab::ApplicationRateLimiter.throttled?(
+          :slack_app_commands, scope: { slack_workspace: params[:team_id] }
+        )
+        return false unless throttled
+
+        Gitlab::AuthLogger.error(
+          message: 'Application_Rate_Limiter_Request',
+          env: :slack_app_commands_request_limit,
+          slack_workspace: params[:team_id]
+        )
+
+        true
+      end
+
+      def rate_limited_message
+        Gitlab::SlashCommands::Presenters::Error.new(
+          Gitlab::ApplicationRateLimiter.throttled_error_message
+        ).message
       end
 
       # rubocop: disable CodeReuse/ActiveRecord

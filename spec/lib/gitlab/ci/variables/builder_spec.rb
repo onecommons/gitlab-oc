@@ -200,7 +200,7 @@ RSpec.describe Gitlab::Ci::Variables::Builder, :clean_gitlab_redis_cache, featur
           { key: 'CI_COMMIT_USER_LOGIN',
             value: pipeline.git_author_login.to_s },
           { key: 'CI_TRACEPARENT',
-            value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.root_ancestor.id, job.id) },
+            value: Gitlab::Ci::TraceContext.build_traceparent(pipeline.root_ancestor.id, job.id, :export) },
           { key: 'CI_TRACESTATE',
             value: "gitlab=pipeline:#{pipeline.id};job:#{job.id}" },
           { key: 'YAML_VARIABLE',
@@ -214,6 +214,25 @@ RSpec.describe Gitlab::Ci::Variables::Builder, :clean_gitlab_redis_cache, featur
     it { is_expected.to be_instance_of(Gitlab::Ci::Variables::Collection) }
 
     it { expect(subject.to_runner_variables).to eq(predefined_variables) }
+
+    context 'when a job has multiple tags' do
+      let(:job) do
+        create(:ci_build, pipeline: pipeline, user: user, tag_list: %w[docker ruby])
+      end
+
+      it 'preserves the existing representation' do
+        expect(subject.to_hash.fetch('CI_JOB_TAGS')).to eq('["docker", "ruby"]')
+      end
+    end
+
+    context 'when a job tag requires JSON escaping' do
+      let(:job_tag) { "prefix\esuffix" }
+      let(:job) { create(:ci_build, pipeline: pipeline, user: user, tag_list: [job_tag]) }
+
+      it 'serializes the tag as valid JSON' do
+        expect(Gitlab::Json::SafeParser.parse(subject.to_hash.fetch('CI_JOB_TAGS'))).to eq([job_tag])
+      end
+    end
 
     context 'variables ordering' do
       def var(name, value)
@@ -763,8 +782,34 @@ RSpec.describe Gitlab::Ci::Variables::Builder, :clean_gitlab_redis_cache, featur
       end
 
       it 'returns CI_ENVIRONMENT_TIER and CI_ENVIRONMENT_URL as nil' do
-        expect(subject.to_hash).to include('CI_ENVIRONMENT_TIER' => nil)
-        expect(subject.to_hash).to include('CI_ENVIRONMENT_URL' => nil)
+        expect(subject['CI_ENVIRONMENT_TIER'].value).to be_nil
+        expect(subject['CI_ENVIRONMENT_URL'].value).to be_nil
+      end
+
+      it 'does not load the environment until a value is read' do
+        expect(project).not_to receive(:batch_loaded_environment_by_name)
+
+        subject
+      end
+
+      it 'loads the environment once for both values' do
+        expect(project).to receive(:batch_loaded_environment_by_name).with(environment_name).once.and_call_original
+
+        subject['CI_ENVIRONMENT_TIER'].value
+        subject['CI_ENVIRONMENT_URL'].value
+      end
+
+      it 'reads the feature flag once per builder' do
+        allow(Feature).to receive(:enabled?).and_call_original
+        expect(Feature).to receive(:enabled?)
+          .with(:ci_variables_lazy_persisted_environment, project, type: :gitlab_com_derisk)
+          .once.and_call_original
+
+        2.times do
+          builder.scoped_variables_for_pipeline_seed(
+            job_attr, environment: environment_name, kubernetes_namespace: nil, user: user, trigger: nil
+          )
+        end
       end
 
       context 'when there is an existing environment with the same name' do
@@ -775,6 +820,66 @@ RSpec.describe Gitlab::Ci::Variables::Builder, :clean_gitlab_redis_cache, featur
         it 'fetches CI_ENVIRONMENT_TIER and CI_ENVIRONMENT_URL from an old environment' do
           expect(subject.to_hash).to include('CI_ENVIRONMENT_TIER' => 'testing')
           expect(subject.to_hash).to include('CI_ENVIRONMENT_URL' => 'https://hello.test')
+        end
+
+        context 'when a YAML variable refers to the tier' do
+          let(:yaml_variables) { [{ key: 'DEPLOY_TIER', value: '$CI_ENVIRONMENT_TIER' }] }
+
+          it 'expands it to the persisted tier' do
+            expect(subject.sort_and_expand_all['DEPLOY_TIER'].value).to eq('testing')
+          end
+        end
+      end
+
+      context 'when ci_variables_lazy_persisted_environment is disabled' do
+        before do
+          stub_feature_flags(ci_variables_lazy_persisted_environment: false)
+        end
+
+        it 'returns CI_ENVIRONMENT_TIER and CI_ENVIRONMENT_URL as nil' do
+          expect(subject.to_hash).to include('CI_ENVIRONMENT_TIER' => nil)
+          expect(subject.to_hash).to include('CI_ENVIRONMENT_URL' => nil)
+        end
+
+        it 'loads the environment while building the variables' do
+          expect(project).to receive(:batch_loaded_environment_by_name).with(environment_name).and_call_original
+
+          subject
+        end
+
+        context 'when there is an existing environment with the same name' do
+          let!(:environment) do
+            create(:environment, name: 'test/main', external_url: 'https://hello.test', project: project)
+          end
+
+          it 'fetches CI_ENVIRONMENT_TIER and CI_ENVIRONMENT_URL from an old environment' do
+            expect(subject.to_hash).to include('CI_ENVIRONMENT_TIER' => 'testing')
+            expect(subject.to_hash).to include('CI_ENVIRONMENT_URL' => 'https://hello.test')
+          end
+        end
+      end
+    end
+
+    context 'when environment tier and url are passed' do
+      it 'does not load the environment' do
+        expect(project).not_to receive(:batch_loaded_environment_by_name)
+
+        expect(subject['CI_ENVIRONMENT_TIER'].value).to eq('testing')
+        expect(subject['CI_ENVIRONMENT_URL'].value).to eq('https://gitlab.com')
+      end
+
+      context 'when the url refers to a variable' do
+        let(:job_attr) do
+          {
+            name: 'rspec:test 2',
+            stage: 'test',
+            yaml_variables: yaml_variables,
+            options: { environment: { name: 'review/main', url: 'https://$CI_JOB_NAME_SLUG.example.com' } }
+          }
+        end
+
+        it 'still expands CI_ENVIRONMENT_URL' do
+          expect(subject.sort_and_expand_all['CI_ENVIRONMENT_URL'].value).to eq('https://rspec-test-2.example.com')
         end
       end
     end
@@ -1145,7 +1250,24 @@ RSpec.describe Gitlab::Ci::Variables::Builder, :clean_gitlab_redis_cache, featur
       traceparent = scoped_vars.to_hash['CI_TRACEPARENT']
 
       expect(traceparent).to match(/^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/)
-      expect(traceparent).to eq(Gitlab::Ci::TraceContext.build_traceparent(pipeline.root_ancestor.id, job.id))
+      expect(traceparent).to eq(Gitlab::Ci::TraceContext.build_traceparent(pipeline.root_ancestor.id, job.id, :export))
+    end
+
+    it 'uses the job span ID of the observability export' do
+      span_id = scoped_vars.to_hash['CI_TRACEPARENT'].split('-')[2]
+
+      expect(span_id).to eq(Gitlab::Ci::TraceContext.export_job_span_id(pipeline.root_ancestor.id, job.id))
+    end
+
+    context 'when ci_traceparent_export_span_id is disabled' do
+      before do
+        stub_feature_flags(ci_traceparent_export_span_id: false)
+      end
+
+      it 'uses the default span kind' do
+        expect(scoped_vars.to_hash['CI_TRACEPARENT'])
+          .to eq(Gitlab::Ci::TraceContext.build_traceparent(pipeline.root_ancestor.id, job.id, :default))
+      end
     end
 
     it 'includes CI_TRACESTATE with pipeline and job IDs' do

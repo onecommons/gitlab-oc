@@ -5,6 +5,7 @@ import illustration from '@gitlab/svgs/dist/illustrations/email-verification-md.
 import { s__ } from '~/locale';
 import { createAlert, VARIANT_SUCCESS } from '~/alert';
 import { visitUrl } from '~/lib/utils/url_utility';
+import { applyDeepLinkFragment } from '~/authentication/sessions/post_signin_fragment';
 import axios from '~/lib/utils/axios_utils';
 import GlCountdown from '~/vue_shared/components/gl_countdown.vue';
 import {
@@ -120,7 +121,7 @@ export default {
           user: { verification_token: this.values[FIELD_KEY] },
         });
         if (data.status === SUCCESS_RESPONSE) {
-          visitUrl(data.redirect_path);
+          visitUrl(applyDeepLinkFragment(data.redirect_path));
         } else {
           this.handleError();
         }
@@ -226,12 +227,7 @@ export default {
     },
   },
   i18n: {
-    title: s__('TwoFactorAuth|Authenticate with your email'),
-    description: s__(
-      'TwoFactorAuth|We sent a code to %{email} to verify your identity. Keep this window open while checking your code.',
-    ),
     submitButton: I18N_SUBMIT_BUTTON,
-    useAnotherEmailButton: s__('TwoFactorAuth|Use another email'),
     didntGetCodeResendLink: I18N_DIDNT_GET_CODE_RESEND_LINK,
     resendCodeIn: I18N_RESEND_CODE_IN,
     resendCode: I18N_RESEND_CODE,
@@ -245,7 +241,10 @@ export default {
 </script>
 
 <template>
-  <verification-layout :svg-path="$options.illustration" :title="$options.i18n.title">
+  <verification-layout
+    :svg-path="$options.illustration"
+    :title="s__('TwoFactorAuth|Authenticate with your email')"
+  >
     <email-form
       v-if="activeForm === $options.forms.anotherEmailForm"
       :form-info="$options.i18n.anotherEmailGuide"
@@ -256,7 +255,13 @@ export default {
     />
     <gl-form v-else id="email-otp-form" data-testid="verify-code-form">
       <section class="gl-mb-5 gl-text-subtle">
-        <gl-sprintf :message="$options.i18n.description">
+        <gl-sprintf
+          :message="
+            s__(
+              'TwoFactorAuth|We sent a code to %{email} to verify your identity. Keep this window open while checking your code.',
+            )
+          "
+        >
           <template #email>
             <strong>{{ email }}</strong>
           </template>
@@ -314,7 +319,7 @@ export default {
           >{{ $options.i18n.submitButton }}</gl-button
         >
         <gl-button block data-testid="use-another-email-button" @click="showAnotherEmailForm">{{
-          $options.i18n.useAnotherEmailButton
+          s__('TwoFactorAuth|Use another email')
         }}</gl-button>
         <gl-button block :href="newUserSessionPath()" data-testid="back-to-sign-in-button">{{
           s__('TwoFactorAuth|Back to sign-in')

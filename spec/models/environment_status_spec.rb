@@ -37,7 +37,7 @@ RSpec.describe EnvironmentStatus, feature_category: :environment_management do
     it { is_expected.to eq(deployment) }
 
     context 'multiple deployments' do
-      it do
+      it 'returns the newest deployment for the same environment and sha' do
         new_deployment = create(:deployment, :succeed, environment: deployment.environment, sha: deployment.sha)
         is_expected.to eq(new_deployment)
       end

@@ -19,6 +19,16 @@ RSpec.describe Achievements::RevokeService, feature_category: :user_profile do
       group.add_maintainer(maintainer)
     end
 
+    context 'when there is no user' do
+      let(:current_user) { nil }
+
+      it 'returns an error' do
+        expect(response).to be_error
+        expect(response.message).to match_array(
+          ['You have insufficient permissions to revoke this achievement'])
+      end
+    end
+
     context 'when user does not have permission' do
       let(:current_user) { developer }
 
@@ -48,13 +58,15 @@ RSpec.describe Achievements::RevokeService, feature_category: :user_profile do
       end
 
       context 'when the user achievement fails to save' do
-        let(:user_achievement_param) { instance_double('Achievements::UserAchievement') }
+        let(:user_achievement_param) { instance_double(Achievements::UserAchievement) }
 
         it 'returns the correct error' do
-          allow(user_achievement_param).to receive(:save).and_return(false)
-          allow(user_achievement_param).to receive(:achievement).and_return(achievement)
-          allow(user_achievement_param).to receive(:revoked?).and_return(false)
-          allow(user_achievement_param).to receive(:errors).and_return(nil)
+          allow(user_achievement_param).to receive_messages(
+            save: false,
+            achievement: achievement,
+            revoked?: false,
+            errors: nil
+          )
           expect(user_achievement_param).to receive(:assign_attributes)
 
           expect(response).to be_error

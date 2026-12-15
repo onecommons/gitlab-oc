@@ -7,6 +7,7 @@ module VerifiesWithEmail
   extend ActiveSupport::Concern
   include ActionView::Helpers::DateHelper
   include VerifiesWithEmailHelper
+  include SignInDashboardUxSli
 
   VERIFICATION_REASON_UNTRUSTED_IP = 'sign in from untrusted IP address'
   VERIFICATION_REASON_NEW_TOKEN_NEEDED = 'new unlock token needed'
@@ -28,7 +29,7 @@ module VerifiesWithEmail
     elsif require_email_verification_enabled?(user)
       # Limit the amount of password guesses, since we now display the email verification page
       # when the password is correct, which could be a giveaway when brute-forced.
-      return render_sign_in_rate_limited if check_rate_limit!(:user_sign_in, scope: user) { true }
+      return render_sign_in_rate_limited if check_rate_limit!(:user_sign_in, scope: { user: user }) { true }
 
       # Verify the email if the user has logged in successfully.
       verify_email(user) if user.valid_password?(user_params[:password])
@@ -99,25 +100,38 @@ module VerifiesWithEmail
       return render json: { status: :failure }, status: :forbidden
     end
 
+    redirect_path = users_skip_verification_confirmation_path
+
     handle_verification_success(
       user,
       :skipped,
       'user chose to skip verification in warning period'
     )
 
+    # after_sign_in_path_for reports this sign-in to IAM, so it must run in the request that signs in.
+    # A later request reads current_sign_in_at from the database, which saves it at most once an hour.
+    redirect_url = after_sign_in_path_for(user)
+    # IAM asked for a new sign-in, so the user is signed out and the confirmation page is not allowed.
+    return render json: { status: :success, redirect_path: redirect_url } unless user_signed_in?
+
+    session[:skip_verification_redirect_url] = redirect_url
+
     render json: {
       status: :success,
-      redirect_path: users_skip_verification_confirmation_path
+      redirect_path: redirect_path
     }
   end
 
   def skip_verification_confirmation
     if permitted_to_view_skip_verification_confirmation?
+      # after_sign_in_path_for can sign the user out, which clears current_user.
+      user = current_user
       render 'skip_verification_confirmation',
         layout: 'minimal',
         locals: {
-          redirect_url: after_sign_in_path_for(current_user),
-          email_otp_required_after: current_user.email_otp_required_after
+          # The URL is missing when an older version of this code served skip_verification_for_now.
+          redirect_url: session.delete(:skip_verification_redirect_url) || after_sign_in_path_for(user),
+          email_otp_required_after: user.email_otp_required_after
         }
 
       # remove verification_user_id from session to indicate that skip verification workflow is done
@@ -258,17 +272,21 @@ module VerifiesWithEmail
 
     if locked
       validation_attr = :unlock_token
+      # successful_verification reports this sign-in to IAM in a later request, so the time can be up to an hour old.
+      # IAM then asks for one more sign-in. https://gitlab.com/gitlab-org/gitlab/-/work_items/630793 fixes this.
       redirect_path = users_successful_verification_path
     else
       validation_attr = :email_otp
-      redirect_path = after_sign_in_path_for(user)
     end
 
     service = Users::EmailVerification::ValidateTokenService.new(attr: validation_attr, user: user, token: token)
     result = service.execute
 
     if result[:status] == :success
-      handle_verification_success(user, :successful)
+      handle_verification_success(user, :successful, '')
+      # after_sign_in_path_for reports this sign-in to IAM, so it must run after sign_in.
+      redirect_path ||= after_sign_in_path_for(user)
+      store_start_time_for_sign_in_dashboard_ux_sli(redirect_path)
       session.delete(:verifies_with_email_user_id)
       render json: { status: :success, redirect_path: redirect_path }
     else
@@ -300,7 +318,7 @@ module VerifiesWithEmail
   end
 
   def send_rate_limited?(user)
-    Gitlab::ApplicationRateLimiter.throttled?(:email_verification_code_send, scope: user)
+    Gitlab::ApplicationRateLimiter.throttled?(:email_verification_code_send, scope: { user: user })
   end
 
   def handle_verification_failure(user, reason, message)
@@ -308,7 +326,7 @@ module VerifiesWithEmail
     log_verification(user, :failed_attempt, reason)
   end
 
-  def handle_verification_success(user, verification_result, log_message = '')
+  def handle_verification_success(user, verification_result, log_message)
     # Unlock the user
     user.unlock_access!
     # If an email-otp was set, e.g. by this or a concurrent sign in

@@ -195,7 +195,7 @@ RSpec.describe Gitlab::Ci::Config::Extendable do
       end
     end
 
-    context 'when nested circular dependecy has been detected' do
+    context 'when nested circular dependency has been detected' do
       let(:hash) do
         {
           test: {
@@ -224,7 +224,7 @@ RSpec.describe Gitlab::Ci::Config::Extendable do
       end
     end
 
-    context 'when circular dependecy to self has been detected' do
+    context 'when circular dependency to self has been detected' do
       let(:hash) do
         {
           test: {

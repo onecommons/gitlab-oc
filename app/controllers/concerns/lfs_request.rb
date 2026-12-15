@@ -22,9 +22,38 @@ module LfsRequest
   included do
     before_action :require_lfs_enabled!
     before_action :lfs_check_access!
+    before_action :check_organization_maintenance_mode!
   end
 
   private
+
+  def check_organization_maintenance_mode!
+    return unless container.respond_to?(:organization)
+
+    organization = container.organization
+    return unless organization&.under_maintenance?
+
+    render_organization_maintenance_mode_error(organization)
+  end
+
+  def render_organization_maintenance_mode_error(organization)
+    if organization.maintenance_time_bounded?
+      response.headers['Retry-After'] =
+        Organizations::Organization::MAINTENANCE_MODE_RETRY_AFTER_SECONDS.to_s
+      status = :service_unavailable
+    else
+      status = :forbidden
+    end
+
+    render(
+      json: {
+        message: organization.maintenance_message,
+        documentation_url: help_url
+      },
+      content_type: CONTENT_TYPE,
+      status: status
+    )
+  end
 
   def require_lfs_enabled!
     return if Gitlab.config.lfs.enabled
@@ -95,7 +124,7 @@ module LfsRequest
     return false if limit_exceeded?
     return true if can?(user, :build_push_code, project) && has_authentication_ability?(:build_push_code)
     return false unless has_authentication_ability?(:push_code)
-    return false unless pat_authorized?(project, :push_code)
+    return false unless access_token_authorized?(project, :push_code)
 
     lfs_deploy_token? ||
       can?(user, :push_code, project) ||
@@ -117,9 +146,11 @@ module LfsRequest
     Gitlab::ExternalAuthorization.allow_deploy_tokens_and_deploy_keys?
   end
 
+  # LFS objects are the same for every reader of the repository, so a token that only the
+  # public access rule admits may download them, as a clone with that token may.
   def user_can_download_code?
     has_authentication_ability?(:download_code) &&
-      pat_authorized?(project, :download_code) &&
+      access_token_authorized?(project, :download_code, allow_public_access: true) &&
       can?(user, :download_code, project)
   end
 
@@ -128,7 +159,13 @@ module LfsRequest
   end
 
   def objects
-    @objects ||= (params[:objects] || []).to_a
+    @objects ||= Array.try_convert(objects_param) || []
+  end
+
+  # Mirrors the Git LFS batch request shape. permit returns copies, and the LFS API
+  # controller mutates these in place (:actions, :authenticated, :error) before rendering.
+  def objects_param
+    params.permit(objects: [:oid, :size])[:objects]
   end
 
   def objects_oids
@@ -136,7 +173,7 @@ module LfsRequest
   end
 
   def has_authentication_ability?(capability)
-    return GRANULAR_LFS_ABILITIES.include?(capability) if granular_personal_access_token.present?
+    return GRANULAR_LFS_ABILITIES.include?(capability) if granular_access_token.present?
 
     (authentication_abilities || []).include?(capability)
   end

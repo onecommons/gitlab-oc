@@ -1,7 +1,6 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
-import { GlToast } from '@gitlab/ui';
 import { convertObjectPropsToCamelCase } from '~/lib/utils/common_utils';
 import { removeLastSlashInUrlPath } from '~/lib/utils/url_utility';
 import { injectVueAppBreadcrumbs } from '~/lib/utils/breadcrumbs';
@@ -11,7 +10,6 @@ import { apolloProvider as createApolloProvider } from './graphql/client';
 import { ROUTE_NAME_LOGS, ROUTE_NAME_ENVIRONMENT_DETAILS } from './constants';
 
 Vue.use(VueApollo);
-Vue.use(GlToast);
 
 const apolloProvider = createApolloProvider();
 
@@ -33,6 +31,8 @@ export const initHeader = () => {
         id: Number(dataset.id),
         externalUrl: dataset.externalUrl,
         isAvailable: dataset.isEnvironmentAvailable,
+        state: dataset.state,
+        hasStopAction: dataset.hasStopAction,
         hasTerminals: dataset.hasTerminals,
         autoStopAt: dataset.autoStopAt,
         onSingleEnvironmentPage: true,
@@ -52,7 +52,7 @@ export const initHeader = () => {
           canDestroyEnvironment: dataset.canDestroyEnvironment,
           canUpdateEnvironment: dataset.canUpdateEnvironment,
           canStopEnvironment: dataset.canStopEnvironment,
-          canAdminEnvironment: dataset.canAdminEnvironment,
+          canCreateEnvironmentTerminal: dataset.canCreateEnvironmentTerminal,
           cancelAutoStopPath: dataset.environmentCancelAutoStopPath,
           terminalPath: dataset.environmentTerminalPath,
           updatePath: dataset.environmentEditPath,

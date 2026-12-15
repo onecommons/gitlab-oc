@@ -2,12 +2,12 @@
 
 class WebHookLog < ApplicationRecord
   include Presentable
-  include DeleteWithLimit
   include CreatedAtFilterable
   include PartitionedTable
 
   OVERSIZE_REQUEST_DATA = { 'oversize' => true }.freeze
   MAX_RECENT_DAYS = 7
+  SERIALIZED_ATTRIBUTES = %w[request_headers request_data response_headers].freeze
 
   attr_accessor :interpolated_url
 
@@ -23,11 +23,37 @@ class WebHookLog < ApplicationRecord
 
   validates :web_hook, presence: true
 
-  before_save :obfuscate_basic_auth
-  before_save :redact_user_emails
-  before_save :set_url_hash, if: -> { interpolated_url.present? }
+  before_save :prepare_for_storage
 
   scope :by_status_code, ->(status_code) { where(response_status: status_code) }
+
+  # A single autocommit INSERT. `create!` re-encodes the serialized columns in
+  # `changes_applied` after the INSERT, leaving the transaction idle meanwhile.
+  #
+  # Serialized columns are taken as assigned: reading one from an unsaved record
+  # round-trips it through YAML, which dominates the cost for large payloads.
+  def self.insert_log!(attributes)
+    log = new(attributes)
+    log.validate!
+    log.prepare_for_storage
+    log.created_at = log.updated_at = Time.current
+
+    row = log.attribute_names.index_with do |name|
+      SERIALIZED_ATTRIBUTES.include?(name) ? serialized_literal(log, name) : log.read_attribute(name)
+    end
+
+    insert(row.compact, unique_by: %i[id created_at], returning: false)
+  end
+
+  # Since Rails 8, `insert` casts every value, which round-trips serialized
+  # columns through YAML. SQL literals are inserted as given.
+  def self.serialized_literal(log, name)
+    value = log.read_attribute_before_type_cast(name)
+    return if value.nil?
+
+    Arel.sql(connection.quote(log.type_for_attribute(name).serialize(value)))
+  end
+  private_class_method :serialized_literal
 
   def self.recent(number_of_days = 2)
     if number_of_days > MAX_RECENT_DAYS
@@ -50,13 +76,6 @@ class WebHookLog < ApplicationRecord
     where(created_at: start_time..end_time).order(created_at: :desc)
   end
 
-  # Delete a batch of log records. Returns true if there may be more remaining.
-  def self.delete_batch_for(web_hook, batch_size:)
-    raise ArgumentError, 'batch_size is too small' if batch_size < 1
-
-    where(web_hook: web_hook).limit(batch_size).delete_all == batch_size
-  end
-
   def self.max_recent_days_ago
     WebHookLog::MAX_RECENT_DAYS.days.ago.beginning_of_day
   end
@@ -71,6 +90,12 @@ class WebHookLog < ApplicationRecord
 
   def oversize?
     request_data == OVERSIZE_REQUEST_DATA
+  end
+
+  def request_data=(data)
+    super(data&.deep_transform_values do |value|
+      URI::MailTo::EMAIL_REGEXP.match?(value.to_s) ? _('[REDACTED]') : value
+    end)
   end
 
   def request_headers
@@ -96,19 +121,18 @@ class WebHookLog < ApplicationRecord
     # compare to.
     return true if url_hash.nil?
 
-    Gitlab::CryptoHelper.sha256(web_hook.interpolated_url) == url_hash
+    Gitlab::CryptoHelper.sha256_candidates(web_hook.interpolated_url).include?(url_hash)
+  end
+
+  def prepare_for_storage
+    obfuscate_basic_auth
+    set_url_hash if interpolated_url.present?
   end
 
   private
 
   def obfuscate_basic_auth
     self.url = Gitlab::UrlSanitizer.sanitize_masked_url(url)
-  end
-
-  def redact_user_emails
-    self.request_data.deep_transform_values! do |value|
-      URI::MailTo::EMAIL_REGEXP.match?(value.to_s) ? _('[REDACTED]') : value
-    end
   end
 
   def set_url_hash

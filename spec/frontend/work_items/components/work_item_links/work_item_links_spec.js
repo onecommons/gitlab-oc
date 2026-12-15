@@ -27,12 +27,12 @@ import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import * as utils from '~/work_items/utils';
 import {
   getIssueDetailsResponse,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
-  workItemHierarchyTreeEmptyResponse,
-  workItemHierarchyNoUpdatePermissionResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
+  workItemHierarchyTreeEmptyFeaturesResponse,
+  workItemHierarchyNoUpdatePermissionFeaturesResponse,
   workItemByIidResponseFactory,
-  workItemHierarchyTreeSingleClosedItemResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/alert');
@@ -47,7 +47,9 @@ describe('WorkItemLinks', () => {
   let wrapper;
   let mockApollo;
 
-  const responseWithAddChildPermission = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+  const responseWithAddChildPermission = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const responseWithoutAddChildPermission = jest
     .fn()
     .mockResolvedValue(workItemByIidResponseFactory({ adminParentLink: false }));
@@ -145,7 +147,7 @@ describe('WorkItemLinks', () => {
   describe('when no child links', () => {
     beforeEach(async () => {
       await createComponent({
-        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyResponse),
+        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeEmptyFeaturesResponse),
       });
     });
 
@@ -207,7 +209,9 @@ describe('WorkItemLinks', () => {
   describe('when no permission to update', () => {
     beforeEach(async () => {
       await createComponent({
-        fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyNoUpdatePermissionResponse),
+        fetchHandler: jest
+          .fn()
+          .mockResolvedValue(workItemHierarchyNoUpdatePermissionFeaturesResponse),
       });
     });
 
@@ -261,7 +265,7 @@ describe('WorkItemLinks', () => {
     beforeEach(async () => {
       workItemTreeQueryHandler = jest
         .fn()
-        .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+        .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
       await createComponent({
         fetchHandler: workItemTreeQueryHandler,
@@ -359,7 +363,9 @@ describe('WorkItemLinks', () => {
 
   it('displays no child items open message', async () => {
     await createComponent({
-      fetchHandler: jest.fn().mockResolvedValue(workItemHierarchyTreeSingleClosedItemResponse),
+      fetchHandler: jest
+        .fn()
+        .mockResolvedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
     });
 
     expect(wrapper.findByTestId('work-item-no-child-items-open').exists()).toBe(false);

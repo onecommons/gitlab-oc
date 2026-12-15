@@ -32,6 +32,25 @@ RSpec.describe 'getting project members information', feature_category: :groups_
     end
   end
 
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    [:read_project, :read_member] do
+    let_it_be(:project) { create(:project, :private) }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for('project',
+        { full_path: project.full_path },
+        [query_graphql_field('projectMembers', { relations: [:DIRECT] }, 'nodes { accessLevel { integerValue } }')]
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { %i[project project_members nodes access_level integer_value] }
+
+    before_all do
+      project.add_developer(user)
+    end
+  end
+
   context 'when the request is correct' do
     it_behaves_like 'a working graphql query' do
       before do
@@ -257,6 +276,26 @@ RSpec.describe 'getting project members information', feature_category: :groups_
 
       expect(graphql_errors).to be_nil
       expect_array_response(user_1, user_2)
+    end
+  end
+
+  it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+    [:read_project, :read_member] do
+    let_it_be(:project) { create(:project) }
+    let(:boundary_object) { project }
+    let(:query) do
+      graphql_query_for('project',
+        { full_path: project.full_path },
+        [query_graphql_field('projectMembers', { relations: [:DIRECT] },
+          'nodes { ... on ProjectMember { userPermissions { readProject } } }')]
+      )
+    end
+
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+    let(:skipped_data_path) { [:project, :project_members, :nodes, 0, :user_permissions] }
+
+    before_all do
+      project.add_guest(user)
     end
   end
 

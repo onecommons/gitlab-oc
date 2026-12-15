@@ -11,7 +11,10 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
 
   describe '#execute' do
     context 'when issuable is a merge request' do
-      let!(:merge_request) { create(:merge_request, target_project: project, source_project: project, author: user, assignees: [user]) }
+      let!(:merge_request) do
+        create(:merge_request, :skip_diff_creation,
+          target_project: project, source_project: project, author: user, assignees: [user])
+      end
 
       it 'destroys the merge request' do
         expect { service.execute(merge_request) }.to change { project.merge_requests.count }.by(-1)
@@ -41,6 +44,22 @@ RSpec.describe Issuable::DestroyService, feature_category: :team_planning do
 
         it 'destroys the associated pipelines' do
           expect { service.execute(merge_request) }.to change { project.all_pipelines.count }.by(-1)
+        end
+      end
+
+      context 'when the merge request is in a milestone', :use_clean_rails_memory_store_caching do
+        let(:milestone) { create(:milestone, project: project) }
+        let!(:merge_request) do
+          create(:merge_request, :skip_diff_creation,
+            target_project: project, source_project: project, author: user, milestone: milestone)
+        end
+
+        it 'refreshes the merge request count of the milestone', :aggregate_failures do
+          expect(Milestones::MergeRequestsCountService.new(milestone).count).to eq(1)
+
+          service.execute(merge_request.reload)
+
+          expect(Milestones::MergeRequestsCountService.new(milestone).count).to eq(0)
         end
       end
     end

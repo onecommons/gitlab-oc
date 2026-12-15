@@ -5,7 +5,7 @@ require 'spec_helper'
 RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfolio_management do
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project, :repository, :private, reporters: user) }
-  let_it_be(:work_item) { create(:work_item, :issue, project: project) }
+  let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
 
   let_it_be(:referenced_mr) do
     create(:merge_request, source_project: project, source_branch: 'csv').tap do |merge_request|
@@ -38,6 +38,8 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
       note: mr.to_reference(full: true))
   end
 
+  it_behaves_like 'work item list routes declaring cursor pagination', 'related_merge_requests'
+
   shared_examples 'related_merge_requests endpoint' do
     it_behaves_like 'a work item development feature endpoint'
 
@@ -52,7 +54,7 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
     it 'matches Issues::ReferencedMergeRequestsService (parity by construction)' do
       expected = ::Issues::ReferencedMergeRequestsService
         .new(container: project, current_user: user)
-        .referenced_merge_requests(work_item)
+        .related_merge_requests(work_item)
 
       get api(api_request_path, user)
 
@@ -60,9 +62,38 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
       expect(json_response.pluck('id')).to match_array(expected.map(&:id))
     end
 
+    context 'with an explicitly related merge request' do
+      let_it_be(:explicitly_related_mr) do
+        create(:merge_request, :skip_diff_creation, source_project: project,
+          source_branch: 'markdown').tap do |merge_request|
+          create(:merge_request_issue,
+            issue: work_item, merge_request: merge_request, link_type: :related, from_mr_description: false)
+        end
+      end
+
+      it 'returns the referenced and the explicitly related merge requests' do
+        get api(api_request_path, user)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id, explicitly_related_mr.id)
+      end
+    end
+
+    it 'deduplicates a merge request that is both referenced and explicitly related' do
+      create(:merge_request_issue,
+        issue: work_item, merge_request: referenced_mr, link_type: :related, from_mr_description: false)
+
+      get api(api_request_path, user)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id)
+    end
+
     it 'orders merge requests by iid rather than by reference discovery order' do
-      lower_iid_mr = create(:merge_request, source_project: project, source_branch: "aaa-#{SecureRandom.hex(4)}")
-      higher_iid_mr = create(:merge_request, source_project: project, source_branch: "bbb-#{SecureRandom.hex(4)}")
+      lower_iid_mr = create(:merge_request, :skip_diff_creation, source_project: project,
+        source_branch: "aaa-#{SecureRandom.hex(4)}")
+      higher_iid_mr = create(:merge_request, :skip_diff_creation, source_project: project,
+        source_branch: "bbb-#{SecureRandom.hex(4)}")
 
       [higher_iid_mr, lower_iid_mr].each do |mr|
         create(:note, :system, project: project, noteable: work_item, author: user,
@@ -86,6 +117,16 @@ RSpec.describe API::WorkItems::RelatedMergeRequests, feature_category: :portfoli
       let(:boundary_object) { project }
       let(:request) do
         get api(api_request_path, personal_access_token: pat)
+      end
+    end
+
+    it_behaves_like 'allows access with the ai_workflows scope' do
+      let(:api_request) { get api(api_request_path, oauth_access_token: oauth_token) }
+
+      it 'returns the related merge requests' do
+        api_request
+
+        expect(json_response.pluck('id')).to contain_exactly(referenced_mr.id, other_mr.id)
       end
     end
 

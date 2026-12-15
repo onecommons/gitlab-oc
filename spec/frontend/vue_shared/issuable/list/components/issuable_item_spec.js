@@ -221,7 +221,7 @@ describe('IssuableItem', () => {
           });
         });
 
-        it('returns features.assignees over widgets[].assignees', () => {
+        it('returns `features.assignees`', () => {
           expect(wrapper.findComponent(IssuableAssignees).props('assignees')).toEqual(
             expect.arrayContaining(mockAssignees),
           );
@@ -599,6 +599,23 @@ describe('IssuableItem', () => {
       });
     });
 
+    it('passes an empty footer to non-archived labels', () => {
+      wrapper = createComponent();
+
+      expect(wrapper.findAllComponents(GlLabel).at(0).props('footer')).toBe('');
+    });
+
+    it('passes the "Archived" footer to archived labels', () => {
+      wrapper = createComponent({
+        issuable: {
+          ...mockIssuable,
+          labels: { nodes: [{ ...mockLabels[0], archived: true }] },
+        },
+      });
+
+      expect(wrapper.findAllComponents(GlLabel).at(0).props('footer')).toBe('Archived');
+    });
+
     describe('status', () => {
       it('renders issuable status via slot', () => {
         wrapper = createComponent({
@@ -715,7 +732,10 @@ describe('IssuableItem', () => {
     });
 
     it('renders relationship icons if linked item widget is available', async () => {
-      const issuableWithLinkedItems = { ...mockIssuable, widgets: [mockLinkedItems] };
+      const issuableWithLinkedItems = {
+        ...mockIssuable,
+        features: { linkedItems: mockLinkedItems },
+      };
       wrapper = createComponent({ issuable: issuableWithLinkedItems });
       await waitForPromises();
 
@@ -838,7 +858,7 @@ describe('IssuableItem', () => {
         it('shows relationship icons when not in hiddenMetadataKeys and conditions are met', async () => {
           const issuableWithLinkedItems = {
             ...mockIssuable,
-            widgets: [mockLinkedItems],
+            features: { linkedItems: mockLinkedItems },
             isOpen: true,
             hasBlockingRelationships: true,
           };
@@ -854,7 +874,7 @@ describe('IssuableItem', () => {
         it('hides relationship icons when "blocked" is in hiddenMetadataKeys', async () => {
           const issuableWithLinkedItems = {
             ...mockIssuable,
-            widgets: [mockLinkedItems],
+            features: { linkedItems: mockLinkedItems },
             isOpen: true,
             hasBlockingRelationships: true,
           };
@@ -912,7 +932,7 @@ describe('IssuableItem', () => {
         preventRedirect: true,
       });
 
-      expect(findIssuableItemWrapper().classes('!gl-bg-feedback-info')).toBe(false);
+      expect(findIssuableItemWrapper().classes('!gl-bg-strong')).toBe(false);
     });
 
     it('applies highlghted class when item is active', () => {
@@ -921,7 +941,7 @@ describe('IssuableItem', () => {
         preventRedirect: true,
       });
 
-      expect(findIssuableItemWrapper().classes('!gl-bg-feedback-info')).toBe(true);
+      expect(findIssuableItemWrapper().classes('!gl-bg-strong')).toBe(true);
     });
 
     it('enables item prefetching', () => {
@@ -974,6 +994,21 @@ describe('IssuableItem', () => {
       await findIssuableItemWrapper().trigger('click');
 
       expect(wrapper.emitted('select-issuable')).not.toBeDefined();
+      expect(visitUrl).toHaveBeenCalledWith(mockIssuable.webUrl);
+    });
+  });
+
+  describe('when the list has no full path', () => {
+    beforeEach(() => {
+      wrapper = createComponent({ fullPath: '', showCheckbox: false });
+    });
+
+    it('visits the issuable URL once when the title is clicked', () => {
+      wrapper
+        .findComponentByTestId('issuable-title-link')
+        .vm.$emit('click', new MouseEvent('click'));
+
+      expect(visitUrl).toHaveBeenCalledTimes(1);
       expect(visitUrl).toHaveBeenCalledWith(mockIssuable.webUrl);
     });
   });

@@ -13,14 +13,6 @@ module WorkItemsHelpers
     select_listbox_item namespace
   end
 
-  def add_labels_on_bulk_edit(items = [])
-    select_items_from_dropdown(items, 'Select labels', 'bulk-edit-add-labels')
-  end
-
-  def remove_labels_on_bulk_edit(items = [])
-    select_items_from_dropdown(items,  'Select labels', 'bulk-edit-remove-labels')
-  end
-
   def select_parent_on_bulk_edit(parent_title)
     select_items_from_dropdown([parent_title], 'Select parent', 'bulk-edit-parent')
   end
@@ -96,7 +88,7 @@ module WorkItemsHelpers
 
   # Action helpers
   def create_work_item_with_type(type)
-    click_button "Create #{type}"
+    click_button "Create #{type.to_s.downcase}"
   end
 
   def click_bulk_edit

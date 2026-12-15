@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Pipeline status emails
 ---
 
@@ -11,6 +11,12 @@ title: Pipeline status emails
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
+
+{{< history >}}
+
+- Filtering tag pipelines by the branches that contain the tag commit [changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/628879) in GitLab 19.6.
+
+{{< /history >}}
 
 You can send notifications about pipeline status changes in a group or
 project to a list of email addresses.
@@ -33,8 +39,12 @@ To enable pipeline status emails:
 1. Optional. To receive notifications for broken pipelines only, select
    **Notify only broken pipelines**.
 1. Optional. To receive notifications only when a pipeline's status changes, select
-   **Notify only when status changes**.
+   **Notify only when pipeline status changes**.
 1. Optional. To receive notifications for parent and child pipelines, select
    **Notify child pipelines**.
 1. Select the branches to send notifications for.
+   For [tag pipelines](../../../ci/pipelines/pipeline_types.md#tag-pipeline), selecting **All branches** always matches,
+   even if no branch contains the tag commit.
+   For other selections, a tag pipeline sends an email when any branch containing the tag commit
+   matches the selected branch type.
 1. Select **Save changes**.

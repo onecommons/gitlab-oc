@@ -3,9 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_server do
-  let(:update_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :update_pipeline) }
-  let(:delete_tool) { instance_double(Mcp::Tools::Base::ApiTool, name: :delete_pipeline) }
-  let(:tools) { [update_tool, delete_tool] }
+  let(:update_tool) do
+    instance_double(Mcp::Tools::Base::ApiTool, name: :update_pipeline, settings: { resource_name: 'pipeline' })
+  end
+
+  let(:tools) { [update_tool] }
   let(:service) { described_class.new(tools: tools) }
 
   describe '.tool_name' do
@@ -14,21 +16,29 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
     end
   end
 
+  describe '#unlisted?' do
+    it 'is unlisted while it awaits removal' do
+      expect(service.unlisted?).to be(true)
+    end
+  end
+
   describe '#description' do
     it 'returns the correct description' do
       description = service.description
 
-      %w[Update Delete].each do |action|
-        expect(description).to include(action)
-      end
+      expect(description).to include('Update')
+      expect(description).to include('use the delete_pipeline tool instead')
     end
   end
 
   describe '#annotations' do
     it 'returns correct annotations' do
       expect(service.annotations).to eq({
+        title: 'Manage pipeline',
         readOnlyHint: false,
-        destructiveHint: true
+        destructiveHint: true,
+        idempotentHint: false,
+        openWorldHint: true
       })
     end
   end
@@ -41,11 +51,11 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
           properties: {
             id: {
               type: 'string',
-              description: 'ID or URL-encoded path of the project'
+              description: 'ID or full path of the project'
             },
             pipeline_id: {
               type: 'integer',
-              description: 'ID of the pipeline to update or delete.'
+              description: 'ID of the pipeline to update.'
             },
             name: {
               type: 'string',
@@ -74,7 +84,8 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
       let(:arguments) { { id: 'project-1', pipeline_id: 123, name: 'New Pipeline Name' } }
 
       it 'selects the update_pipeline tool' do
-        expect(update_tool).to receive(:execute).with(request: request, params: params).and_return(mock_response)
+        expect(update_tool).to receive(:execute)
+          .with(request: request, params: params, reject_unknown_arguments: false).and_return(mock_response)
 
         result = service.execute(request: request, params: params)
 
@@ -85,6 +96,7 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
           aggregator: 'manage_pipeline'
         })
         expect(result[:content].first[:text]).to include('Pipeline updated successfully via manage_pipeline')
+        expect(result[:dispatch]).to eq(tool_name: 'update_pipeline')
       end
     end
 
@@ -97,7 +109,8 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
 
         expect(result[:isError]).to be true
 
-        expected_text = "Tool execution failed: Tool 'manage_pipeline' not found."
+        expected_text = "Tool execution failed: manage_pipeline is not available on this GitLab " \
+          "instance due to a server configuration problem."
         expect(result[:content].first[:text]).to eq(expected_text)
       end
     end
@@ -128,38 +141,26 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
       end
     end
 
-    context 'with pipeline_id alone (delete scenario)' do
+    context 'with pipeline_id alone' do
       let(:arguments) { { id: 'project-1', pipeline_id: 99 } }
 
-      it 'selects the delete_pipeline tool' do
-        expect(delete_tool).to receive(:execute).with(request: request, params: params).and_return(mock_response)
+      it 'refuses the implicit delete and points to delete_pipeline' do
+        expect(update_tool).not_to receive(:execute)
 
         result = service.execute(request: request, params: params)
 
-        expect(result[:isError]).to be false
-        expect(result[:structuredContent][:_meta]).to eq({
-          operation: 'delete',
-          tool: 'delete_pipeline',
-          aggregator: 'manage_pipeline'
-        })
-        expect(result[:content].first[:text]).to include('Pipeline deleted successfully via manage_pipeline')
+        expect(result[:isError]).to be true
+        expect(result[:content].first[:text]).to eq(
+          'Validation error: To delete a pipeline, use the delete_pipeline tool. ' \
+            'manage_pipeline no longer performs implicit deletes.'
+        )
       end
     end
   end
 
   describe '#detect_operation' do
-    where(:arguments, :expected_operation) do
-      [
-        [{ pipeline_id: 123, name: 'New Name' }, :update],
-        [{ pipeline_id: 123 }, :delete]
-      ]
-    end
-
-    with_them do
-      it 'detects the correct operation' do
-        operation = service.send(:detect_operation, arguments)
-        expect(operation).to eq(expected_operation)
-      end
+    it 'detects an update' do
+      expect(service.send(:detect_operation, { pipeline_id: 123, name: 'New Name' })).to eq(:update)
     end
 
     context 'with invalid arguments' do
@@ -173,18 +174,8 @@ RSpec.describe Mcp::Tools::Pipelines::PipelineService, feature_category: :mcp_se
   end
 
   describe '#select_tool' do
-    where(:operation, :expected_tool_name) do
-      [
-        [:update, :update_pipeline],
-        [:delete, :delete_pipeline]
-      ]
-    end
-
-    with_them do
-      it 'selects the correct tool based on operation' do
-        tool = service.send(:select_tool, { operation: operation })
-        expect(tool.name).to eq(expected_tool_name)
-      end
+    it 'selects update_pipeline for an update' do
+      expect(service.send(:select_tool, { operation: :update }).name).to eq(:update_pipeline)
     end
   end
 

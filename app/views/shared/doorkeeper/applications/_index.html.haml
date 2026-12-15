@@ -23,7 +23,7 @@
         - c.with_form do
           %h4.gl-mt-0
             = _('Add new application')
-          = render 'shared/doorkeeper/applications/form', url: form_url, cancel: true
+          = render 'shared/doorkeeper/applications/form', url: form_url, cancel: true, granular_scopes_owner: local_assigns[:granular_scopes_owner]
         - c.with_body do
           - if @applications.any?
             .table-holder
@@ -81,10 +81,19 @@
                     %th
                 %tbody
                   - @authorized_records.each do |record|
+                    - remote_application = authorized_record_remote_application(record)
                     %tr{ id: ("application_#{record.application.id}" if record.application) }
                       %td{ data: { label: _('Name') } }
                         - if record.application
                           = record.application.name
+                          .form-text.gl-text-subtle
+                            = safe_format(_('%{owner} %{created_date} ago.'),
+                              { owner: auth_app_owner_text(record.application),
+                                created_date: time_ago_in_words(record.application.created_at) })
+                        - elsif remote_application
+                          = remote_application.name
+                          - if (description = remote_oauth_application_description(remote_application))
+                            .form-text.gl-text-subtle= description
                         - else
                           = _('Anonymous')
                           .form-text.gl-text-subtle
@@ -95,9 +104,10 @@
                         = authorized_record_scopes(record)
                       %td.gl-items-center{ class: '!gl-flex @sm/panel:!gl-table-cell !gl-py-4', data: { label: _('Actions') } }
                         %div{ class: '!gl-flex !gl-pl-0 @sm/panel:gl-justify-end' }
+                          -# Consents for applications on another cell cannot be revoked from here yet.
                           - if record.application
                             = render 'doorkeeper/authorized_applications/delete_form', application: record.application
-                          - else
+                          - elsif remote_application.nil?
                             = render 'doorkeeper/authorized_applications/delete_form', token: record
           - else
             .gl-text-subtle= _("You don't have any authorized applications.")

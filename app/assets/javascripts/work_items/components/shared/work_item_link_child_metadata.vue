@@ -1,6 +1,4 @@
 <script>
-import { GlTooltipDirective } from '@gitlab/ui';
-
 import ItemMilestone from '~/issuable/components/issue_milestone.vue';
 import WorkItemRolledUpCount from '~/work_items/components/work_item_links/work_item_rolled_up_count.vue';
 import {
@@ -16,9 +14,6 @@ export default {
     ItemMilestone,
     WorkItemRolledUpCount,
     WorkItemParentMetadata,
-  },
-  directives: {
-    GlTooltip: GlTooltipDirective,
   },
   props: {
     reference: {

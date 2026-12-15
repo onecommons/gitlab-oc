@@ -15,7 +15,9 @@ RSpec.describe Gitlab::Checks::PushCheck, feature_category: :source_code_managem
         expect(user_access).to receive(:can_do_action?).with(:push_code).and_return(false)
         expect(project).to receive(:branch_allows_collaboration?).with(user_access.user, 'master').and_return(false)
 
-        expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to this project.')
+        expect { subject.validate! }.to raise_error(
+          Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to this project.'
+        )
       end
     end
 
@@ -23,17 +25,19 @@ RSpec.describe Gitlab::Checks::PushCheck, feature_category: :source_code_managem
       let(:deploy_key) { create(:deploy_key) }
       let(:user_access) { Gitlab::DeployKeyAccess.new(deploy_key, container: project) }
 
-      context 'when the deploy key cannot push to the targetted branch' do
+      context 'when the deploy key cannot push for the ref' do
         it 'raises an error' do
-          allow(user_access).to receive(:can_push_to_branch?).and_return(false)
+          allow(user_access).to receive(:can_push_for_ref?).and_return(false)
 
-          expect { subject.validate! }.to raise_error(Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to this project.')
+          expect { subject.validate! }.to raise_error(
+            Gitlab::GitAccess::ForbiddenError, 'You are not allowed to push code to this project.'
+          )
         end
       end
 
-      context 'when the deploy key can push to the targetted branch' do
+      context 'when the deploy key can push for the ref' do
         it 'is valid' do
-          allow(user_access).to receive(:can_push_to_branch?).and_return(true)
+          allow(user_access).to receive(:can_push_for_ref?).and_return(true)
 
           expect { subject.validate! }.not_to raise_error
         end

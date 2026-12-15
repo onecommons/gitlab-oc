@@ -29,6 +29,17 @@ jest.mock('~/work_items/constants', () => ({
 
 Vue.use(VueApollo);
 
+// The factory's award emoji widget has no vote counts, which the `features` query selects.
+const awardEmojiQueryResponse = (options) => {
+  const response = workItemByIidResponseFactory(options);
+  const { workItem } = response.data.namespace;
+  workItem.features = {
+    ...workItem.features,
+    awardEmoji: { ...workItem.features.awardEmoji, upvotes: 0, downvotes: 0 },
+  };
+  return response;
+};
+
 describe('WorkItemAwardEmoji component', () => {
   let wrapper;
   let mockApolloProvider;
@@ -36,12 +47,12 @@ describe('WorkItemAwardEmoji component', () => {
   const mutationErrorMessage = 'Failed to update the award';
   const newCustomEmojiPath = '/groups/gitlab-org/-/custom_emoji/new';
 
-  const workItemQueryResponse = workItemByIidResponseFactory({ newCustomEmojiPath });
+  const workItemQueryResponse = awardEmojiQueryResponse({ newCustomEmojiPath });
   const mockWorkItem = workItemQueryResponse.data.namespace.workItem;
 
   const awardEmojiQuerySuccessHandler = jest.fn().mockResolvedValue(workItemQueryResponse);
   const awardEmojiQueryEmptyHandler = jest.fn().mockResolvedValue(
-    workItemByIidResponseFactory({
+    awardEmojiQueryResponse({
       newCustomEmojiPath,
       awardEmoji: {
         ...mockAwardsWidget,
@@ -50,7 +61,7 @@ describe('WorkItemAwardEmoji component', () => {
     }),
   );
   const awardEmojiQueryThumbsUpHandler = jest.fn().mockResolvedValue(
-    workItemByIidResponseFactory({
+    awardEmojiQueryResponse({
       newCustomEmojiPath,
       awardEmoji: {
         ...mockAwardsWidget,
@@ -184,7 +195,7 @@ describe('WorkItemAwardEmoji component', () => {
   });
 
   it('renders awards list given by multiple users', async () => {
-    const mockWorkItemAwardEmojiDifferentUser = workItemByIidResponseFactory({
+    const mockWorkItemAwardEmojiDifferentUser = awardEmojiQueryResponse({
       newCustomEmojiPath,
       awardEmoji: {
         ...mockAwardsWidget,
@@ -244,6 +255,47 @@ describe('WorkItemAwardEmoji component', () => {
     },
   );
 
+  describe('when the user adds another tone of an emoji they reacted with', () => {
+    beforeEach(async () => {
+      window.gon = {
+        current_user_id: 5,
+        current_user_fullname: 'Dave Smith',
+        emoji_skin_tone: 'medium',
+      };
+      createComponent({
+        awardEmojiMutationHandler: awardEmojiAddSuccessHandler,
+        awardEmojiQueryHandler: awardEmojiQueryThumbsUpHandler,
+      });
+      await waitForPromises();
+    });
+
+    it('drops the previous tone from the list with the add, as the server does', async () => {
+      findAwardsList().vm.$emit('award', 'thumbsup_tone3');
+      await waitForPromises();
+
+      expect(findAwardsList().props('awards')).toEqual([
+        { name: 'thumbsup_tone3', user: { id: 5, name: 'Dave Smith' } },
+      ]);
+    });
+  });
+
+  describe('when the award emoji query has not been cached yet', () => {
+    beforeEach(async () => {
+      createComponent({
+        awardEmojiQueryHandler: jest.fn().mockReturnValue(new Promise(() => {})),
+      });
+      await waitForPromises();
+    });
+
+    it('runs the mutation without throwing while updating the cache', async () => {
+      findAwardsList().vm.$emit('award', EMOJI_THUMBS_UP);
+      await waitForPromises();
+
+      expect(awardEmojiAddSuccessHandler).toHaveBeenCalled();
+      expect(wrapper.emitted('error')).toBeUndefined();
+    });
+  });
+
   it('emits error when the update mutation fails', async () => {
     createComponent({
       awardEmojiMutationHandler: awardEmojiUpdateFailureHandler,
@@ -300,7 +352,7 @@ describe('WorkItemAwardEmoji component', () => {
   describe('pagination', () => {
     describe('when there is no next page', () => {
       const awardEmojiQuerySingleItemHandler = jest.fn().mockResolvedValue(
-        workItemByIidResponseFactory({
+        awardEmojiQueryResponse({
           newCustomEmojiPath,
           awardEmoji: {
             ...mockAwardsWidget,
@@ -318,7 +370,6 @@ describe('WorkItemAwardEmoji component', () => {
           iid: '1',
           pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
           after: undefined,
-          useWorkItemFeatures: false,
         });
         expect(awardEmojiQuerySingleItemHandler).toHaveBeenCalledTimes(1);
       });
@@ -326,7 +377,7 @@ describe('WorkItemAwardEmoji component', () => {
 
     describe('when there is next page', () => {
       const awardEmojisQueryMoreThanDefaultHandler = jest.fn().mockResolvedValueOnce(
-        workItemByIidResponseFactory({
+        awardEmojiQueryResponse({
           newCustomEmojiPath,
           awardEmoji: mockMoreThanDefaultAwardEmojisWidget,
         }),
@@ -343,7 +394,6 @@ describe('WorkItemAwardEmoji component', () => {
           iid: '1',
           pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
           after: 'endCursor',
-          useWorkItemFeatures: false,
         });
 
         await nextTick();
@@ -353,7 +403,6 @@ describe('WorkItemAwardEmoji component', () => {
           iid: '1',
           pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
           after: mockMoreThanDefaultAwardEmojisWidget.pageInfo.endCursor,
-          useWorkItemFeatures: false,
         });
         expect(awardEmojisQueryMoreThanDefaultHandler).toHaveBeenCalledTimes(2);
       });
@@ -380,22 +429,5 @@ describe('WorkItemAwardEmoji component', () => {
         expect(findAwardsList().props('canAwardEmoji')).toBe(expected);
       },
     );
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the query', async () => {
-      createComponent({
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-
-      expect(awardEmojiQuerySuccessHandler).toHaveBeenCalledWith({
-        fullPath: 'test-project-path',
-        iid: '1',
-        pageSize: DEFAULT_PAGE_SIZE_EMOJIS,
-        after: undefined,
-        useWorkItemFeatures: true,
-      });
-    });
   });
 });

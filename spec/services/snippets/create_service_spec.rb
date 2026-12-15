@@ -217,6 +217,16 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
           expect(subject).to be_error
           expect(snippet.errors[:repository]).to eq ['Error creating the snippet']
         end
+
+        context 'when the error is a pre-receive rejection' do
+          let(:error) { SnippetRepository::PreReceiveError.new('Your namespace has exceeded its storage limit') }
+
+          it 'returns the rejection message', :aggregate_failures do
+            expect(subject).to be_error
+            expect(snippet.errors[:repository])
+              .to eq ['Error creating the snippet - Your namespace has exceeded its storage limit']
+          end
+        end
       end
 
       context 'when snippet creation fails' do
@@ -420,7 +430,7 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
         let(:text_file) { "/-/system/user/#{creator.id}/#{text_secret}/text.txt" }
         let(:files) { [picture_file, text_file] }
         let(:description) do
-          "Description with picture: ![picture](/uploads#{picture_file}) and "\
+          "Description with picture: ![picture](/uploads#{picture_file}) and " \
           "text: [text.txt](/uploads#{text_file})"
         end
 
@@ -437,8 +447,8 @@ RSpec.describe Snippets::CreateService, feature_category: :source_code_managemen
 
           snippet = subject.payload[:snippet]
 
-          expected_description = "Description with picture: "\
-            "![picture](/uploads/-/system/personal_snippet/#{snippet.id}/#{picture_secret}/picture.jpg) and "\
+          expected_description = "Description with picture: " \
+            "![picture](/uploads/-/system/personal_snippet/#{snippet.id}/#{picture_secret}/picture.jpg) and " \
             "text: [text.txt](/uploads/-/system/personal_snippet/#{snippet.id}/#{text_secret}/text.txt)"
 
           expect(snippet.description).to eq(expected_description)

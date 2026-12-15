@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GraphQL APIを使用して、HTTPおよびGoogle Cloud Loggingの設定を含む、トップレベルグループの監査イベントストリーミングのストリーミング先を管理します。
 title: トップレベルグループの監査イベントストリーミングGraphQL API
 ---

@@ -413,8 +413,10 @@ module QA
             name, value = cookie.split("=", 2)
             value ||= ""
 
-            # Skip only if it's a _gitlab_session that's already valid
-            if name == '_gitlab_session'
+            # With the cell routing cookie, keep a valid _gitlab_session issued by the cell instead of
+            # overwriting it. Remove once no pipeline sets the cookie:
+            # https://gitlab.com/gitlab-com/gl-infra/tenant-scale/cells-infrastructure/team/-/work_items/978
+            if name == '_gitlab_session' && QA::Runtime::Env.cell_routing_cookie?
               existing_session = existing_cookies.find { |c| c[:name] == '_gitlab_session' }
               if existing_session
                 existing_value = existing_session[:value]

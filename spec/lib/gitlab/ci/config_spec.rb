@@ -85,7 +85,7 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
     end
 
     describe '#stages' do
-      subject(:subject) { config.stages }
+      subject { config.stages }
 
       context 'with default stages' do
         let(:default_stages) do
@@ -127,6 +127,20 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
         expect(Ci::Pipeline).to receive(:new).with(hash_including(ref: ref)).and_call_original
 
         described_class.new(yml, project: project, ref: ref, user: user)
+      end
+    end
+
+    describe 'ci_config_skip_unneeded_composed_validation' do
+      subject { config.root.opt(:ci_config_skip_unneeded_composed_validation) }
+
+      it { is_expected.to be(true) }
+
+      context 'when the feature flag is disabled' do
+        before do
+          stub_feature_flags(ci_config_skip_unneeded_composed_validation: false)
+        end
+
+        it { is_expected.to be(false) }
       end
     end
   end
@@ -182,8 +196,17 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
   end
 
   describe '#included_components' do
-    let_it_be(:project1) { create(:project, :catalog_resource_with_components, create_tag: '1.0.0') }
-    let_it_be(:project2) { create(:project, :catalog_resource_with_components, create_tag: '1.0.0') }
+    let_it_be(:group) { create(:group) }
+
+    let_it_be(:project1) do
+      create(:project, :catalog_resource_with_components, create_tag: '1.0.0', group: group, creator: user,
+        developers: user)
+    end
+
+    let_it_be(:project2) do
+      create(:project, :catalog_resource_with_components, create_tag: '1.0.0', group: group, creator: user,
+        developers: user)
+    end
 
     let(:config) { described_class.new(yml, project: project1, user: user) }
     let(:server_fqdn) { 'acme.com' }
@@ -202,9 +225,6 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
     subject(:included_components) { config.included_components }
 
     before do
-      project1.add_developer(user)
-      project2.add_developer(user)
-
       allow(Gitlab.config.gitlab).to receive(:server_fqdn).and_return(server_fqdn)
     end
 
@@ -392,6 +412,43 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
       end
     end
 
+    context 'when entries with and without composed validations are invalid' do
+      let(:yml) do
+        <<~YAML
+          build:
+            script: echo
+            rules:
+              - if: '$VAR =='
+            artifacts:
+              expire_in: never ever
+            allow_failure:
+              exit_codes: one
+            cache:
+              key: [1]
+          lint:
+            script: echo
+          test:
+            script: echo
+            dependencies: [build]
+            needs: [lint]
+        YAML
+      end
+
+      it 'returns the same errors as without ci_config_skip_unneeded_composed_validation', :aggregate_failures do
+        errors = config.errors
+
+        stub_feature_flags(ci_config_skip_unneeded_composed_validation: false)
+
+        expect(errors).to match_array(
+          described_class.new(yml, project: nil, pipeline: nil, sha: nil, user: nil).errors
+        )
+        expect(errors).to include(
+          'jobs:build:rules:rule if invalid expression syntax',
+          'jobs:test dependencies the build should be part of needs'
+        )
+      end
+    end
+
     context 'when yaml uses circular !reference' do
       let(:yml) do
         <<~YAML
@@ -437,8 +494,8 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
 
   context "when using 'include' directive" do
     let_it_be(:group) { create(:group) }
-    let_it_be(:project) { create(:project, :small_repo, group: group) }
-    let_it_be(:main_project) { create(:project, :small_repo, :public, group: group) }
+    let_it_be(:project) { create(:project, :small_repo, group: group, creator: user) }
+    let_it_be(:main_project) { create(:project, :small_repo, :public, group: group, creator: user) }
 
     let(:project_sha) { project.commit.id }
     let(:main_project_sha) { main_project.commit.id }
@@ -499,12 +556,14 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
       }
     end
 
-    before do
-      stub_full_request(remote_location).to_return(body: remote_file_content)
-
+    before_all do
       create(:ci_variable, project: project, key: "REF", value: "HEAD")
       create(:ci_group_variable, group: group, key: "FILENAME", value: ".gitlab-ci.yml")
       create(:ci_instance_variable, key: 'MAIN_PROJECT', value: main_project.full_path)
+    end
+
+    before do
+      stub_full_request(remote_location).to_return(body: remote_file_content)
     end
 
     around do |example|
@@ -575,7 +634,7 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
             extra: {},
             context_project: project.full_path,
             context_sha: project_sha },
-          { type: :file,
+          { type: :project,
             location: '.gitlab-ci.yml',
             blob: "http://localhost/#{main_project.full_path}/-/blob/#{main_project_sha}/.gitlab-ci.yml",
             raw: "http://localhost/#{main_project.full_path}/-/raw/#{main_project_sha}/.gitlab-ci.yml",
@@ -633,8 +692,79 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
         expect(Gitlab::ErrorTracking).to receive(:track_exception)
 
         expect { config }.to raise_error(
-          described_class::ConfigError,
+          described_class::TimeoutError,
           'Request timed out when fetching configuration files.'
+        )
+      end
+    end
+
+    context 'when building predefined variables fails on Gitaly' do
+      using RSpec::Parameterized::TableSyntax
+
+      # Mirrors Gitlab::Git::WrapsGitalyErrors, which raises the Gitlab::Git error with the gRPC error as cause.
+      let(:gitaly_error) do
+        raise grpc_error
+      rescue GRPC::BadStatus
+        begin
+          raise error_class, grpc_error.message
+        rescue error_class => e
+          e
+        end
+      end
+
+      before do
+        allow_next_instance_of(Gitlab::Ci::Variables::Builder) do |builder|
+          allow(builder).to receive(:config_variables).and_raise(gitaly_error)
+        end
+      end
+
+      where(:error_class, :grpc_error) do
+        [
+          [Gitlab::Git::CommandTimedOut, GRPC::DeadlineExceeded.new('Deadline Exceeded')],
+          [Gitlab::Git::ResourceExhaustedError, GRPC::ResourceExhausted.new('maximum queue size reached')],
+          [Gitlab::Git::CommandError, GRPC::Unavailable.new('connections to all backends failing')]
+        ]
+      end
+
+      with_them do
+        it 'tracks a Context::TimeoutError and raises TimeoutError', :aggregate_failures do
+          expect(Gitlab::ErrorTracking).to receive(:track_exception) do |exception|
+            expect(exception).to be_a(Gitlab::Ci::Config::External::Context::TimeoutError)
+            expect(exception.message).to eq(described_class::GITALY_TIMEOUT_MESSAGE)
+            expect(exception.cause).to eq(gitaly_error)
+          end
+
+          expect { config }.to raise_error(described_class::TimeoutError, described_class::GITALY_TIMEOUT_MESSAGE)
+        end
+      end
+
+      context 'when the CommandError is not caused by Unavailable' do
+        let(:error_class) { Gitlab::Git::CommandError }
+        let(:grpc_error) { GRPC::Internal.new('internal error') }
+
+        it 're-raises the original error' do
+          expect(Gitlab::ErrorTracking).not_to receive(:track_exception)
+
+          expect { config }.to raise_error(gitaly_error)
+        end
+      end
+    end
+
+    context 'when fetching a remote include times out' do
+      before do
+        stub_full_request(remote_location).to_timeout
+
+        allow_next_instance_of(Gitlab::Ci::Config::External::File::Remote) do |remote_file|
+          allow(remote_file).to receive(:sleep)
+        end
+      end
+
+      it 'raises TimeoutError naming the remote file' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+
+        expect { config }.to raise_error(
+          described_class::TimeoutError,
+          "Remote file `#{remote_location}` could not be fetched after 3 attempts because of a timeout error!"
         )
       end
     end
@@ -836,10 +966,10 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
       let(:parent_pipeline) { nil }
 
       context 'when used in the context of a child pipeline' do
+        let_it_be(:parent_pipeline) { create(:ci_pipeline) }
         # This job has ci_build_artifacts.zip artifact archive which
         # contains generated.yml
-        let!(:job) { create(:ci_build, :artifacts, name: 'rspec', pipeline: parent_pipeline) }
-        let(:parent_pipeline) { create(:ci_pipeline) }
+        let_it_be(:job) { create(:ci_build, :artifacts, name: 'rspec', pipeline: parent_pipeline) }
 
         it 'returns valid config' do
           expect(config).to be_valid
@@ -913,7 +1043,7 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
         HEREDOC
       end
 
-      before do
+      before_all do
         project.add_developer(user)
       end
 
@@ -955,7 +1085,7 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
           end
         end
 
-        context 'when the rules condition is satisfied' do
+        context 'when the rules condition is not satisfied' do
           let(:project_id) { non_existing_record_id }
 
           it 'does not include the file' do
@@ -1094,6 +1224,69 @@ RSpec.describe Gitlab::Ci::Config, feature_category: :pipeline_composition do
       it 'stores the spec for instrumentation' do
         expect(config.spec).to be_present
         expect(config.spec).to include(:inputs)
+      end
+    end
+  end
+
+  describe '#normalized_jobs' do
+    let_it_be(:project) { create(:project, :small_repo) }
+
+    let(:config) { described_class.new(yml, project: project) }
+
+    let(:yml) do
+      <<~YAML
+        build:
+          script: build
+          parallel:
+            matrix:
+              - PROVIDER: [aws, gcp, azure]
+        test:
+          script: test
+          needs: [build]
+      YAML
+    end
+
+    before do
+      project.actual_limits.update!(ci_needs_size_limit: 2)
+    end
+
+    it 'returns an error when expanded needs exceed the needs size limit', :aggregate_failures do
+      expect(config.normalized_jobs).to eq({})
+      expect(config.normalizer_errors).to contain_exactly(
+        'test: one job can only need 2 others, but you have listed 3. ' \
+          'See needs keyword documentation for more details'
+      )
+    end
+
+    context 'when the deadline passes during normalization' do
+      before do
+        allow(config.context).to receive(:check_execution_time!)
+          .and_raise(Gitlab::Ci::Config::External::Context::TimeoutError, described_class::TIMEOUT_MESSAGE)
+      end
+
+      it 'tracks the error and raises TimeoutError' do
+        expect(Gitlab::ErrorTracking).to receive(:track_exception)
+          .with(an_instance_of(Gitlab::Ci::Config::External::Context::TimeoutError))
+
+        expect { config.normalized_jobs }
+          .to raise_error(described_class::TimeoutError, described_class::TIMEOUT_MESSAGE)
+      end
+    end
+
+    context 'when ci_check_limits_during_job_normalization is disabled' do
+      before do
+        stub_feature_flags(ci_check_limits_during_job_normalization: false)
+      end
+
+      it 'expands needs without checking the limit', :aggregate_failures do
+        expect(config.normalized_jobs.dig(:test, :needs, :job).size).to eq(3)
+        expect(config.normalizer_errors).to be_empty
+      end
+
+      it 'does not check the deadline' do
+        expect(config.context).not_to receive(:check_execution_time!)
+
+        config.normalized_jobs
       end
     end
   end

@@ -6,7 +6,6 @@ RSpec.describe 'Email Verification On Login', :with_current_organization, :clean
   include EmailHelpers
 
   let(:user) { create(:user) }
-  let(:current_organization) { user.organization }
   let(:email_verification_required) { true }
 
   before do
@@ -114,7 +113,7 @@ RSpec.describe 'Email Verification On Login', :with_current_organization, :clean
         # Rate-limit counter behaviour is covered in spec/requests/verifies_with_email_spec.rb.
         # Here we only verify the UI response when the limit is already exceeded.
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:user_sign_in, hash_including(scope: user)).and_return(true)
+          .with(:user_sign_in, hash_including(scope: { user: user })).and_return(true)
         submit_sign_in_form_for(user)
       end
 
@@ -154,7 +153,7 @@ RSpec.describe 'Email Verification On Login', :with_current_organization, :clean
         # and_return(false, true) simulates: sign-in's send_rate_limited? check passes
         # (allowing the initial code to be sent), then the limit is exceeded on the next resend.
         allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
-          .with(:email_verification_code_send, hash_including(scope: user)).and_return(false, true)
+          .with(:email_verification_code_send, hash_including(scope: { user: user })).and_return(false, true)
 
         submit_sign_in_form_for(user)
         expect(page).to have_button s_('IdentityVerification|Resend code')
@@ -580,7 +579,7 @@ RSpec.describe 'Email Verification On Login', :with_current_organization, :clean
     mail_to = mail&.to
     expect(mail_to).to match_array([email || user.email])
     expect(mail.subject).to eq(s_('IdentityVerification|Verify your identity'))
-    code = mail.body.parts.first.to_s[/\d{#{Users::EmailVerification::GenerateTokenService::TOKEN_LENGTH}}/o]
+    code = email_verification_code_from(mail)
     reset_delivered_emails!
     code
   end

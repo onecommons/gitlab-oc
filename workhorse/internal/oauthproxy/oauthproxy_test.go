@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/sirupsen/logrus"
+	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab/workhorse/internal/api"
@@ -19,7 +21,12 @@ import (
 const (
 	decisionRailsBody = `{"destination":"rails"}`
 	decisionIAMBody   = `{"destination":"iam"}`
+
+	decisionRailsFlagDisabledBody = `{"destination":"rails","reason":"flag_disabled"}`
+	decisionRailsRateLimitedBody  = `{"destination":"rails","reason":"rate_limited"}`
 )
+
+var testIAMServiceURL = helper.URLMustParse("http://iam.test:8084")
 
 // recordingHandler captures invocation count and request body so tests can
 // verify which proxy received the request and that the body survived the
@@ -40,8 +47,7 @@ func (h *recordingHandler) ServeHTTP(_ http.ResponseWriter, r *http.Request) {
 func newTestHandler() (*Handler, *recordingHandler, *recordingHandler) {
 	rails := &recordingHandler{}
 	iam := &recordingHandler{}
-	iamURL, _ := url.Parse("http://iam.test:8084")
-	return &Handler{RailsProxy: rails, IAMProxy: iam, IAMServiceURL: iamURL}, rails, iam
+	return &Handler{RailsProxy: rails, IAMProxy: iam, IAMServiceURL: testIAMServiceURL}, rails, iam
 }
 
 func formPost(path, body string) *http.Request {
@@ -68,11 +74,11 @@ func TestBuildAuthorizeRoute_FallsBackToRailsWhenDependenciesMissing(t *testing.
 	}{
 		{
 			name:    "IAMProxy nil",
-			handler: &Handler{RailsProxy: &recordingHandler{}, API: &api.API{}, IAMServiceURL: mustURL(t, "http://iam.test:8084")},
+			handler: &Handler{RailsProxy: &recordingHandler{}, API: &api.API{}, IAMServiceURL: testIAMServiceURL},
 		},
 		{
 			name:    "API nil",
-			handler: &Handler{RailsProxy: &recordingHandler{}, IAMProxy: &recordingHandler{}, IAMServiceURL: mustURL(t, "http://iam.test:8084")},
+			handler: &Handler{RailsProxy: &recordingHandler{}, IAMProxy: &recordingHandler{}, IAMServiceURL: testIAMServiceURL},
 		},
 	}
 
@@ -111,13 +117,13 @@ func TestBuildAuthorizeRoute_Routing(t *testing.T) {
 			decision: "rails", wantIAM: false,
 		},
 		{
-			name: "POST authorize_device, FF enabled for client_id", method: http.MethodPost,
-			path: "/oauth/authorize_device", body: "client_id=app-uid-3&scope=read",
+			name: "POST authorize, FF enabled for client_id", method: http.MethodPost,
+			path: "/oauth/authorize", body: "client_id=app-uid-3&scope=read",
 			decision: "iam", wantIAM: true,
 		},
 		{
-			name: "POST authorize_device, FF disabled for client_id", method: http.MethodPost,
-			path: "/oauth/authorize_device", body: "client_id=app-uid-4&scope=read",
+			name: "POST authorize, FF disabled for client_id", method: http.MethodPost,
+			path: "/oauth/authorize", body: "client_id=app-uid-4&scope=read",
 			decision: "rails", wantIAM: false,
 		},
 		{
@@ -179,7 +185,7 @@ func TestBuildAuthorizeRoute_RejectsOversizedPOSTBody(t *testing.T) {
 	})
 
 	body := strings.Repeat("x", maxOAuthBodySize+1)
-	req := formPost("/oauth/authorize_device", body)
+	req := formPost("/oauth/authorize", body)
 	rec := httptest.NewRecorder()
 
 	h.BuildAuthorizeRoute().ServeHTTP(rec, req)
@@ -227,7 +233,7 @@ func TestBuildAuthorizeRoute_OversizedClientIDRoutesToRailsWithoutPreAuthorize(t
 		body   string
 	}{
 		{"GET", http.MethodGet, "/oauth/authorize", "client_id=" + oversized, ""},
-		{"POST", http.MethodPost, "/oauth/authorize_device", "", "client_id=" + oversized},
+		{"POST", http.MethodPost, "/oauth/authorize", "", "client_id=" + oversized},
 	}
 
 	for _, tt := range tests {
@@ -253,7 +259,7 @@ func TestBuildAuthorizeRoute_RoutesToRailsWhenPOSTBodyReadFails(t *testing.T) {
 		return http.StatusOK, decisionRailsBody
 	})
 
-	req := httptest.NewRequest(http.MethodPost, "/oauth/authorize_device", &erroringReader{})
+	req := httptest.NewRequest(http.MethodPost, "/oauth/authorize", &erroringReader{})
 	h.BuildAuthorizeRoute().ServeHTTP(httptest.NewRecorder(), req)
 
 	require.Equal(t, 1, rails.called, "body-read errors fall back to Rails (safe default)")
@@ -266,13 +272,18 @@ func TestBuildAuthorizeRoute_RoutesToRailsWhenPOSTBodyReadFails(t *testing.T) {
 // request — e.g. to verify client_id propagation.
 func newAuthorizeTestHandler(t *testing.T, decisionFn func(r *http.Request) (status int, body string)) (*Handler, *recordingHandler, *recordingHandler) {
 	t.Helper()
+	return newRoutingTestHandler(t, oauthRoutingPath, decisionFn)
+}
+
+func newRoutingTestHandler(t *testing.T, routingPath string, decisionFn func(r *http.Request) (status int, body string)) (*Handler, *recordingHandler, *recordingHandler) {
+	t.Helper()
 
 	// api.PreAuthorize signs outbound requests via secret.RoundTripper, which
 	// requires the test secret file to be wired up.
 	testhelper.ConfigureSecret()
 
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != oauthRoutingPath {
+		if r.URL.Path != routingPath {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -288,7 +299,7 @@ func newAuthorizeTestHandler(t *testing.T, decisionFn func(r *http.Request) (sta
 	h := &Handler{
 		RailsProxy:    rails,
 		IAMProxy:      iam,
-		IAMServiceURL: mustURL(t, "http://iam.test:8084"),
+		IAMServiceURL: testIAMServiceURL,
 		API:           api.NewAPI(helper.URLMustParse(ts.URL), "test", http.DefaultTransport),
 	}
 	return h, rails, iam
@@ -321,11 +332,95 @@ func expectedClientID(query, body string) string {
 	return ""
 }
 
-func mustURL(t *testing.T, raw string) *url.URL {
+// === BuildRegisterRoute ===
+
+func TestBuildRegisterRoute_FallsBackToRailsWhenDependenciesMissing(t *testing.T) {
+	tests := []struct {
+		name    string
+		handler *Handler
+	}{
+		{
+			name:    "IAMServiceURL nil",
+			handler: &Handler{RailsProxy: &recordingHandler{}, IAMProxy: &recordingHandler{}},
+		},
+		{
+			name:    "IAMProxy nil",
+			handler: &Handler{RailsProxy: &recordingHandler{}, IAMServiceURL: testIAMServiceURL},
+		},
+		{
+			name:    "API nil",
+			handler: &Handler{RailsProxy: &recordingHandler{}, IAMProxy: &recordingHandler{}, IAMServiceURL: testIAMServiceURL},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Same(t, tt.handler.RailsProxy, tt.handler.BuildRegisterRoute())
+		})
+	}
+}
+
+func TestBuildRegisterRoute_Routing(t *testing.T) {
+	const body = `{"client_name":"MCP Client","redirect_uris":["http://localhost:1234/cb"]}`
+
+	tests := []struct {
+		name       string
+		status     int
+		decision   string
+		wantIAM    bool
+		wantReason string
+	}{
+		{"iam decision routes to IAM", http.StatusOK, decisionIAMBody, true, reasonDynamicClientRegistration},
+		{"flag_disabled reason routes to Rails", http.StatusOK, decisionRailsFlagDisabledBody, false, reasonDynamicClientRegistrationFFDisabled},
+		{"rate_limited reason routes to Rails", http.StatusOK, decisionRailsRateLimitedBody, false, reasonDynamicClientRegistrationRateLimited},
+		{"destination without reason logs the generic reason", http.StatusOK, decisionRailsBody, false, reasonDynamicClientRegistration},
+		{"unknown reason logs the generic reason", http.StatusOK, `{"destination":"rails","reason":"future_cause"}`, false, reasonDynamicClientRegistration},
+		{"unknown decision falls back to Rails", http.StatusOK, `{"destination":"elsewhere"}`, false, reasonDynamicClientRegistration},
+		{"register_routing error fails safe to Rails", http.StatusInternalServerError, "", false, reasonDynamicClientRegistrationPreAuthorizeError},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hook := logrustest.NewLocal(logrus.StandardLogger())
+			t.Cleanup(hook.Reset)
+
+			var decisionMethod, forwardedFor string
+			h, rails, iam := newRoutingTestHandler(t, registerRoutingPath, func(r *http.Request) (int, string) {
+				decisionMethod = r.Method
+				forwardedFor = r.Header.Get("X-Forwarded-For")
+				return tt.status, tt.decision
+			})
+
+			req := httptest.NewRequest(http.MethodPost, "/oauth/register", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("X-Forwarded-For", "203.0.113.7")
+			h.BuildRegisterRoute().ServeHTTP(httptest.NewRecorder(), req)
+
+			require.Equal(t, http.MethodPost, decisionMethod)
+			require.Equal(t, "203.0.113.7", forwardedFor)
+			wantDest, got, other := destinationRails, rails, iam
+			if tt.wantIAM {
+				wantDest, got, other = destinationIAM, iam, rails
+			}
+			require.Equal(t, 1, got.called)
+			require.Equal(t, 0, other.called)
+			require.JSONEq(t, body, got.lastBody, "body must be preserved")
+			requireRoutingDecisionLogged(t, hook, wantDest, tt.wantReason)
+		})
+	}
+}
+
+func requireRoutingDecisionLogged(t *testing.T, hook *logrustest.Hook, dest destination, reason string) {
 	t.Helper()
-	u, err := url.Parse(raw)
-	require.NoError(t, err)
-	return u
+
+	for _, e := range hook.AllEntries() {
+		if e.Message == "oauthproxy: routing decision" {
+			require.Equal(t, string(dest), e.Data["destination"])
+			require.Equal(t, reason, e.Data["reason"])
+			return
+		}
+	}
+	require.Fail(t, "routing decision was not logged")
 }
 
 // === BuildTokenRoute ===
@@ -339,10 +434,9 @@ func TestBuildTokenRoute_ReturnsRailsProxyUnchangedWhenIAMURLIsNil(t *testing.T)
 
 func TestBuildTokenRoute_FallsBackToRailsWhenIAMProxyIsNil(t *testing.T) {
 	rails := &recordingHandler{}
-	iamURL, _ := url.Parse("http://iam.test:8084")
 	// IAMServiceURL set but IAMProxy left nil: misconfiguration must degrade
 	// to RailsProxy at build time rather than panic on the first request.
-	built := (&Handler{RailsProxy: rails, IAMServiceURL: iamURL}).BuildTokenRoute()
+	built := (&Handler{RailsProxy: rails, IAMServiceURL: testIAMServiceURL}).BuildTokenRoute()
 
 	require.Same(t, rails, built)
 }
@@ -354,11 +448,10 @@ func TestBuildTokenRoute_Routing(t *testing.T) {
 		body    string
 		wantIAM bool
 	}{
-		{"code giat_ prefix", "/oauth/token", "grant_type=authorization_code&code=giat_abc123", true},
-		{"refresh_token giat_ prefix", "/oauth/token", "grant_type=refresh_token&refresh_token=giat_xyz789", true},
-		{"token giat_ prefix (revoke)", "/oauth/revoke", "token=giat_revokeme", true},
-		{"code ory_ prefix", "/oauth/token", "grant_type=authorization_code&code=ory_abc123", true},
-		{"token ory_ prefix (introspect)", "/oauth/introspect", "token=ory_introspectme", true},
+		{"code gliamac- prefix", "/oauth/token", "grant_type=authorization_code&code=gliamac-abc123", true},
+		{"refresh_token gliamrt- prefix", "/oauth/token", "grant_type=refresh_token&refresh_token=gliamrt-refreshme", true},
+		{"token gliamat- prefix (revoke)", "/oauth/revoke", "token=gliamat-revokeme", true},
+		{"token gliamat- prefix (introspect)", "/oauth/introspect", "token=gliamat-introspectme", true},
 		{"doorkeeper code", "/oauth/token", "grant_type=authorization_code&code=plain_doorkeeper_code", false},
 		{"doorkeeper token", "/oauth/introspect", "token=plain_doorkeeper_token", false},
 		{"empty body", "/oauth/token", "", false},
@@ -430,3 +523,59 @@ type erroringReader struct{}
 
 func (*erroringReader) Read(_ []byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 func (*erroringReader) Close() error               { return nil }
+
+// === BuildProviderCallbackRoute ===
+
+func TestBuildProviderCallbackRoute_ReturnsRailsProxyUnchangedWhenIAMURLIsNil(t *testing.T) {
+	rails := &recordingHandler{}
+	built := (&Handler{RailsProxy: rails, IAMProxy: &recordingHandler{}}).BuildProviderCallbackRoute()
+
+	require.Same(t, rails, built)
+}
+
+func TestBuildProviderCallbackRoute_Routing(t *testing.T) {
+	const provider = "github"
+
+	tests := []struct {
+		name       string
+		provider   string
+		state      string
+		cookie     *string
+		wantIAM    bool
+		wantReason string
+	}{
+		{"cookie equals state", provider, "s1", ptr("s1"), true, reasonIAMStateCookieMatch},
+		{"no cookie", provider, "s1", nil, false, reasonNoIAMStateCookie},
+		{"cookie differs from state", provider, "s1", ptr("stale"), false, reasonIAMStateCookieMismatch},
+		{"empty state", provider, "", ptr("s1"), false, reasonIAMStateCookieMismatch},
+		{"empty cookie and state", provider, "", ptr(""), false, reasonNoIAMStateCookie},
+		{"iam_ provider with matching cookie", "iam_github", "s1", ptr("s1"), false, reasonIAMProviderCallback},
+		{"IAM_ provider with matching cookie", "IAM_github", "s1", ptr("s1"), false, reasonIAMProviderCallback},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hook := logrustest.NewLocal(logrus.StandardLogger())
+			t.Cleanup(hook.Reset)
+
+			h, rails, iam := newTestHandler()
+			target := "/users/auth/" + tt.provider + "/callback?" + url.Values{"code": {"c"}, "state": {tt.state}}.Encode()
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			if tt.cookie != nil {
+				req.AddCookie(&http.Cookie{Name: iamStateCookieName, Value: *tt.cookie})
+			}
+
+			h.BuildProviderCallbackRoute().ServeHTTP(httptest.NewRecorder(), req)
+
+			wantDest, got, other := destinationRails, rails, iam
+			if tt.wantIAM {
+				wantDest, got, other = destinationIAM, iam, rails
+			}
+			require.Equal(t, 1, got.called)
+			require.Equal(t, 0, other.called)
+			requireRoutingDecisionLogged(t, hook, wantDest, tt.wantReason)
+		})
+	}
+}
+
+func ptr(s string) *string { return &s }

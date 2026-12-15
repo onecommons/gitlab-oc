@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Debugging CI/CD pipelines
 description: Configuration validation, warnings, errors, and troubleshooting.
 ---
@@ -55,7 +55,7 @@ experience (rather than the single file editor or the Web IDE). It includes:
 
 - Code completion suggestions that ensure you are only using accepted keywords.
 - Automatic syntax highlighting and validation.
-- The [CI/CD configuration visualization](pipeline_editor/_index.md#visualize-ci-configuration),
+- The [CI/CD configuration visualization](pipeline_editor/_index.md#visualize-cicd-configuration),
   a graphical representation of your `.gitlab-ci.yml` file.
 
 #### Edit `.gitlab-ci.yml` locally
@@ -129,10 +129,9 @@ and check if their values are what you expect.
 #### Use variables to add flags to CLI commands
 
 You can define CI/CD variables that are not used in standard pipeline runs, but can
-be used for debugging on demand. If you add a variable like in the following example,
-you can add it during manual runs of the [pipeline](pipelines/_index.md#run-a-pipeline-manually)
-or [individual job](jobs/job_control.md#run-a-manual-job) to modify the command's behavior.
-For example:
+be used for debugging on demand. If you add a variable, you can set its value during
+manual runs of the [pipeline](pipelines/_index.md#run-a-pipeline-manually) or [individual job](jobs/job_control.md#run-a-manual-job)
+to modify the command's behavior. For example:
 
 ```yaml
 my-flaky-job:
@@ -193,9 +192,9 @@ verifies the updated image or dependency still works with your pipeline.
 
 #### Make output verbose
 
-If you use `--silent` to reduce the amount of output in a job log, it can make it
-difficult to identify what went wrong in a job. Additionally, consider using `--verbose`
-when possible, for additional details.
+You can use `--silent` to reduce the amount of output in a job log. However, this can make it
+difficult to identify what went wrong in a job. Consider using `--verbose` when possible,
+which shows more detail about what a command is doing.
 
 ```yaml
 job1:
@@ -250,8 +249,8 @@ You can use GitLab Duo Root Cause Analysis in GitLab Duo Chat to [troubleshoot f
 
 ## Job configuration issues
 
-A lot of common pipeline issues can be fixed by analyzing the behavior of the `rules`
-or `only/except` configuration used to [control when jobs are added to a pipeline](jobs/job_control.md).
+Many common pipeline issues can be fixed by analyzing the behavior of the `rules`
+or `only/except` configuration. This configuration is used to [control when jobs are added to a pipeline](jobs/job_control.md).
 You shouldn't use these two configurations in the same pipeline, as they behave differently.
 It's hard to predict how a pipeline runs with this mixed behavior. `rules` is the preferred
 choice for controlling jobs, as `only` and `except` are no longer being actively developed.
@@ -284,8 +283,8 @@ There must be at least one other job in a different stage.
 
 A [UTF-8 Byte-Order Mark (BOM)](https://en.wikipedia.org/wiki/Byte_order_mark) in
 the `.gitlab-ci.yml` file or other included configuration files can lead to incorrect
-pipeline behavior. The byte order mark affects parsing of the file, causing some configuration
-to be ignored - jobs might be missing, and variables could have the wrong values.
+pipeline behavior. The byte order mark affects parsing of the file. As a result, some
+configuration might be ignored, jobs might be missing, and variables could have the wrong values.
 Some text editors could insert a BOM character if configured to do so.
 
 If your pipeline has confusing behavior, you can check for the presence of BOM characters
@@ -359,6 +358,48 @@ which pipelines can run.
 
 ## Pipeline errors
 
+### Error: `Pipeline creation timed out while evaluating rules`
+
+When a pipeline is created, GitLab evaluates the [`rules`](yaml/_index.md#rules) of every job
+defined in the configuration, including jobs that `rules` exclude from the pipeline.
+If this evaluation takes too long, the pipeline fails with a `seed_timeout` error and this message:
+
+```plaintext
+Pipeline creation timed out while evaluating rules.
+Pipelines with many jobs defined in the configuration can take longer to evaluate.
+```
+
+To resolve this error, reduce the number of jobs defined in the configuration.
+For example, remove jobs that `rules` always exclude, or use fewer
+[`parallel:matrix`](yaml/_index.md#parallelmatrix) combinations.
+
+On GitLab Self-Managed, administrators can change the timeout with the
+`GITLAB_CI_PIPELINE_SEED_TIMEOUT_SECONDS` [environment variable](../administration/environment_variables.md).
+
+### Error: `The number of jobs defined in the configuration exceeds the limit`
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/273615) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `ci_pipeline_job_candidates_limit`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of this limit is controlled by a feature flag.
+> For more information, see the history.
+
+An instance administrator can define a [maximum number of jobs](../administration/cicd/limits.md#maximum-number-of-jobs-defined-in-a-pipeline-configuration)
+per pipeline, including jobs that `rules` exclude from the pipeline. On GitLab.com, the limit is 3000 jobs.
+On GitLab Self-Managed and GitLab Dedicated, the limit is disabled by default.
+If the configuration defines more jobs than the limit, the pipeline fails with this error.
+
+To resolve this error, reduce the number of jobs defined in the configuration:
+
+- Remove jobs that `rules` always exclude.
+- Move jobs that run only in some pipelines to a separate file, and include the file
+  with [`include:rules`](yaml/includes.md#use-rules-with-include).
+- Split the configuration with [parent-child pipelines](pipelines/downstream_pipelines.md#parent-child-pipelines).
+
 ### Error: `Identity verification is required in order to run CI jobs`
 
 {{< details >}}
@@ -367,6 +408,16 @@ which pipelines can run.
 - Offering: GitLab.com
 
 {{< /details >}}
+
+{{< history >}}
+
+- Identity verification for service accounts [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/280356) in GitLab 19.7 [with a feature flag](../administration/feature_flags/_index.md) named `identity_verification_service_accounts`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The availability of identity verification for service accounts is controlled by a feature flag.
+> For more information, see the history.
 
 When using GitLab-hosted runners on GitLab.com with a free plan,
 if you see an error message that says `Identity verification is required in order to run CI jobs`,
@@ -378,7 +429,7 @@ For more information, see [identity verification](../security/identity_verificat
 
 To complete validation:
 
-1. In the alert banner, select **Verify my account**.
+1. In the alert banner, select {{< ui text="IdentityVerification|Verify my account" >}}.
 1. When prompted, follow the identity verification steps.
    You might be required to verify your phone number or add a payment method.
 1. Create a new commit or manually trigger a new pipeline.
@@ -390,14 +441,25 @@ Alternatively, you can:
 - Use project or group runners instead of GitLab-hosted runners.
 - Ask your group owner to set up self-managed runners.
 
+If a project or group access token triggered the pipeline,
+the user who created the token must complete identity verification.
+If that user no longer exists or is banned, a verified user must create a new access token.
+
+If a service account triggered the pipeline:
+
+- If a user created the service account, that user must complete identity verification.
+  If that user no longer exists or is banned, a verified user must create a new service account.
+- If GitLab created the service account, a user with the Owner role for the top-level group,
+  or the owner of the personal namespace, must complete identity verification.
+
 ### `A CI/CD pipeline must run and be successful before merge` message
 
-This message is shown if the [**Pipelines must succeed**](../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
+This message is shown if the [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
 setting is enabled in the project and a pipeline has not yet run successfully.
 This also applies if the pipeline has not been created yet, or if you are waiting
 for an external CI service.
 
-If you don't use pipelines for your project, then you should disable **Pipelines must succeed**
+If you don't use pipelines for your project, then you should disable {{< ui text="MergeChecks|Pipelines must succeed" >}}
 so you can accept merge requests.
 
 ### `Checking ability to merge automatically` message
@@ -426,7 +488,7 @@ does not yet have a pipeline associated with the latest commit. This might be be
 After the pipeline is created, the message updates with the pipeline status.
 
 In some of these cases, the message might get stuck with the icon spinning endlessly
-if the [**Pipelines must succeed**](../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
+if the [{{< ui text="MergeChecks|Pipelines must succeed" >}}](../user/project/merge_requests/auto_merge.md#require-a-successful-pipeline-for-merge)
 setting is enabled. See [issue 334281](https://gitlab.com/gitlab-org/gitlab/-/issues/334281)
 for more details.
 
@@ -494,12 +556,12 @@ For example:
 
 These errors can happen if the following are both true:
 
-- The [**Limit access to this project**](jobs/ci_job_token.md#limit-job-token-scope-for-public-or-internal-projects)
-  option is enabled in the private project hosting the image.
+- The [{{< ui text="CICD|CI/CD job token allowlist" >}}](jobs/ci_job_token.md#control-job-token-access-to-your-project)
+  is enabled in the private project hosting the image.
 - The job attempting to fetch the image is running in a project that is not listed in
   the private project's allowlist.
 
-To resolve this issue, add any projects with CI/CD jobs that fetch images from the container
+To resolve this issue, add any project with CI/CD jobs that fetch images from the container
 registry to the target project's [job token allowlist](jobs/ci_job_token.md#add-a-group-or-project-to-the-job-token-allowlist).
 
 These errors might also happen when trying to use a [project access token](../user/project/settings/project_access_tokens.md)
@@ -541,13 +603,17 @@ To resolve this, see the [workaround in issue 352382](https://gitlab.com/gitlab-
 
 ### `config should be an array of hashes` error message
 
-You might see an error similar to the following when using multiple [`!reference` tags](yaml/yaml_optimization.md#reference-tags) in an array:
+You might see an error similar to the following when you use a `!reference` tag
+as an item in an array:
 
 ```plaintext
 This GitLab CI configuration is invalid: jobs:my_job_name:parallel:matrix config should be an array of hashes.
 ```
 
-While the `script`, `rules`, and `stages` keywords support using multiple reference tags, other keywords expecting an array do not.
+Only some keywords support `!reference` array items.
+Other keywords that expect an array return this error,
+or a similar one like `config should be an array of strings`.
+For the list of supported keywords and alternatives, see [`!reference` tags](yaml/yaml_optimization.md#reference-tags).
 You can [use nesting to work around this limitation](https://gitlab.com/gitlab-org/gitlab/-/issues/439828#note_1918858137),
 or use [YAML anchors](yaml/yaml_optimization.md#anchors) instead.
 

@@ -201,3 +201,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::ImportExport::MembersMapper.prepend_mod_with('Gitlab::ImportExport::MembersMapper')

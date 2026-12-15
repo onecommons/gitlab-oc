@@ -1,6 +1,5 @@
 import { cloneDeep, map } from 'lodash-es';
 import { EMOJI_THUMBS_UP, EMOJI_THUMBS_DOWN } from '~/emoji/constants';
-import { findHierarchyWidget } from '~/work_items/utils';
 import {
   CREATION_CONTEXT_LIST_ROUTE,
   WIDGET_TYPE_LINKED_ITEMS,
@@ -11,6 +10,7 @@ import {
   CUSTOM_FIELDS_TYPE_TEXT,
   CUSTOM_FIELDS_TYPE_SINGLE_SELECT,
   CUSTOM_FIELDS_TYPE_MULTI_SELECT,
+  CUSTOM_FIELDS_TYPE_DATE,
 } from '~/work_items/constants';
 
 export const mockAssignees = [
@@ -243,7 +243,6 @@ export const workItemQueryResponse = {
       movedToWorkItemUrl: null,
       duplicatedToWorkItemUrl: null,
       promotedToEpicUrl: null,
-      showPlanUpgradePromotion: false,
       state: 'OPEN',
       description: 'description',
       confidential: false,
@@ -307,8 +306,9 @@ export const workItemQueryResponse = {
           __typename: 'CommentTemplatePathType',
         },
       ],
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           __typename: 'WorkItemWidgetDescription',
           type: 'DESCRIPTION',
           description: 'some **great** text',
@@ -318,7 +318,7 @@ export const workItemQueryResponse = {
           lastEditedBy: null,
           taskCompletionStatus: null,
         },
-        {
+        assignees: {
           __typename: 'WorkItemWidgetAssignees',
           type: 'ASSIGNEES',
           allowsMultipleAssignees: true,
@@ -327,7 +327,7 @@ export const workItemQueryResponse = {
             nodes: mockAssignees,
           },
         },
-        {
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasChildren: true,
@@ -371,17 +371,18 @@ export const workItemQueryResponse = {
                   name: 'Task',
                   iconName: 'work-item-task',
                 },
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     type: 'HIERARCHY',
                     hasChildren: false,
                   },
-                ],
+                },
               },
             ],
           },
         },
-      ],
+      },
     },
   },
 };
@@ -400,7 +401,6 @@ export const workItemWithEpicParentQueryResponse = {
       movedToWorkItemUrl: null,
       duplicatedToWorkItemUrl: null,
       promotedToEpicUrl: null,
-      showPlanUpgradePromotion: false,
       state: 'OPEN',
       description: 'description',
       confidential: false,
@@ -446,8 +446,9 @@ export const workItemWithEpicParentQueryResponse = {
         updateWorkItem: false,
         __typename: 'WorkItemPermissions',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasChildren: true,
@@ -471,7 +472,7 @@ export const workItemWithEpicParentQueryResponse = {
             },
           },
         },
-      ],
+      },
     },
   },
 };
@@ -494,7 +495,6 @@ export const updateWorkItemMutationResponse = {
         movedToWorkItemUrl: null,
         duplicatedToWorkItemUrl: null,
         promotedToEpicUrl: null,
-        showPlanUpgradePromotion: false,
         state: 'OPEN',
         description: 'description',
         confidential: false,
@@ -541,8 +541,9 @@ export const updateWorkItemMutationResponse = {
         reference: 'test-project-path#1',
         createNoteEmail:
           'gitlab-incoming+test-project-path-13fp7g6i9agekcv71s0jx9p58-issue-1@gmail.com',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             children: {
               nodes: [
@@ -566,7 +567,7 @@ export const updateWorkItemMutationResponse = {
             },
             __typename: 'WorkItemConnection',
           },
-          {
+          assignees: {
             __typename: 'WorkItemWidgetAssignees',
             type: 'ASSIGNEES',
             allowsMultipleAssignees: true,
@@ -575,7 +576,7 @@ export const updateWorkItemMutationResponse = {
               nodes: [mockAssignees[0]],
             },
           },
-          {
+          labels: {
             __typename: 'WorkItemWidgetLabels',
             type: 'LABELS',
             allowsScopedLabels: false,
@@ -583,7 +584,7 @@ export const updateWorkItemMutationResponse = {
               nodes: mockLabels,
             },
           },
-        ],
+        },
       },
     },
   },
@@ -607,8 +608,9 @@ export const updateWorkItemTimeTrackingMutationResponse = {
       workItem: {
         __typename: 'WorkItem',
         id: 'gid://gitlab/WorkItem/1',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          timeTracking: {
             __typename: 'WorkItemWidgetTimeTracking',
             type: 'TIME_TRACKING',
             timeEstimate: 0,
@@ -619,8 +621,7 @@ export const updateWorkItemTimeTrackingMutationResponse = {
             timelogs: { __typename: 'WorkItemTimelogConnection', nodes: [] },
             totalTimeSpent: 0,
           },
-        ],
-        features: null,
+        },
       },
     },
   },
@@ -709,7 +710,6 @@ export const convertWorkItemMutationResponse = {
         movedToWorkItemUrl: null,
         duplicatedToWorkItemUrl: null,
         promotedToEpicUrl: null,
-        showPlanUpgradePromotion: false,
         state: 'OPEN',
         description: 'description',
         webUrl: 'http://gdk.test/gitlab-org/gitlab/-/issues/1',
@@ -756,8 +756,9 @@ export const convertWorkItemMutationResponse = {
         reference: 'gitlab-org/gitlab-test#1',
         createNoteEmail:
           'gitlab-incoming+gitlab-org-gitlab-test-2-ddpzuq0zd2wefzofcpcdr3dg7-issue-1@gmail.com',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             children: {
               nodes: [
@@ -781,7 +782,7 @@ export const convertWorkItemMutationResponse = {
             },
             __typename: 'WorkItemConnection',
           },
-          {
+          assignees: {
             __typename: 'WorkItemWidgetAssignees',
             type: 'ASSIGNEES',
             allowsMultipleAssignees: true,
@@ -790,7 +791,7 @@ export const convertWorkItemMutationResponse = {
               nodes: [mockAssignees[0]],
             },
           },
-          {
+          labels: {
             __typename: 'WorkItemWidgetLabels',
             type: 'LABELS',
             allowsScopedLabels: false,
@@ -798,7 +799,7 @@ export const convertWorkItemMutationResponse = {
               nodes: mockLabels,
             },
           },
-        ],
+        },
       },
     },
   },
@@ -963,6 +964,13 @@ export const ticketType = {
   __typename: 'WorkItemType',
 };
 
+export const testCaseType = {
+  id: 'gid://gitlab/WorkItems::Type/3',
+  name: 'Test Case',
+  iconName: 'work-item-test-case',
+  __typename: 'WorkItemType',
+};
+
 export const epicType = {
   __typename: 'WorkItemType',
   id: 'gid://gitlab/WorkItems::Type/8',
@@ -1016,7 +1024,9 @@ export const mockBlockingLinkedItem = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/83',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/83',
+          blockedByCount: 0,
+          blockingCount: 0,
           __typename: 'WorkItem',
         },
         __typename: 'LinkedWorkItemType',
@@ -1063,7 +1073,9 @@ export const mockBlockedByLinkedItem = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/83',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/83',
+          blockedByCount: 0,
+          blockingCount: 0,
           __typename: 'WorkItem',
         },
         __typename: 'LinkedWorkItemType',
@@ -1098,7 +1110,9 @@ export const mockBlockedByLinkedItem = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/84',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/84',
+          blockedByCount: 0,
+          blockingCount: 0,
           __typename: 'WorkItem',
         },
         __typename: 'LinkedWorkItemType',
@@ -1145,7 +1159,9 @@ export const mockBlockedByOpenAndClosedLinkedItems = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/83',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/83',
+          blockedByCount: 0,
+          blockingCount: 0,
           __typename: 'WorkItem',
         },
         __typename: 'LinkedWorkItemType',
@@ -1180,7 +1196,9 @@ export const mockBlockedByOpenAndClosedLinkedItems = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/84',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/84',
+          blockedByCount: 0,
+          blockingCount: 0,
           __typename: 'WorkItem',
         },
         __typename: 'LinkedWorkItemType',
@@ -1191,17 +1209,13 @@ export const mockBlockedByOpenAndClosedLinkedItems = {
   __typename: 'WorkItemWidgetLinkedItems',
 };
 
-export const mockNoLinkedItems = {
-  type: WIDGET_TYPE_LINKED_ITEMS,
-  linkedItems: {
-    nodes: [],
-  },
-};
-
-// Migrated widgets that child/linked items read from `features` when the
-// `work_item_features_field` flag is on (mirrors WorkItemChildMetadataFeatures).
+// The `features` child and linked items select (mirrors WorkItemChildMetadataFeatures).
 export const mockLinkedItemChildFeatures = {
   __typename: 'WorkItemFeatures',
+  hierarchy: {
+    parent: null,
+    __typename: 'WorkItemWidgetHierarchy',
+  },
   assignees: {
     allowsMultipleAssignees: true,
     canInviteMembers: false,
@@ -1283,7 +1297,9 @@ export const mockLinkedItems = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/83',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/83',
+          blockedByCount: 0,
+          blockingCount: 0,
           features: mockLinkedItemChildFeatures,
           __typename: 'WorkItem',
         },
@@ -1319,7 +1335,9 @@ export const mockLinkedItems = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/55',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/55',
+          blockedByCount: 0,
+          blockingCount: 0,
           features: mockLinkedItemChildFeatures,
           __typename: 'WorkItem',
         },
@@ -1355,7 +1373,9 @@ export const mockLinkedItems = {
           createdAt: '2023-03-28T10:50:16Z',
           closedAt: null,
           webUrl: '/gitlab-org/gitlab-test/-/work_items/56',
-          widgets: [],
+          webPath: '/gitlab-org/gitlab-test/-/work_items/56',
+          blockedByCount: 0,
+          blockingCount: 0,
           features: mockLinkedItemChildFeatures,
           __typename: 'WorkItem',
         },
@@ -1374,7 +1394,7 @@ export const workItemLinkedItemsResponse = {
       id: 'gid://gitlab/Group/1',
       workItem: {
         id: 'gid://gitlab/WorkItem/2',
-        widgets: [mockLinkedItems],
+        features: { __typename: 'WorkItemFeatures', linkedItems: mockLinkedItems },
         __typename: 'WorkItem',
       },
     },
@@ -1405,8 +1425,9 @@ export const workItemEmptyLinkedItemsResponse = {
       id: 'gid://gitlab/Group/1',
       workItem: {
         id: 'gid://gitlab/WorkItem/2',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          linkedItems: {
             type: WIDGET_TYPE_LINKED_ITEMS,
             blockingCount: 0,
             blockedByCount: 0,
@@ -1416,7 +1437,7 @@ export const workItemEmptyLinkedItemsResponse = {
             },
             __typename: 'WorkItemWidgetLinkedItems',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
     },
@@ -1430,8 +1451,9 @@ export const workItemSingleLinkedItemResponse = {
       id: 'gid://gitlab/Group/1',
       workItem: {
         id: 'gid://gitlab/WorkItem/2',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          linkedItems: {
             type: WIDGET_TYPE_LINKED_ITEMS,
             blockedByCount: 1,
             blockingCount: 0,
@@ -1467,7 +1489,9 @@ export const workItemSingleLinkedItemResponse = {
                     createdAt: '2023-03-28T10:50:16Z',
                     closedAt: null,
                     webUrl: '/gitlab-org/gitlab-test/-/work_items/83',
-                    widgets: [],
+                    webPath: '/gitlab-org/gitlab-test/-/work_items/83',
+                    blockedByCount: 0,
+                    blockingCount: 0,
                     __typename: 'WorkItem',
                   },
                   __typename: 'LinkedWorkItemType',
@@ -1477,49 +1501,7 @@ export const workItemSingleLinkedItemResponse = {
             },
             __typename: 'WorkItemWidgetLinkedItems',
           },
-        ],
-        __typename: 'WorkItem',
-      },
-    },
-  },
-};
-
-export const workItemNoBlockedByLinkedItemsResponse = {
-  data: {
-    namespace: {
-      __typename: 'Namespace',
-      id: 'gid://gitlab/Group/1',
-      workItem: {
-        id: 'gid://gitlab/WorkItem/2',
-        widgets: [mockNoLinkedItems],
-        __typename: 'WorkItem',
-      },
-    },
-  },
-};
-
-export const workItemBlockedByLinkedItemsResponse = {
-  data: {
-    namespace: {
-      __typename: 'Namespace',
-      id: 'gid://gitlab/Group/1',
-      workItem: {
-        id: 'gid://gitlab/WorkItem/2',
-        widgets: [mockBlockedByLinkedItem],
-        __typename: 'WorkItem',
-      },
-    },
-  },
-};
-
-export const workItemsClosedAndOpenLinkedItemsResponse = {
-  data: {
-    namespace: {
-      __typename: 'Namespace',
-      id: 'gid://gitlab/Group/1',
-      workItem: {
-        id: 'gid://gitlab/WorkItem/2',
-        widgets: [mockBlockedByOpenAndClosedLinkedItems],
+        },
         __typename: 'WorkItem',
       },
     },
@@ -1578,7 +1560,7 @@ export const workItemNoBlockedByLinkedItemsResponseWithFeatures = {
 
 export const workItemDevelopmentMRNodes = [
   {
-    id: 'gid://gitlab/MergeRequestsClosingIssues/61',
+    id: 'gid://gitlab/MergeRequestIssue/61',
     fromMrDescription: true,
     mergeRequest: {
       iid: '13',
@@ -1619,7 +1601,7 @@ export const workItemDevelopmentMRNodes = [
     __typename: 'WorkItemClosingMergeRequest',
   },
   {
-    id: 'gid://gitlab/MergeRequestsClosingIssues/62',
+    id: 'gid://gitlab/MergeRequestIssue/62',
     fromMrDescription: true,
     mergeRequest: {
       iid: '15',
@@ -1649,7 +1631,7 @@ export const workItemDevelopmentMRNodes = [
     __typename: 'WorkItemClosingMergeRequest',
   },
   {
-    id: 'gid://gitlab/MergeRequestsClosingIssues/63',
+    id: 'gid://gitlab/MergeRequestIssue/63',
     fromMrDescription: true,
     mergeRequest: {
       iid: '14',
@@ -1679,7 +1661,7 @@ export const workItemDevelopmentMRNodes = [
     __typename: 'WorkItemClosingMergeRequest',
   },
   {
-    id: 'gid://gitlab/MergeRequestsClosingIssues/64',
+    id: 'gid://gitlab/MergeRequestIssue/64',
     fromMrDescription: true,
     mergeRequest: {
       iid: '12',
@@ -1720,7 +1702,7 @@ export const workItemDevelopmentMRNodes = [
     __typename: 'WorkItemClosingMergeRequest',
   },
   {
-    id: 'gid://gitlab/MergeRequestsClosingIssues/65',
+    id: 'gid://gitlab/MergeRequestIssue/65',
     fromMrDescription: true,
     mergeRequest: {
       iid: '11',
@@ -1866,7 +1848,6 @@ export const workItemDevelopmentFragmentResponse = ({
 export const workItemDevelopmentResponse = ({
   iid = '1',
   id = 'gid://gitlab/WorkItem/1',
-  widgets,
 } = {}) => ({
   data: {
     workItem: {
@@ -1877,7 +1858,6 @@ export const workItemDevelopmentResponse = ({
         __typename: 'Project',
         id: '1',
       },
-      widgets,
     },
   },
 });
@@ -2019,6 +1999,17 @@ export const customFieldsWidgetResponseFactory = (customFieldValues = null) => {
         ],
         __typename: 'WorkItemSelectFieldValue',
       },
+      {
+        id: 'gid://gitlab/CustomFieldValue/5',
+        customField: {
+          id: '1-date',
+          fieldType: CUSTOM_FIELDS_TYPE_DATE,
+          name: 'Date custom field label',
+          selectOptions: null,
+        },
+        value: '2026-03-15',
+        __typename: 'WorkItemDateFieldValue',
+      },
     ],
   };
 };
@@ -2037,7 +2028,12 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
     canInviteMembers: false,
     assignees: { nodes: [], __typename: 'UserCoreConnection' },
   },
-  awardEmoji: { upvotes: 0, downvotes: 0 },
+  awardEmoji: {
+    type: 'AWARD_EMOJI',
+    upvotes: 0,
+    downvotes: 0,
+    __typename: 'WorkItemWidgetAwardEmoji',
+  },
   milestone: { milestone: null },
   startAndDueDate: {
     type: 'START_AND_DUE_DATE',
@@ -2061,7 +2057,13 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
     __typename: 'WorkItemWidgetTimeTracking',
   },
   notes: { type: 'NOTES', discussionLocked, __typename: 'WorkItemWidgetNotes' },
-  development: { closingMergeRequests: { count: 0 } },
+  development: {
+    type: 'DEVELOPMENT',
+    closingMergeRequests: { count: 0 },
+    __typename: 'WorkItemWidgetDevelopment',
+  },
+  designs: null,
+  emailParticipants: null,
   hierarchy: {
     type: 'HIERARCHY',
     hasChildren: false,
@@ -2074,12 +2076,18 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
   weight: { weight: null, rolledUpWeight: null, rolledUpCompletedWeight: null },
   color: { color: null, textColor: null },
   progress: { progress: null, updatedAt: null },
-  linkedItems: { blockedByCount: 0, blockingCount: 0 },
+  linkedItems: {
+    type: 'LINKED_ITEMS',
+    blockedByCount: 0,
+    blockingCount: 0,
+    __typename: 'WorkItemWidgetLinkedItems',
+  },
   iteration: { iteration: null },
   errorTracking: {
     identifier: null,
   },
   notifications: {
+    type: 'NOTIFICATIONS',
     subscribed: false,
     __typename: 'WorkItemWidgetNotifications',
   },
@@ -2092,6 +2100,7 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
     __typename: 'WorkItemWidgetCrmContacts',
   },
   currentUserTodos: {
+    type: 'CURRENT_USER_TODOS',
     currentUserTodos: {
       nodes: [],
       __typename: 'TodoConnection',
@@ -2099,6 +2108,7 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
     __typename: 'WorkItemWidgetCurrentUserTodos',
   },
   linkedResources: {
+    type: 'LINKED_RESOURCES',
     linkedResources: {
       nodes: [],
       __typename: 'WorkItemLinkedResourceConnection',
@@ -2107,8 +2117,17 @@ export const mockWorkItemFeaturesData = ({ discussionLocked = false } = {}) => (
   },
   status: null,
   agentPlan: null,
+  aiSession: null,
+  decisionLog: null,
   customFields: null,
   participants: null,
+  requester: null,
+});
+
+// Every feature starts `null`, so the factory only sets the ones a spec asks for.
+const emptyFeatures = () => ({
+  ...Object.fromEntries(Object.keys(mockWorkItemFeaturesData()).map((key) => [key, null])),
+  __typename: 'WorkItemFeatures',
 });
 
 export const workItemResponseFactory = ({
@@ -2184,7 +2203,6 @@ export const workItemResponseFactory = ({
   statusWidgetPresent = false,
   statusWidgetValues = null,
   customFieldValues = null,
-  showPlanUpgradePromotion = false,
   movedToWorkItemUrl = null,
   duplicatedToWorkItemUrl = null,
   promotedToEpicUrl = null,
@@ -2216,7 +2234,6 @@ export const workItemResponseFactory = ({
       movedToWorkItemUrl,
       duplicatedToWorkItemUrl,
       promotedToEpicUrl,
-      showPlanUpgradePromotion,
       userDiscussionsCount: 0,
       project: {
         id: 'gid://gitlab/Project/7',
@@ -2248,328 +2265,311 @@ export const workItemResponseFactory = ({
       reference: 'test-project-path#1',
       createNoteEmail:
         'gitlab-incoming+test-project-path-13fp7g6i9agekcv71s0jx9p58-issue-1@gmail.com',
-      widgets: [
-        {
-          __typename: 'WorkItemWidgetDescription',
-          type: 'DESCRIPTION',
-          description: withCheckboxes ? descriptionTextWithCheckboxes : descriptionText,
-          descriptionHtml: withCheckboxes ? descriptionHtmlWithCheckboxes : descriptionHtml,
-          lastEditedAt,
-          lastEditedBy,
-          taskCompletionStatus,
-        },
-        assigneesWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetAssignees',
-              type: 'ASSIGNEES',
-              allowsMultipleAssignees,
-              canInviteMembers,
-              assignees: {
-                nodes: mockAssignees,
-              },
-            }
-          : { type: 'MOCK TYPE' },
-        labelsWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetLabels',
-              type: 'LABELS',
-              allowsScopedLabels,
-              labels: {
-                nodes: labels,
-              },
-            }
-          : { type: 'MOCK TYPE' },
-        datesWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetStartAndDueDate',
-              type: 'START_AND_DUE_DATE',
-              dueDate: '2022-12-31',
-              startDate: '2022-01-01',
-              isFixed: false,
-              rollUp: true,
-            }
-          : { type: 'MOCK TYPE' },
-        weightWidgetPresent
-          ? {
-              type: 'WEIGHT',
-              weight,
-              rolledUpWeight,
-              rolledUpCompletedWeight,
-              __typename: 'WorkItemWidgetWeight',
-            }
-          : { type: 'MOCK TYPE' },
-        iterationWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetIteration',
-              type: 'ITERATION',
-              iteration: {
-                id: 'gid://gitlab/Iteration/1215',
-                title: 'Iteration default title',
-                startDate: '2022-09-22',
-                dueDate: '2022-09-30',
-                webUrl: 'http://127.0.0.1:3000/groups/flightjs/-/iterations/23205',
-                iterationCadence: {
-                  id: 'gid://gitlab/Iterations::Cadence/5852',
-                  title: 'A dolores assumenda harum non facilis similique delectus quod.',
-                  __typename: 'IterationCadence',
-                },
-              },
-            }
-          : { type: 'MOCK TYPE' },
-        timeTrackingWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetTimeTracking',
-              type: 'TIME_TRACKING',
-              timeEstimate: 5,
-              humanReadableAttributes: {
-                timeEstimate: '',
-              },
-              timelogs: {
-                nodes: [
-                  {
-                    __typename: 'WorkItemTimelog',
-                    id: 'gid://gitlab/WorkItemTimelog/18',
-                    timeSpent: 14400,
-                    user: {
-                      id: 'user-1',
-                      name: 'John Doe18',
-                      __typename: 'UserCore',
-                    },
-                    spentAt: '2020-05-01T00:00:00Z',
-                    note: {
-                      id: 'note-1',
-                      body: 'A note',
-                      __typename: 'Note',
-                    },
-                    summary: 'A summary',
-                    userPermissions: {
-                      adminTimelog: true,
-                      __typename: 'TimelogPermissions',
+      features: features
+        ? { ...mockWorkItemFeaturesData(), ...features }
+        : {
+            ...emptyFeatures(),
+            description: {
+              __typename: 'WorkItemWidgetDescription',
+              type: 'DESCRIPTION',
+              description: withCheckboxes ? descriptionTextWithCheckboxes : descriptionText,
+              descriptionHtml: withCheckboxes ? descriptionHtmlWithCheckboxes : descriptionHtml,
+              lastEditedAt,
+              lastEditedBy,
+              taskCompletionStatus,
+            },
+            assignees: assigneesWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetAssignees',
+                  type: 'ASSIGNEES',
+                  allowsMultipleAssignees,
+                  canInviteMembers,
+                  assignees: {
+                    nodes: mockAssignees,
+                  },
+                }
+              : null,
+            labels: labelsWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetLabels',
+                  type: 'LABELS',
+                  allowsScopedLabels,
+                  labels: {
+                    nodes: labels,
+                  },
+                }
+              : null,
+            startAndDueDate: datesWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetStartAndDueDate',
+                  type: 'START_AND_DUE_DATE',
+                  dueDate: '2022-12-31',
+                  startDate: '2022-01-01',
+                  isFixed: false,
+                  rollUp: true,
+                }
+              : null,
+            weight: weightWidgetPresent
+              ? {
+                  type: 'WEIGHT',
+                  weight,
+                  rolledUpWeight,
+                  rolledUpCompletedWeight,
+                  __typename: 'WorkItemWidgetWeight',
+                }
+              : null,
+            iteration: iterationWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetIteration',
+                  type: 'ITERATION',
+                  iteration: {
+                    id: 'gid://gitlab/Iteration/1215',
+                    title: 'Iteration default title',
+                    startDate: '2022-09-22',
+                    dueDate: '2022-09-30',
+                    webPath: '/groups/flightjs/-/iterations/23205',
+                    iterationCadence: {
+                      id: 'gid://gitlab/Iterations::Cadence/5852',
+                      title: 'A dolores assumenda harum non facilis similique delectus quod.',
+                      __typename: 'IterationCadence',
                     },
                   },
-                ],
-                __typename: 'WorkItemTimelogConnection',
-              },
-              totalTimeSpent: 3,
-            }
-          : { type: 'MOCK TYPE' },
-        participantsWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetParticipants',
-              type: 'PARTICIPANTS',
-              participants: {
-                count: 1,
-                nodes: [
-                  {
-                    __typename: 'UserCore',
-                    id: 'gid://gitlab/User/5',
-                    avatarUrl: '/avatar2',
-                    name: 'rookie',
-                    username: 'rookie',
-                    webUrl: 'rookie',
-                    webPath: '/rookie',
+                }
+              : null,
+            timeTracking: timeTrackingWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetTimeTracking',
+                  type: 'TIME_TRACKING',
+                  timeEstimate: 5,
+                  humanReadableAttributes: {
+                    timeEstimate: '',
                   },
-                ],
-              },
-            }
-          : { type: 'MOCK TYPE' },
-        progressWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetProgress',
-              type: 'PROGRESS',
-              progress: 0,
-              updatedAt: new Date(),
-            }
-          : { type: 'MOCK TYPE' },
-        milestoneWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetMilestone',
-              type: 'MILESTONE',
-              milestone: mockMilestone,
-            }
-          : { type: 'MOCK TYPE' },
-        healthStatusWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetHealthStatus',
-              type: 'HEALTH_STATUS',
-              rolledUpHealthStatus,
-              healthStatus,
-            }
-          : { type: 'MOCK TYPE' },
-        notesWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetNotes',
-              type: 'NOTES',
-              discussionLocked,
-              discussions: {
-                pageInfo: {
-                  hasNextPage: true,
-                  hasPreviousPage: false,
-                  startCursor: null,
-                  endCursor:
-                    'eyJjcmVhdGVkX2F0IjoiMjAyMi0xMS0xNCAwNDoxOTowMC4wOTkxMTcwMDAgKzAwMDAiLCJpZCI6IjQyNyIsIl9rZCI6Im4ifQ==',
-                  __typename: 'PageInfo',
-                },
-                nodes: [],
-              },
-            }
-          : { type: 'MOCK TYPE' },
-        errorTrackingWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetErrorTracking',
-              type: 'ERROR_TRACKING',
-              identifier: '1',
-            }
-          : { type: 'MOCK TYPE' },
-        hierarchyWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetHierarchy',
-              type: 'HIERARCHY',
-              hasChildren,
-              rolledUpCountsByType: mockRolledUpCountsByType,
-              hasParent,
-              children: {
-                nodes: [
-                  {
-                    id: 'gid://gitlab/WorkItem/444',
-                    iid: '5',
-                    createdAt: '2022-08-03T12:41:54Z',
-                    closedAt: null,
-                    confidential: false,
-                    title: '123',
-                    titleHtml: '123',
-                    state: 'OPEN',
-                    webUrl: '/gitlab-org/gitlab-test/-/work_items/5',
-                    reference: 'test-project-path#5',
-                    namespace: {
-                      __typename: 'Project',
-                      id: '1',
-                      fullPath: 'test-project-path',
-                      name: 'Project name',
-                    },
-                    workItemType: {
-                      id: '1',
-                      name: 'Task',
-                      iconName: 'work-item-task',
-                    },
-                    widgets: [
+                  timelogs: {
+                    nodes: [
                       {
-                        type: 'HIERARCHY',
-                        hasChildren: false,
+                        __typename: 'WorkItemTimelog',
+                        id: 'gid://gitlab/WorkItemTimelog/18',
+                        timeSpent: 14400,
+                        user: {
+                          id: 'user-1',
+                          name: 'John Doe18',
+                          __typename: 'UserCore',
+                        },
+                        spentAt: '2020-05-01T00:00:00Z',
+                        note: {
+                          id: 'note-1',
+                          body: 'A note',
+                          __typename: 'Note',
+                        },
+                        summary: 'A summary',
+                        userPermissions: {
+                          deleteTimelog: true,
+                          __typename: 'TimelogPermissions',
+                        },
+                      },
+                    ],
+                    __typename: 'WorkItemTimelogConnection',
+                  },
+                  totalTimeSpent: 3,
+                }
+              : null,
+            participants: participantsWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetParticipants',
+                  type: 'PARTICIPANTS',
+                  participants: {
+                    count: 1,
+                    nodes: [
+                      {
+                        __typename: 'UserCore',
+                        id: 'gid://gitlab/User/5',
+                        avatarUrl: '/avatar2',
+                        name: 'rookie',
+                        username: 'rookie',
+                        webUrl: 'rookie',
+                        webPath: '/rookie',
                       },
                     ],
                   },
-                ],
-              },
-              parent,
-            }
-          : { type: 'MOCK TYPE' },
-        notesWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetNotes',
-              type: 'NOTES',
-              discussionLocked,
-            }
-          : { type: 'MOCK TYPE' },
-        notificationsWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetNotifications',
-              type: 'NOTIFICATIONS',
-              subscribed,
-            }
-          : { type: 'MOCK TYPE' },
-        currentUserTodosWidgetPresent
-          ? {
-              type: 'CURRENT_USER_TODOS',
-              currentUserTodos: {
-                nodes: [
-                  {
-                    id: 'gid://gitlab/Todo/1',
-                    __typename: 'Todo',
+                }
+              : null,
+            progress: progressWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetProgress',
+                  type: 'PROGRESS',
+                  progress: 0,
+                  updatedAt: new Date(),
+                }
+              : null,
+            milestone: milestoneWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetMilestone',
+                  type: 'MILESTONE',
+                  milestone: mockMilestone,
+                }
+              : null,
+            healthStatus: healthStatusWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetHealthStatus',
+                  type: 'HEALTH_STATUS',
+                  rolledUpHealthStatus,
+                  healthStatus,
+                }
+              : null,
+            errorTracking: errorTrackingWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetErrorTracking',
+                  type: 'ERROR_TRACKING',
+                  identifier: '1',
+                }
+              : null,
+            hierarchy: hierarchyWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetHierarchy',
+                  type: 'HIERARCHY',
+                  hasChildren,
+                  rolledUpCountsByType: mockRolledUpCountsByType,
+                  hasParent,
+                  children: {
+                    nodes: [
+                      {
+                        id: 'gid://gitlab/WorkItem/444',
+                        iid: '5',
+                        createdAt: '2022-08-03T12:41:54Z',
+                        closedAt: null,
+                        confidential: false,
+                        title: '123',
+                        titleHtml: '123',
+                        state: 'OPEN',
+                        webUrl: '/gitlab-org/gitlab-test/-/work_items/5',
+                        reference: 'test-project-path#5',
+                        namespace: {
+                          __typename: 'Project',
+                          id: '1',
+                          fullPath: 'test-project-path',
+                          name: 'Project name',
+                        },
+                        workItemType: {
+                          id: '1',
+                          name: 'Task',
+                          iconName: 'work-item-task',
+                        },
+                        features: {
+                          __typename: 'WorkItemFeatures',
+                          hierarchy: {
+                            type: 'HIERARCHY',
+                            hasChildren: false,
+                          },
+                        },
+                      },
+                    ],
                   },
-                ],
-                __typename: 'TodoConnection',
-              },
-              __typename: 'WorkItemWidgetCurrentUserTodos',
-            }
-          : { type: 'MOCK TYPE' },
-        awardEmojiWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetAwardEmoji',
-              type: 'AWARD_EMOJI',
-              awardEmoji,
-              ...(newCustomEmojiPath ? { newCustomEmojiPath } : {}),
-            }
-          : { type: 'MOCK TYPE' },
-        linkedItemsWidgetPresent
-          ? { ...linkedItems, blockingCount, blockedByCount }
-          : { type: 'MOCK TYPE' },
-        linkedResourcesWidgetPresent
-          ? {
-              type: 'LINKED_RESOURCES',
-              linkedResources: {
-                nodes: [
-                  {
-                    url: 'http://zoom.example.com/j/1234567890?pwd=abcdefghijklmnopqrstuvwxyz',
-                    __typename: 'WorkItemLinkedResource',
+                  parent,
+                }
+              : null,
+            notes: notesWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetNotes',
+                  type: 'NOTES',
+                  discussionLocked,
+                }
+              : null,
+            notifications: notificationsWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetNotifications',
+                  type: 'NOTIFICATIONS',
+                  subscribed,
+                }
+              : null,
+            currentUserTodos: currentUserTodosWidgetPresent
+              ? {
+                  type: 'CURRENT_USER_TODOS',
+                  currentUserTodos: {
+                    nodes: [
+                      {
+                        id: 'gid://gitlab/Todo/1',
+                        __typename: 'Todo',
+                      },
+                    ],
+                    __typename: 'TodoConnection',
                   },
-                ],
-                __typename: 'WorkItemLinkedResourceConnection',
-              },
-              __typename: 'WorkItemWidgetLinkedResources',
-            }
-          : { type: 'MOCK TYPE' },
-        colorWidgetPresent
-          ? {
-              color,
-              textColor: '#FFFFFF',
-              type: 'COLOR',
-              __typename: 'WorkItemWidgetColor',
-            }
-          : { type: 'MOCK TYPE' },
-        designWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetDesigns',
-              type: 'DESIGNS',
-            }
-          : { type: 'MOCK TYPE' },
-        crmContactsWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetCrmContacts',
-              type: 'CRM_CONTACTS',
-              contactsAvailable: crmContacts.length > 0,
-              contacts: {
-                nodes: crmContacts,
-                __typename: 'CustomerRelationsContactConnection',
-              },
-            }
-          : {
-              type: 'MOCK TYPE',
-            },
-        emailParticipantsWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetEmailParticipants',
-              type: 'EMAIL_PARTICIPANTS',
-            }
-          : { type: 'MOCK TYPE' },
-        developmentWidgetPresent
-          ? {
-              type: 'DEVELOPMENT',
-              __typename: 'WorkItemWidgetDevelopment',
-            }
-          : { type: 'MOCK TYPE' },
-        customFieldsWidgetPresent
-          ? customFieldsWidgetResponseFactory(customFieldValues)
-          : { type: 'MOCK TYPE' },
-        statusWidgetPresent
-          ? {
-              __typename: 'WorkItemWidgetStatus',
-              status: statusWidgetValues,
-              type: 'STATUS',
-            }
-          : { type: 'MOCK TYPE' },
-      ],
-      ...(features && { features: { ...mockWorkItemFeaturesData(), ...features } }),
+                  __typename: 'WorkItemWidgetCurrentUserTodos',
+                }
+              : null,
+            awardEmoji: awardEmojiWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetAwardEmoji',
+                  type: 'AWARD_EMOJI',
+                  awardEmoji,
+                  ...(newCustomEmojiPath ? { newCustomEmojiPath } : {}),
+                }
+              : null,
+            linkedItems: linkedItemsWidgetPresent
+              ? { ...linkedItems, blockingCount, blockedByCount }
+              : null,
+            linkedResources: linkedResourcesWidgetPresent
+              ? {
+                  type: 'LINKED_RESOURCES',
+                  linkedResources: {
+                    nodes: [
+                      {
+                        url: 'http://zoom.example.com/j/1234567890?pwd=abcdefghijklmnopqrstuvwxyz',
+                        __typename: 'WorkItemLinkedResource',
+                      },
+                    ],
+                    __typename: 'WorkItemLinkedResourceConnection',
+                  },
+                  __typename: 'WorkItemWidgetLinkedResources',
+                }
+              : null,
+            color: colorWidgetPresent
+              ? {
+                  color,
+                  textColor: '#FFFFFF',
+                  type: 'COLOR',
+                  __typename: 'WorkItemWidgetColor',
+                }
+              : null,
+            designs: designWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetDesigns',
+                  type: 'DESIGNS',
+                }
+              : null,
+            crmContacts: crmContactsWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetCrmContacts',
+                  type: 'CRM_CONTACTS',
+                  contactsAvailable: crmContacts.length > 0,
+                  contacts: {
+                    nodes: crmContacts,
+                    __typename: 'CustomerRelationsContactConnection',
+                  },
+                }
+              : null,
+            emailParticipants: emailParticipantsWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetEmailParticipants',
+                  type: 'EMAIL_PARTICIPANTS',
+                }
+              : null,
+            development: developmentWidgetPresent
+              ? {
+                  type: 'DEVELOPMENT',
+                  __typename: 'WorkItemWidgetDevelopment',
+                }
+              : null,
+            customFields: customFieldsWidgetPresent
+              ? customFieldsWidgetResponseFactory(customFieldValues)
+              : null,
+            status: statusWidgetPresent
+              ? {
+                  __typename: 'WorkItemWidgetStatus',
+                  status: statusWidgetValues,
+                  type: 'STATUS',
+                }
+              : null,
+          },
     },
   },
 });
@@ -2582,6 +2582,123 @@ export const workItemByIidResponseFactory = (options) => {
         __typename: 'Project',
         id: 'gid://gitlab/Project/1',
         workItem: response.data.workItem,
+      },
+    },
+  };
+};
+
+export const workItemCurrentUserTodosResponseFactory = ({
+  todos = [{ id: 'gid://gitlab/Todo/1', state: 'pending', __typename: 'Todo' }],
+} = {}) => {
+  const widget = {
+    __typename: 'WorkItemWidgetCurrentUserTodos',
+    type: 'CURRENT_USER_TODOS',
+    currentUserTodos: { nodes: todos, __typename: 'TodoConnection' },
+  };
+
+  return {
+    data: {
+      namespace: {
+        __typename: 'Project',
+        id: 'gid://gitlab/Project/1',
+        workItem: {
+          __typename: 'WorkItem',
+          id: 'gid://gitlab/WorkItem/1',
+          features: { __typename: 'WorkItemFeatures', currentUserTodos: widget },
+        },
+      },
+    },
+  };
+};
+
+export const workItemLinkedResourcesResponseFactory = ({
+  resources = [
+    { url: 'http://zoom.example.com/j/1234567890', __typename: 'WorkItemLinkedResource' },
+  ],
+} = {}) => {
+  const widget = {
+    __typename: 'WorkItemWidgetLinkedResources',
+    type: 'LINKED_RESOURCES',
+    linkedResources: { nodes: resources, __typename: 'WorkItemLinkedResourceConnection' },
+  };
+
+  return {
+    data: {
+      namespace: {
+        __typename: 'Project',
+        id: 'gid://gitlab/Project/1',
+        workItem: {
+          __typename: 'WorkItem',
+          id: 'gid://gitlab/WorkItem/1',
+          features: { __typename: 'WorkItemFeatures', linkedResources: widget },
+        },
+      },
+    },
+  };
+};
+
+export const workItemRequesterResponseFactory = ({ email = 'requester@example.com' } = {}) => ({
+  data: {
+    namespace: {
+      __typename: 'Project',
+      id: 'gid://gitlab/Project/1',
+      workItem: {
+        __typename: 'WorkItem',
+        id: 'gid://gitlab/WorkItem/1',
+        features: {
+          __typename: 'WorkItemFeatures',
+          requester: {
+            __typename: 'WorkItemWidgetRequester',
+            type: 'REQUESTER',
+            email,
+          },
+        },
+      },
+    },
+  },
+});
+
+export const workItemCrmContactsResponseFactory = ({
+  canUpdate = true,
+  crmContacts = mockCrmContacts,
+} = {}) => {
+  const widget = {
+    __typename: 'WorkItemWidgetCrmContacts',
+    type: 'CRM_CONTACTS',
+    contactsAvailable: crmContacts.length > 0,
+    contacts: {
+      nodes: crmContacts,
+      __typename: 'CustomerRelationsContactConnection',
+    },
+  };
+
+  return {
+    data: {
+      namespace: {
+        __typename: 'Project',
+        id: 'gid://gitlab/Project/1',
+        workItem: {
+          __typename: 'WorkItem',
+          id: 'gid://gitlab/WorkItem/1',
+          userPermissions: {
+            __typename: 'WorkItemPermissions',
+            setWorkItemMetadata: canUpdate,
+          },
+          features: { __typename: 'WorkItemFeatures', crmContacts: widget },
+        },
+      },
+    },
+  };
+};
+
+export const updateWorkItemCrmContactsResponseFactory = (options) => {
+  const response = workItemCrmContactsResponseFactory(options);
+
+  return {
+    data: {
+      workItemUpdate: {
+        errors: [],
+        workItem: response.data.namespace.workItem,
       },
     },
   };
@@ -2625,7 +2742,6 @@ export const createWorkItemMutationResponse = {
         movedToWorkItemUrl: null,
         duplicatedToWorkItemUrl: null,
         promotedToEpicUrl: null,
-        showPlanUpgradePromotion: false,
         description: 'description',
         confidential: false,
         createdAt: '2022-08-03T12:41:54Z',
@@ -2671,7 +2787,7 @@ export const createWorkItemMutationResponse = {
         reference: 'test-project-path#1',
         createNoteEmail:
           'gitlab-incoming+test-project-path-13fp7g6i9agekcv71s0jx9p58-issue-1@gmail.com',
-        widgets: [],
+        features: mockWorkItemFeaturesData(),
       },
       errors: [],
     },
@@ -2704,14 +2820,6 @@ export const deleteWorkItemFailureResponse = {
   ],
 };
 
-export const deleteWorkItemMutationErrorResponse = {
-  data: {
-    workItemDelete: {
-      errors: ['Error'],
-    },
-  },
-};
-
 export const workItemHierarchyNoUpdatePermissionResponse = {
   data: {
     workItem: {
@@ -2724,7 +2832,6 @@ export const workItemHierarchyNoUpdatePermissionResponse = {
       movedToWorkItemUrl: null,
       duplicatedToWorkItemUrl: null,
       promotedToEpicUrl: null,
-      showPlanUpgradePromotion: false,
       workItemType: {
         id: 'gid://gitlab/WorkItems::Type/6',
         name: 'Issue',
@@ -2762,8 +2869,9 @@ export const workItemHierarchyNoUpdatePermissionResponse = {
       confidential: false,
       reference: 'test-project-path#1',
 
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        hierarchy: {
           type: 'HIERARCHY',
           parent: null,
           hasChildren: true,
@@ -2804,12 +2912,13 @@ export const workItemHierarchyNoUpdatePermissionResponse = {
                 },
                 closedAt: null,
                 webUrl: '/gitlab-org/gitlab-test/-/work_items/2',
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     type: 'HIERARCHY',
                     hasChildren: false,
                   },
-                ],
+                },
                 __typename: 'WorkItem',
               },
             ],
@@ -2817,7 +2926,7 @@ export const workItemHierarchyNoUpdatePermissionResponse = {
           },
           __typename: 'WorkItemWidgetHierarchy',
         },
-      ],
+      },
       __typename: 'WorkItem',
     },
   },
@@ -2948,16 +3057,17 @@ export const confidentialWorkItemTask = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: null,
   webUrl: '/gitlab-org/gitlab-test/-/work_items/2',
-  widgets: [
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: false,
       rolledUpCountsByType: [],
       parent: mockParentIssue,
       __typename: 'WorkItemWidgetHierarchy',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -2984,16 +3094,17 @@ export const closedWorkItemTask = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: '2022-08-12T13:07:52Z',
   webUrl: '/gitlab-org/gitlab-test/-/work_items/3',
-  widgets: [
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: false,
       rolledUpCountsByType: [],
       parent: mockParentIssue,
       __typename: 'WorkItemWidgetHierarchy',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -3020,18 +3131,19 @@ export const workItemTask = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: null,
   webUrl: '/gitlab-org/gitlab-test/-/work_items/4',
-  widgets: [
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-    workItemObjectiveMetadataWidgets.MILESTONE,
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+    milestone: workItemObjectiveMetadataWidgets.MILESTONE,
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: false,
       rolledUpCountsByType: [],
       parent: mockParentIssue,
       __typename: 'WorkItemWidgetHierarchy',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -3058,15 +3170,16 @@ export const workItemEpic = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: null,
   webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/gitlab-test/-/work_items/4',
-  widgets: [
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: false,
       __typename: 'WorkItemWidgetHierarchy',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -3090,10 +3203,11 @@ export const otherNamespaceChild = {
   createdAt: '2022-08-03T12:41:54Z',
   closedAt: null,
   webUrl: '/gitlab-org/gitlab-test/-/work_items/24',
-  widgets: [
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-  ],
+  features: {
+    __typename: 'WorkItemFeatures',
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+  },
   __typename: 'WorkItem',
 };
 
@@ -3124,7 +3238,6 @@ export const childrenWorkItems = [
     createdAt: '2022-08-03T12:41:54Z',
     closedAt: null,
     webUrl: '/gitlab-org/gitlab-test/-/work_items/5',
-    widgets: [],
     __typename: 'WorkItem',
   },
 ];
@@ -3148,15 +3261,16 @@ export const childrenWorkItemsObjectives = [
     createdAt: '2022-08-03T12:41:54Z',
     closedAt: null,
     webUrl: '/gitlab-org/gitlab-test/-/work_items/5',
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: {
         type: 'HIERARCHY',
         hasChildren: false,
         rolledUpCountsByType: [],
         parent: mockParentObjective,
         __typename: 'WorkItemWidgetHierarchy',
       },
-    ],
+    },
     __typename: 'WorkItem',
   },
   {
@@ -3177,89 +3291,19 @@ export const childrenWorkItemsObjectives = [
     createdAt: '2022-08-03T12:41:54Z',
     closedAt: null,
     webUrl: '/gitlab-org/gitlab-test/-/work_items/6',
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: {
         type: 'HIERARCHY',
         hasChildren: false,
         rolledUpCountsByType: [],
         parent: mockParentObjective,
         __typename: 'WorkItemWidgetHierarchy',
       },
-    ],
+    },
     __typename: 'WorkItem',
   },
 ];
-
-export const workItemHierarchyResponse = {
-  data: {
-    namespace: {
-      __typename: 'Project',
-      id: 'gid://gitlab/Project/2',
-      workItem: {
-        id: 'gid://gitlab/WorkItem/1',
-        iid: '1',
-        archived: false,
-        workItemType: {
-          id: 'gid://gitlab/WorkItems::Type/1',
-          name: 'Issue',
-          iconName: 'work-item-issue',
-          __typename: 'WorkItemType',
-        },
-        title: 'New title',
-        titleHtml: 'New title',
-        webUrl: 'http://gdk.test/gitlab-org/gitlab/-/issues/1',
-        userPermissions: {
-          adminParentLink: true,
-          adminWorkItemLink: true,
-          createNote: true,
-          deleteWorkItem: true,
-          markNoteAsInternal: true,
-          moveWorkItem: true,
-          reportSpam: false,
-          setWorkItemMetadata: true,
-          summarizeComments: true,
-          updateWorkItem: true,
-          __typename: 'WorkItemPermissions',
-        },
-        author: {
-          ...mockAssignees[0],
-        },
-        confidential: false,
-        namespace: {
-          __typename: 'Project',
-          id: '1',
-          fullPath: 'test-project-path',
-          name: 'Project name',
-          webUrl: 'http://127.0.0.1:3000/test-project-path',
-        },
-        description: 'Issue description',
-        state: 'OPEN',
-        createdAt: '2022-08-03T12:41:54Z',
-        updatedAt: null,
-        closedAt: null,
-        reference: 'test-project-path#1',
-        createNoteEmail:
-          'gitlab-incoming+test-project-path-13fp7g6i9agekcv71s0jx9p58-issue-1@gmail.com',
-
-        widgets: [
-          {
-            type: 'HIERARCHY',
-            parent: null,
-            hasChildren: true,
-            hasParent: false,
-            rolledUpCountsByType: [],
-            children: {
-              nodes: childrenWorkItems,
-              __typename: 'WorkItemConnection',
-            },
-            __typename: 'WorkItemWidgetHierarchy',
-          },
-        ],
-        __typename: 'WorkItem',
-      },
-    },
-  },
-};
 
 export const workItemObjectiveWithChild = {
   id: 'gid://gitlab/WorkItem/12',
@@ -3304,8 +3348,9 @@ export const workItemObjectiveWithChild = {
   createdAt: '2022-08-03T12:41:54Z',
   updatedAt: null,
   closedAt: null,
-  widgets: [
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: true,
       parent: null,
@@ -3315,11 +3360,11 @@ export const workItemObjectiveWithChild = {
       },
       __typename: 'WorkItemWidgetHierarchy',
     },
-    workItemObjectiveMetadataWidgets.MILESTONE,
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LABELS,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-  ],
+    milestone: workItemObjectiveMetadataWidgets.MILESTONE,
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    labels: workItemObjectiveMetadataWidgets.LABELS,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+  },
   __typename: 'WorkItem',
 };
 
@@ -3340,8 +3385,9 @@ export const workItemWithParentAsChild = {
     iconName: 'work-item-objective',
     __typename: 'WorkItemType',
   },
-  widgets: [
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: true,
       parent: null,
@@ -3351,7 +3397,7 @@ export const workItemWithParentAsChild = {
       },
       __typename: 'WorkItemWidgetHierarchy',
     },
-  ],
+  },
   __typename: 'WorkItem',
 };
 
@@ -3398,8 +3444,9 @@ export const workItemObjectiveWithoutChild = {
   createdAt: '2022-08-03T12:41:54Z',
   updatedAt: null,
   closedAt: null,
-  widgets: [
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: false,
       parent: null,
@@ -3409,11 +3456,11 @@ export const workItemObjectiveWithoutChild = {
       },
       __typename: 'WorkItemWidgetHierarchy',
     },
-    workItemObjectiveMetadataWidgets.MILESTONE,
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LABELS,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-  ],
+    milestone: workItemObjectiveMetadataWidgets.MILESTONE,
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    labels: workItemObjectiveMetadataWidgets.LABELS,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+  },
   __typename: 'WorkItem',
 };
 
@@ -3455,12 +3502,13 @@ export const workItemHierarchyTreeEmptyResponse = {
         fullName: 'Project name',
         webUrl: 'http://127.0.0.1:3000/test-project-path',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           type: 'DESCRIPTION',
           __typename: 'WorkItemWidgetDescription',
         },
-        {
+        hierarchy: {
           type: 'HIERARCHY',
           parent: null,
           hasChildren: true,
@@ -3481,7 +3529,7 @@ export const workItemHierarchyTreeEmptyResponse = {
           },
           __typename: 'WorkItemWidgetHierarchy',
         },
-      ],
+      },
       __typename: 'WorkItem',
     },
   },
@@ -3511,8 +3559,9 @@ export const mockHierarchyChildren = [
     createdAt: '2022-08-03T12:41:54Z',
     closedAt: null,
     webUrl: '/gitlab-org/gitlab-test/-/work_items/13',
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: {
         type: 'HIERARCHY',
         hasChildren: true,
         rolledUpCountsByType: [],
@@ -3538,7 +3587,7 @@ export const mockHierarchyChildren = [
         },
         __typename: 'WorkItemWidgetHierarchy',
       },
-    ],
+    },
     __typename: 'WorkItem',
   },
 ];
@@ -3577,14 +3626,15 @@ export const mockHierarchyWidget = {
   __typename: 'WorkItemWidgetHierarchy',
 };
 
-export const mockOpenChildrenCount = {
+const mockOpenChildrenCount = {
   data: {
     namespace: {
       id: 'gid://gitlab/Group/33',
       workItem: {
         id: 'gid://gitlab/WorkItem/843',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             rolledUpCountsByType: [
               {
@@ -3635,7 +3685,7 @@ export const mockOpenChildrenCount = {
             ],
             __typename: 'WorkItemWidgetHierarchy',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
       __typename: 'Namespace',
@@ -3643,14 +3693,15 @@ export const mockOpenChildrenCount = {
   },
 };
 
-export const mockNoOpenChildrenCount = {
+const mockNoOpenChildrenCount = {
   data: {
     namespace: {
       id: 'gid://gitlab/Group/33',
       workItem: {
         id: 'gid://gitlab/WorkItem/843',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             rolledUpCountsByType: [
               {
@@ -3701,7 +3752,7 @@ export const mockNoOpenChildrenCount = {
             ],
             __typename: 'WorkItemWidgetHierarchy',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
       __typename: 'Namespace',
@@ -3718,7 +3769,7 @@ export const mockOpenChildrenCountWithFeatures = {
         features: {
           hierarchy: {
             rolledUpCountsByType:
-              mockOpenChildrenCount.data.namespace.workItem.widgets[0].rolledUpCountsByType,
+              mockOpenChildrenCount.data.namespace.workItem.features.hierarchy.rolledUpCountsByType,
             __typename: 'WorkItemWidgetHierarchy',
           },
           __typename: 'WorkItemFeatures',
@@ -3739,7 +3790,8 @@ export const mockNoOpenChildrenCountWithFeatures = {
         features: {
           hierarchy: {
             rolledUpCountsByType:
-              mockNoOpenChildrenCount.data.namespace.workItem.widgets[0].rolledUpCountsByType,
+              mockNoOpenChildrenCount.data.namespace.workItem.features.hierarchy
+                .rolledUpCountsByType,
             __typename: 'WorkItemWidgetHierarchy',
           },
           __typename: 'WorkItemFeatures',
@@ -3789,13 +3841,14 @@ export const workItemHierarchyTreeResponse = {
         fullName: 'Project name',
         webUrl: 'http://127.0.0.1:3000/test-project-path',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           type: 'DESCRIPTION',
           __typename: 'WorkItemWidgetDescription',
         },
-        mockHierarchyWidget,
-      ],
+        hierarchy: mockHierarchyWidget,
+      },
       __typename: 'WorkItem',
     },
   },
@@ -3839,12 +3892,13 @@ export const workItemHierarchyTreeSingleClosedItemResponse = {
         fullName: 'Project name',
         webUrl: 'http://127.0.0.1:3000/test-project-path',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           type: 'DESCRIPTION',
           __typename: 'WorkItemWidgetDescription',
         },
-        {
+        hierarchy: {
           type: 'HIERARCHY',
           parent: null,
           hasChildren: true,
@@ -3884,8 +3938,9 @@ export const workItemHierarchyTreeSingleClosedItemResponse = {
                 createdAt: '2022-08-03T12:41:54Z',
                 closedAt: null,
                 webUrl: '/gitlab-org/gitlab-test/-/work_items/13',
-                widgets: [
-                  {
+                features: {
+                  __typename: 'WorkItemFeatures',
+                  hierarchy: {
                     type: 'HIERARCHY',
                     hasChildren: true,
                     rolledUpCountsByType: [],
@@ -3911,7 +3966,7 @@ export const workItemHierarchyTreeSingleClosedItemResponse = {
                     },
                     __typename: 'WorkItemWidgetHierarchy',
                   },
-                ],
+                },
                 __typename: 'WorkItem',
               },
             ],
@@ -3919,7 +3974,7 @@ export const workItemHierarchyTreeSingleClosedItemResponse = {
           },
           __typename: 'WorkItemWidgetHierarchy',
         },
-      ],
+      },
       __typename: 'WorkItem',
     },
   },
@@ -3929,12 +3984,13 @@ export const workItemHierarchyPaginatedTreeResponse = {
   data: {
     workItem: {
       ...workItemHierarchyTreeResponse.data.workItem,
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           type: 'DESCRIPTION',
           __typename: 'WorkItemWidgetDescription',
         },
-        {
+        hierarchy: {
           ...mockHierarchyWidget,
           children: {
             count: 2,
@@ -3949,34 +4005,42 @@ export const workItemHierarchyPaginatedTreeResponse = {
             __typename: 'WorkItemConnection',
           },
         },
-      ],
+      },
     },
   },
 };
 
-/**
- * Reshapes a `widgets[]`-based work item tree response into the `features`-based
- * shape used when the `work_item_features_field` flag is enabled: the hierarchy
- * moves to `workItem.features.hierarchy`, and every child node exposes `features`
- * instead of `widgets[]`.
- *
- * The caller is responsible for gating on the flag; this helper always transforms.
- */
-export const buildFeaturesTreeResponse = (widgetsResponse) => {
-  const clone = cloneDeep(widgetsResponse);
+// Keeps only the hierarchy on the work item and gives every child the full `features` shape.
+export const buildFeaturesTreeResponse = (response) => {
+  const clone = cloneDeep(response);
   const { workItem } = clone.data;
-  const hierarchy = findHierarchyWidget(workItem);
+  const { hierarchy } = workItem.features;
 
-  hierarchy.children.nodes = hierarchy.children.nodes.map(({ widgets, ...node }) => ({
+  hierarchy.children.nodes = hierarchy.children.nodes.map((node) => ({
     ...node,
     features: mockWorkItemFeaturesData(),
   }));
 
   workItem.features = { __typename: 'WorkItemFeatures', hierarchy };
-  delete workItem.widgets;
 
   return clone;
 };
+
+export const workItemHierarchyTreeFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyTreeResponse,
+);
+export const workItemHierarchyPaginatedTreeFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyPaginatedTreeResponse,
+);
+export const workItemHierarchyTreeEmptyFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyTreeEmptyResponse,
+);
+export const workItemHierarchyTreeSingleClosedItemFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyTreeSingleClosedItemResponse,
+);
+export const workItemHierarchyNoUpdatePermissionFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyNoUpdatePermissionResponse,
+);
 
 export const workItemHierarchyTreeFailureResponse = {
   data: {},
@@ -4027,8 +4091,9 @@ export const workItemObjectiveWithClosedChild = {
   createdAt: '2022-08-03T12:41:54Z',
   updatedAt: null,
   closedAt: null,
-  widgets: [
-    {
+  features: {
+    __typename: 'WorkItemFeatures',
+    hierarchy: {
       type: 'HIERARCHY',
       hasChildren: true,
       parent: null,
@@ -4053,11 +4118,11 @@ export const workItemObjectiveWithClosedChild = {
       },
       __typename: 'WorkItemWidgetHierarchy',
     },
-    workItemObjectiveMetadataWidgets.MILESTONE,
-    workItemObjectiveMetadataWidgets.ASSIGNEES,
-    workItemObjectiveMetadataWidgets.LABELS,
-    workItemObjectiveMetadataWidgets.LINKED_ITEMS,
-  ],
+    milestone: workItemObjectiveMetadataWidgets.MILESTONE,
+    assignees: workItemObjectiveMetadataWidgets.ASSIGNEES,
+    labels: workItemObjectiveMetadataWidgets.LABELS,
+    linkedItems: workItemObjectiveMetadataWidgets.LINKED_ITEMS,
+  },
   __typename: 'WorkItem',
 };
 
@@ -4098,7 +4163,6 @@ export const changeWorkItemParentMutationResponse = {
         movedToWorkItemUrl: null,
         duplicatedToWorkItemUrl: null,
         promotedToEpicUrl: null,
-        showPlanUpgradePromotion: false,
         title: '_Foo_',
         titleHtml: '<em>Foo</em>',
         confidential: false,
@@ -4124,8 +4188,9 @@ export const changeWorkItemParentMutationResponse = {
         reference: 'test-project-path#2',
         createNoteEmail:
           'gitlab-incoming+test-project-path-13fp7g6i9agekcv71s0jx9p58-issue-2@gmail.com',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             __typename: 'WorkItemWidgetHierarchy',
             type: 'HIERARCHY',
             hasParent: false,
@@ -4136,7 +4201,7 @@ export const changeWorkItemParentMutationResponse = {
               nodes: [],
             },
           },
-        ],
+        },
       },
       errors: [],
       __typename: 'WorkItemUpdatePayload',
@@ -4486,6 +4551,7 @@ export const groupIterationsResponse = {
             startDate: '2022-06-22',
             dueDate: '2022-07-19',
             webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/iterations/1124',
+            webPath: '/groups/gitlab-org/-/iterations/1124',
             iterationCadence: {
               id: 'gid://gitlab/Iterations::Cadence/1101',
               title: 'Quod voluptates quidem ea eaque eligendi ex corporis.',
@@ -4500,6 +4566,7 @@ export const groupIterationsResponse = {
             startDate: '2022-07-06',
             dueDate: '2022-07-19',
             webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/iterations/1185',
+            webPath: '/groups/gitlab-org/-/iterations/1185',
             iterationCadence: {
               id: 'gid://gitlab/Iterations::Cadence/1144',
               title: 'Quo velit perspiciatis saepe aut omnis voluptas ab eos.',
@@ -4514,6 +4581,7 @@ export const groupIterationsResponse = {
             startDate: '2022-07-06',
             dueDate: '2022-07-19',
             webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/iterations/1194',
+            webPath: '/groups/gitlab-org/-/iterations/1194',
             iterationCadence: {
               id: 'gid://gitlab/Iterations::Cadence/1152',
               title:
@@ -4558,8 +4626,9 @@ export const mockEmptyAncestorWidgetResponse = {
         id: 'gid://gitlab/WorkItem/2733',
         title: 'Objective progress child 1',
         titleHtml: 'Objective progress child 1',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             hasParent: false,
             parent: null,
@@ -4569,7 +4638,7 @@ export const mockEmptyAncestorWidgetResponse = {
             },
             __typename: 'WorkItemWidgetHierarchy',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
       errors: [],
@@ -4621,8 +4690,9 @@ export const mockAncestorWidgetResponse = {
         id: 'gid://gitlab/WorkItem/2733',
         title: 'Objective progress child 1',
         titleHtml: 'Objective progress child 1',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          hierarchy: {
             type: 'HIERARCHY',
             hasParent: true,
             parent: {
@@ -4664,14 +4734,15 @@ export const mockAncestorWidgetResponse = {
                   createdAt: '2023-04-24T10:48:19Z',
                   closedAt: null,
                   webUrl: 'http://gdk.test:3000/gitlab-org/gitlab-test/-/work_items/71',
-                  widgets: [
-                    {
+                  features: {
+                    __typename: 'WorkItemFeatures',
+                    hierarchy: {
                       type: 'HIERARCHY',
                       hasParent: false,
                       parent: null,
                       __typename: 'WorkItemWidgetHierarchy',
                     },
-                  ],
+                  },
                   __typename: 'WorkItem',
                 },
                 {
@@ -4691,8 +4762,9 @@ export const mockAncestorWidgetResponse = {
                   createdAt: '2023-12-18T16:54:47Z',
                   closedAt: null,
                   webUrl: 'http://gdk.test:3000/gitlab-org/gitlab-test/-/work_items/149',
-                  widgets: [
-                    {
+                  features: {
+                    __typename: 'WorkItemFeatures',
+                    hierarchy: {
                       type: 'HIERARCHY',
                       hasParent: true,
                       parent: {
@@ -4717,7 +4789,7 @@ export const mockAncestorWidgetResponse = {
                       },
                       __typename: 'WorkItemWidgetHierarchy',
                     },
-                  ],
+                  },
                   __typename: 'WorkItem',
                 },
               ],
@@ -4725,7 +4797,7 @@ export const mockAncestorWidgetResponse = {
             },
             __typename: 'WorkItemWidgetHierarchy',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
       errors: [],
@@ -4743,7 +4815,7 @@ export const projectMilestonesResponse = {
           {
             id: 'gid://gitlab/Milestone/5',
             title: 'v4.0',
-            webUrl: '/gitlab-org/gitlab-test/-/milestones/5',
+            webPath: '/gitlab-org/gitlab-test/-/milestones/5',
             dueDate: null,
             expired: false,
             __typename: 'Milestone',
@@ -4753,7 +4825,7 @@ export const projectMilestonesResponse = {
           {
             id: 'gid://gitlab/Milestone/4',
             title: 'v3.0',
-            webUrl: '/gitlab-org/gitlab-test/-/milestones/4',
+            webPath: '/gitlab-org/gitlab-test/-/milestones/4',
             dueDate: null,
             expired: false,
             __typename: 'Milestone',
@@ -4790,8 +4862,9 @@ export const mockWorkItemNotesResponse = {
         id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
         __typename: 'Namespace',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        notes: {
           type: 'NOTES',
           discussions: {
             pageInfo: {
@@ -4835,6 +4908,7 @@ export const mockWorkItemNotesResponse = {
                       },
                       systemNoteMetadata: {
                         id: 'gid://gitlab/SystemNoteMetadata/36',
+                        descriptionDiffAvailable: true,
                         descriptionVersion: null,
                       },
                       author: {
@@ -4887,6 +4961,7 @@ export const mockWorkItemNotesResponse = {
                       },
                       systemNoteMetadata: {
                         id: 'gid://gitlab/SystemNoteMetadata/76',
+                        descriptionDiffAvailable: true,
                         descriptionVersion: null,
                       },
                       author: {
@@ -4938,6 +5013,7 @@ export const mockWorkItemNotesResponse = {
                       },
                       systemNoteMetadata: {
                         id: 'gid://gitlab/SystemNoteMetadata/71',
+                        descriptionDiffAvailable: true,
                         descriptionVersion: null,
                       },
                       author: {
@@ -4965,7 +5041,7 @@ export const mockWorkItemNotesResponse = {
           },
           __typename: 'WorkItemWidgetNotes',
         },
-      ],
+      },
       __typename: 'WorkItem',
     },
   },
@@ -4981,8 +5057,9 @@ export const mockWorkItemNotesByIidResponse = {
           id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
           __typename: 'Namespace',
         },
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          notes: {
             type: 'NOTES',
             discussionLocked: false,
             discussions: {
@@ -5028,6 +5105,7 @@ export const mockWorkItemNotesByIidResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/72',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5083,6 +5161,7 @@ export const mockWorkItemNotesByIidResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/76',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5138,6 +5217,7 @@ export const mockWorkItemNotesByIidResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/22',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5165,7 +5245,7 @@ export const mockWorkItemNotesByIidResponse = {
             },
             __typename: 'WorkItemWidgetNotes',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
     },
@@ -5184,8 +5264,9 @@ export const mockMoreWorkItemNotesResponse = {
           id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
           __typename: 'Namespace',
         },
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          notes: {
             type: 'NOTES',
             discussionLocked: false,
             discussions: {
@@ -5230,6 +5311,7 @@ export const mockMoreWorkItemNotesResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/16',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5285,6 +5367,7 @@ export const mockMoreWorkItemNotesResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/96',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5339,6 +5422,7 @@ export const mockMoreWorkItemNotesResponse = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/56',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: null,
                         },
                         author: {
@@ -5366,7 +5450,7 @@ export const mockMoreWorkItemNotesResponse = {
             },
             __typename: 'WorkItemWidgetNotes',
           },
-        ],
+        },
         __typename: 'WorkItem',
       },
     },
@@ -5517,8 +5601,9 @@ export const mockWorkItemNotesResponseWithComments = (resolved = false) => {
             id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
             __typename: 'Namespace',
           },
-          widgets: [
-            {
+          features: {
+            __typename: 'WorkItemFeatures',
+            notes: {
               type: 'NOTES',
               discussionLocked: false,
               discussions: {
@@ -5673,7 +5758,7 @@ export const mockWorkItemNotesResponseWithComments = (resolved = false) => {
               },
               __typename: 'WorkItemWidgetNotes',
             },
-          ],
+          },
           __typename: 'WorkItem',
         },
       },
@@ -5727,6 +5812,7 @@ export const workItemNotesCreateSubscriptionResponse = {
               },
               systemNoteMetadata: {
                 id: 'gid://gitlab/SystemNoteMetadata/65',
+                descriptionDiffAvailable: true,
                 descriptionVersion: null,
               },
               author: {
@@ -5754,6 +5840,7 @@ export const workItemNotesCreateSubscriptionResponse = {
       },
       systemNoteMetadata: {
         id: 'gid://gitlab/SystemNoteMetadata/26',
+        descriptionDiffAvailable: true,
         descriptionVersion: null,
       },
       author: {
@@ -5798,6 +5885,7 @@ export const workItemNotesUpdateSubscriptionResponse = {
       },
       systemNoteMetadata: {
         id: 'gid://gitlab/SystemNoteMetadata/46',
+        descriptionDiffAvailable: true,
         descriptionVersion: null,
       },
       author: {
@@ -5860,6 +5948,7 @@ export const workItemSystemNoteWithMetadata = {
   },
   systemNoteMetadata: {
     id: 'gid://gitlab/SystemNoteMetadata/670',
+    descriptionDiffAvailable: true,
     descriptionVersion: {
       id: 'gid://gitlab/DescriptionVersion/167',
       description: '5th May 90 987',
@@ -5887,8 +5976,9 @@ export const workItemNotesWithSystemNotesWithChangedDescription = {
           id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
           __typename: 'Namespace',
         },
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          notes: {
             type: 'NOTES',
             discussionLocked: false,
             discussions: {
@@ -5943,6 +6033,7 @@ export const workItemNotesWithSystemNotesWithChangedDescription = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/703',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: {
                             id: 'gid://gitlab/DescriptionVersion/198',
                             description: 'Desc1',
@@ -6008,6 +6099,7 @@ export const workItemNotesWithSystemNotesWithChangedDescription = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/704',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: {
                             id: 'gid://gitlab/DescriptionVersion/199',
                             description: 'Desc2',
@@ -6073,6 +6165,7 @@ export const workItemNotesWithSystemNotesWithChangedDescription = {
                         },
                         systemNoteMetadata: {
                           id: 'gid://gitlab/SystemNoteMetadata/705',
+                          descriptionDiffAvailable: true,
                           descriptionVersion: {
                             id: 'gid://gitlab/DescriptionVersion/200',
                             description: 'Desc3',
@@ -6100,22 +6193,7 @@ export const workItemNotesWithSystemNotesWithChangedDescription = {
             },
             __typename: 'WorkItemWidgetNotes',
           },
-          {
-            __typename: 'WorkItemWidgetHealthStatus',
-          },
-          {
-            __typename: 'WorkItemWidgetProgress',
-          },
-          {
-            __typename: 'WorkItemWidgetNotifications',
-          },
-          {
-            __typename: 'WorkItemWidgetCurrentUserTodos',
-          },
-          {
-            __typename: 'WorkItemWidgetAwardEmoji',
-          },
-        ],
+        },
         __typename: 'WorkItem',
       },
       __typename: 'Project',
@@ -6134,49 +6212,23 @@ export const getAwardEmojiResponse = (toggledOn) => {
   };
 };
 
-export const getTodosMutationResponse = (state) => {
-  return {
-    data: {
-      todoMutation: {
-        todo: {
-          id: 'gid://gitlab/Todo/1',
-          state,
-        },
-        errors: [],
-      },
-    },
+export const workItemCurrentUserTodosMutationResponseFactory = ({ todos = [] } = {}) => {
+  const widget = {
+    __typename: 'WorkItemWidgetCurrentUserTodos',
+    type: 'CURRENT_USER_TODOS',
+    currentUserTodos: { nodes: todos, __typename: 'TodoConnection' },
   };
-};
 
-export const getMarkAllDoneTodosMutationResponse = () => {
   return {
     data: {
       workItemUpdate: {
+        __typename: 'WorkItemUpdatePayload',
         workItem: {
+          __typename: 'WorkItem',
           id: 'gid://gitlab/WorkItem/1',
-          widgets: [
-            {
-              type: 'CURRENT_USER_TODOS',
-              currentUserTodos: {
-                nodes: [],
-              },
-            },
-          ],
+          features: { __typename: 'WorkItemFeatures', currentUserTodos: widget },
         },
         errors: [],
-      },
-    },
-  };
-};
-
-export const linkedWorkItemResponse = (options, errors = []) => {
-  const response = workItemResponseFactory(options);
-  return {
-    data: {
-      workItemAddLinkedItems: {
-        workItem: response.data.workItem,
-        errors,
-        __typename: 'WorkItemAddLinkedItemsPayload',
       },
     },
   };
@@ -6209,13 +6261,14 @@ export const groupEpicsWithMilestonesQueryResponse = {
             titleHtml: 'Epic 1',
             confidential: false,
             webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/1',
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              milestone: {
                 __typename: 'WorkItemWidgetMilestone',
                 type: 'MILESTONE',
                 milestone: mockMilestone,
               },
-            ],
+            },
             namespace: {
               id: 'gid://gitlab/Group/3',
               fullPath: 'twitter',
@@ -6235,13 +6288,14 @@ export const groupEpicsWithMilestonesQueryResponse = {
             titleHtml: 'Epic 2',
             confidential: false,
             webUrl: 'http://127.0.0.1:3000/groups/gitlab-org/-/work_items/2',
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              milestone: {
                 __typename: 'WorkItemWidgetMilestone',
                 type: 'MILESTONE',
                 milestone: mockMilestone,
               },
-            ],
+            },
             namespace: {
               id: 'gid://gitlab/Group/3',
               fullPath: 'twitter',
@@ -6288,142 +6342,12 @@ export const groupEpicsWithMilestonesQueryResponseWithFeatures = {
               milestone: {
                 milestone: mockFeaturesMilestone,
               },
+              hierarchy: {
+                parent: null,
+              },
             },
           }),
         ),
-      },
-    },
-  },
-};
-
-export const workItemsQueryResponse = {
-  data: {
-    namespace: {
-      id: 'gid://gitlab/Group/3',
-      __typename: 'Group',
-      name: 'Test',
-      workItems: {
-        pageInfo: {
-          hasNextPage: true,
-          hasPreviousPage: false,
-          startCursor: 'startCursor',
-          endCursor: 'endCursor',
-          __typename: 'PageInfo',
-        },
-        nodes: [
-          {
-            id: 'gid://gitlab/WorkItem/58',
-            iid: '23',
-            author: {
-              id: 'gid://gitlab/User/9',
-              avatarUrl: 'author/avatar/url',
-              name: 'Arthur',
-              username: 'arthur',
-              webUrl: 'author/web/url',
-              webPath: 'author/web/url',
-            },
-            closedAt: '',
-            confidential: true,
-            createdAt: '2020-01-23T12:34:56Z',
-            hidden: true,
-            namespace: {
-              id: 'full-path-epic-id',
-              fullPath: 'full-path',
-            },
-            reference: 'javascriptjs/js#23',
-            state: 'OPEN',
-            title: 'a group level work item',
-            titleHtml: 'a group level work item',
-            updatedAt: '',
-            webUrl: 'web/url',
-            userDiscussionsCount: 0,
-            widgets: [
-              {
-                __typename: 'WorkItemWidgetAssignees',
-                assignees: {
-                  nodes: mockAssignees,
-                },
-                type: 'ASSIGNEES',
-              },
-              {
-                __typename: 'WorkItemWidgetLabels',
-                allowsScopedLabels: false,
-                labels: {
-                  nodes: [
-                    {
-                      __typename: 'Label',
-                      id: 'gid://gitlab/Label/7',
-                      color: '#f00',
-                      description: '',
-                      title: 'Label 7',
-                    },
-                  ],
-                },
-                type: 'LABELS',
-              },
-            ],
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/5',
-              name: 'Issue',
-            },
-          },
-          {
-            id: 'gid://gitlab/WorkItem/51',
-            iid: '21',
-            author: {
-              id: 'gid://gitlab/User/9',
-              avatarUrl: 'author/avatar/url',
-              name: 'Arthur',
-              username: 'arthur',
-              webUrl: 'author/web/url',
-              webPath: 'author/web/url',
-            },
-            closedAt: '',
-            confidential: true,
-            createdAt: '2020-01-23T12:34:56Z',
-            hidden: true,
-            namespace: {
-              id: 'full-path-epic-id',
-              fullPath: 'full-path',
-            },
-            reference: 'javascriptjs/js#23',
-            state: 'OPEN',
-            title: 'a group level work item',
-            titleHtml: 'a group level work item',
-            updatedAt: '',
-            webUrl: 'web/url',
-            userDiscussionsCount: 0,
-            widgets: [
-              {
-                __typename: 'WorkItemWidgetAssignees',
-                assignees: {
-                  nodes: mockAssignees,
-                },
-                type: 'ASSIGNEES',
-              },
-              {
-                __typename: 'WorkItemWidgetLabels',
-                allowsScopedLabels: false,
-                labels: {
-                  nodes: [
-                    {
-                      __typename: 'Label',
-                      id: 'gid://gitlab/Label/7',
-                      color: '#f00',
-                      description: '',
-                      title: 'Label 7',
-                    },
-                  ],
-                },
-                type: 'LABELS',
-              },
-            ],
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/5',
-              name: 'Issue',
-            },
-          },
-        ],
       },
     },
   },
@@ -6499,8 +6423,9 @@ const subChildBaseNodes = [
     webPath: '/toolbox/gitlab-smoke-tests/-/issues/33',
     webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/33',
     userDiscussionsCount: 0,
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: {
         type: 'HIERARCHY',
         hasChildren: false,
         parent: {
@@ -6531,7 +6456,7 @@ const subChildBaseNodes = [
         },
         __typename: 'WorkItemWidgetHierarchy',
       },
-    ],
+    },
     workItemType: {
       id: 'gid://gitlab/WorkItems::Type/5',
       name: 'Issue',
@@ -6566,8 +6491,9 @@ const subChildBaseNodes = [
     webPath: '/toolbox/gitlab-smoke-tests/-/issues/34',
     webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/34',
     userDiscussionsCount: 0,
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      hierarchy: {
         type: 'HIERARCHY',
         hasChildren: false,
         parent: {
@@ -6598,7 +6524,7 @@ const subChildBaseNodes = [
         },
         __typename: 'WorkItemWidgetHierarchy',
       },
-    ],
+    },
     workItemType: {
       id: 'gid://gitlab/WorkItems::Type/5',
       name: 'Issue',
@@ -6630,10 +6556,22 @@ const buildWorkItemsWithSubChildQueryResponse = ({ includeRestFeatures = false }
         ...node,
         features: {
           ...emptyRestFeatures,
-          hierarchy: restHierarchyFromWidget(node.widgets[0]),
+          hierarchy: restHierarchyFromWidget(node.features.hierarchy),
         },
       }))
     : subChildBaseNodes;
+
+  const workItemsData = {
+    __typename: 'WorkItemConnection',
+    pageInfo: {
+      hasNextPage: true,
+      hasPreviousPage: false,
+      startCursor: 'startCursor',
+      endCursor: 'endCursor',
+      __typename: 'PageInfo',
+    },
+    nodes,
+  };
 
   return {
     data: {
@@ -6642,23 +6580,12 @@ const buildWorkItemsWithSubChildQueryResponse = ({ includeRestFeatures = false }
         __typename: 'Group',
         fullPath: 'full/path',
         name: 'Test',
-        workItems: {
-          __typename: 'WorkItemConnection',
-          pageInfo: {
-            hasNextPage: true,
-            hasPreviousPage: false,
-            startCursor: 'startCursor',
-            endCursor: 'endCursor',
-            __typename: 'PageInfo',
-          },
-          nodes,
-        },
+        ...(includeRestFeatures ? {} : { workItems: workItemsData }),
       },
+      ...(includeRestFeatures ? { restWorkItems: workItemsData } : {}),
     },
   };
 };
-
-export const workItemsWithSubChildQueryResponse = buildWorkItemsWithSubChildQueryResponse();
 
 export const workItemsWithSubChildQueryResponseRest = buildWorkItemsWithSubChildQueryResponse({
   includeRestFeatures: true,
@@ -6707,15 +6634,16 @@ export const workItemsQueryResponseNoLabels = {
             webPath: '/toolbox/gitlab-smoke-tests/-/issues/32',
             webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/32',
             userDiscussionsCount: 0,
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              assignees: {
                 __typename: 'WorkItemWidgetAssignees',
                 assignees: {
                   nodes: mockAssignees,
                 },
                 type: 'ASSIGNEES',
               },
-            ],
+            },
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/5',
               name: 'Issue',
@@ -6751,15 +6679,16 @@ export const workItemsQueryResponseNoLabels = {
             webPath: '/toolbox/gitlab-smoke-tests/-/issues/33',
             webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/33',
             userDiscussionsCount: 0,
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              assignees: {
                 __typename: 'WorkItemWidgetAssignees',
                 assignees: {
                   nodes: mockAssignees,
                 },
                 type: 'ASSIGNEES',
               },
-            ],
+            },
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/5',
               name: 'Issue',
@@ -6816,8 +6745,9 @@ export const workItemsQueryResponseNoAssignees = {
             webPath: '/toolbox/gitlab-smoke-tests/-/issues/2',
             webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/2',
             userDiscussionsCount: 0,
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              labels: {
                 __typename: 'WorkItemWidgetLabels',
                 allowsScopedLabels: false,
                 labels: {
@@ -6834,7 +6764,7 @@ export const workItemsQueryResponseNoAssignees = {
                 },
                 type: 'LABELS',
               },
-            ],
+            },
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/5',
               name: 'Issue',
@@ -6870,8 +6800,9 @@ export const workItemsQueryResponseNoAssignees = {
             webPath: '/toolbox/gitlab-smoke-tests/-/issues/3',
             webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/3',
             userDiscussionsCount: 0,
-            widgets: [
-              {
+            features: {
+              __typename: 'WorkItemFeatures',
+              labels: {
                 __typename: 'WorkItemWidgetLabels',
                 allowsScopedLabels: false,
                 labels: {
@@ -6888,7 +6819,7 @@ export const workItemsQueryResponseNoAssignees = {
                 },
                 type: 'LABELS',
               },
-            ],
+            },
             workItemType: {
               id: 'gid://gitlab/WorkItems::Type/5',
               name: 'Issue',
@@ -6931,15 +6862,16 @@ export const combinedQueryResultExample = [
     webPath: '/toolbox/gitlab-smoke-tests/-/issues/32',
     webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/32',
     userDiscussionsCount: 0,
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      assignees: {
         __typename: 'WorkItemWidgetAssignees',
         assignees: {
           nodes: mockAssignees,
         },
         type: 'ASSIGNEES',
       },
-      {
+      labels: {
         __typename: 'WorkItemWidgetLabels',
         allowsScopedLabels: false,
         labels: {
@@ -6956,7 +6888,7 @@ export const combinedQueryResultExample = [
         },
         type: 'LABELS',
       },
-    ],
+    },
     workItemType: {
       id: 'gid://gitlab/WorkItems::Type/5',
       name: 'Issue',
@@ -6992,15 +6924,16 @@ export const combinedQueryResultExample = [
     webPath: '/toolbox/gitlab-smoke-tests/-/issues/33',
     webUrl: 'http://127.0.0.1:3000/toolbox/gitlab-smoke-tests/-/issues/33',
     userDiscussionsCount: 0,
-    widgets: [
-      {
+    features: {
+      __typename: 'WorkItemFeatures',
+      assignees: {
         __typename: 'WorkItemWidgetAssignees',
         assignees: {
           nodes: mockAssignees,
         },
         type: 'ASSIGNEES',
       },
-      {
+      labels: {
         __typename: 'WorkItemWidgetLabels',
         allowsScopedLabels: false,
         labels: {
@@ -7017,7 +6950,7 @@ export const combinedQueryResultExample = [
         },
         type: 'LABELS',
       },
-    ],
+    },
     workItemType: {
       id: 'gid://gitlab/WorkItems::Type/5',
       name: 'Issue',
@@ -7027,22 +6960,6 @@ export const combinedQueryResultExample = [
   },
 ];
 
-const nullRestFeatures = {
-  __typename: 'WorkItemFeatures',
-  labels: null,
-  assignees: null,
-  milestone: null,
-  startAndDueDate: null,
-  hierarchy: null,
-  status: null,
-  healthStatus: null,
-  weight: null,
-  iteration: null,
-  linkedItems: null,
-  awardEmoji: null,
-  development: null,
-};
-
 const buildWorkItemsRestQueryResponse = (features) => ({
   data: {
     namespace: {
@@ -7050,25 +6967,22 @@ const buildWorkItemsRestQueryResponse = (features) => ({
       __typename: 'Group',
       fullPath: 'full/path',
       name: 'Test',
-      workItems: {
-        __typename: 'WorkItemConnection',
-        pageInfo: {
-          hasNextPage: true,
-          hasPreviousPage: false,
-          startCursor: 'startCursor',
-          endCursor: 'endCursor',
-          __typename: 'PageInfo',
-        },
-        nodes: combinedQueryResultExample.map((item) => ({ ...item, features })),
+    },
+    restWorkItems: {
+      __typename: 'WorkItemConnection',
+      pageInfo: {
+        hasNextPage: true,
+        hasPreviousPage: false,
+        startCursor: 'startCursor',
+        endCursor: 'endCursor',
+        __typename: 'PageInfo',
       },
+      nodes: combinedQueryResultExample.map((item) => ({ ...item, features })),
     },
   },
 });
 
 export const workItemsRestQueryResponse = buildWorkItemsRestQueryResponse(emptyRestFeatures);
-
-export const workItemsRestQueryResponseWithNullFeatures =
-  buildWorkItemsRestQueryResponse(nullRestFeatures);
 
 export const workItemsQueryResponseCombined = {
   data: {
@@ -7113,32 +7027,14 @@ export const workItemNotificationsResponse = (subscribed) => ({
       __typename: 'WorkItem',
       id: 'gid://gitlab/WorkItem/1',
       iid: 1,
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        notifications: {
           __typename: 'WorkItemWidgetNotifications',
           type: 'NOTIFICATIONS',
           subscribed,
         },
-      ],
-    },
-  },
-});
-
-export const updateWorkItemNotificationsMutationResponse = (subscribed) => ({
-  data: {
-    workItemSubscribe: {
-      workItem: {
-        id: 'gid://gitlab/WorkItem/1',
-        iid: 1,
-        widgets: [
-          {
-            __typename: 'WorkItemWidgetNotifications',
-            type: 'NOTIFICATIONS',
-            subscribed,
-          },
-        ],
       },
-      errors: [],
     },
   },
 });
@@ -7400,7 +7296,7 @@ export const namespaceGroupsList = {
   },
 };
 
-export const createWorkItemQueryResponse = (widgets = []) => ({
+const createWorkItemQueryResponse = () => ({
   data: {
     namespace: {
       id: 'full-path-epic-id',
@@ -7416,7 +7312,6 @@ export const createWorkItemQueryResponse = (widgets = []) => ({
         movedToWorkItemUrl: null,
         duplicatedToWorkItemUrl: null,
         promotedToEpicUrl: null,
-        showPlanUpgradePromotion: false,
         state: 'OPEN',
         description: '',
         confidential: false,
@@ -7466,167 +7361,6 @@ export const createWorkItemQueryResponse = (widgets = []) => ({
           __typename: 'WorkItemPermissions',
         },
         commentTemplatesPaths: [],
-        widgets: [
-          {
-            type: 'ASSIGNEES',
-            allowsMultipleAssignees: true,
-            canInviteMembers: false,
-            assignees: {
-              nodes: [],
-              __typename: 'UserCoreConnection',
-            },
-            __typename: 'WorkItemWidgetAssignees',
-          },
-          {
-            type: 'DESCRIPTION',
-            description: '',
-            descriptionHtml: '',
-            lastEditedAt: '2024-05-09T05:57:04Z',
-            lastEditedBy: {
-              name: 'Administrator',
-              username: 'root',
-              webPath: '/root',
-              __typename: 'UserCore',
-            },
-            taskCompletionStatus: {
-              completedCount: 0,
-              count: 4,
-              __typename: 'TaskCompletionStatus',
-            },
-            __typename: 'WorkItemWidgetDescription',
-          },
-          {
-            type: 'HIERARCHY',
-            hasChildren: false,
-            parent: null,
-            hasParent: false,
-            rolledUpCountsByType: [],
-            children: {
-              nodes: [],
-              __typename: 'WorkItemConnection',
-            },
-            __typename: 'WorkItemWidgetHierarchy',
-          },
-          {
-            type: 'LABELS',
-            allowsScopedLabels: true,
-            labels: {
-              nodes: [],
-              __typename: 'LabelConnection',
-            },
-            __typename: 'WorkItemWidgetLabels',
-          },
-          {
-            type: 'NOTES',
-            discussionLocked: null,
-            __typename: 'WorkItemWidgetNotes',
-          },
-          {
-            type: 'START_AND_DUE_DATE',
-            dueDate: null,
-            startDate: null,
-            isFixed: null,
-            rollUp: null,
-            __typename: 'WorkItemWidgetStartAndDueDate',
-          },
-          {
-            type: 'HEALTH_STATUS',
-            healthStatus: null,
-            rolledUpHealthStatus: [],
-            __typename: 'WorkItemWidgetHealthStatus',
-          },
-          {
-            type: 'STATUS',
-            status: null,
-            __typename: 'WorkItemWidgetStatus',
-          },
-          {
-            type: 'NOTIFICATIONS',
-            subscribed: true,
-            __typename: 'WorkItemWidgetNotifications',
-          },
-          {
-            type: 'AWARD_EMOJI',
-            __typename: 'WorkItemWidgetAwardEmoji',
-          },
-          {
-            type: 'LINKED_ITEMS',
-            blockingCount: 0,
-            blockedByCount: 0,
-            linkedItems: {
-              nodes: [],
-              __typename: 'LinkedWorkItemTypeConnection',
-            },
-            __typename: 'WorkItemWidgetLinkedItems',
-          },
-          {
-            type: 'ITERATION',
-            iteration: null,
-            __typename: 'WorkItemWidgetIteration',
-          },
-          {
-            type: 'MILESTONE',
-            milestone: null,
-            __typename: 'WorkItemWidgetMilestone',
-          },
-          {
-            type: 'CURRENT_USER_TODOS',
-            currentUserTodos: {
-              nodes: [],
-              __typename: 'TodoConnection',
-            },
-            __typename: 'WorkItemWidgetCurrentUserTodos',
-          },
-          {
-            type: 'COLOR',
-            color: '#1068bf', // default color in production
-            textColor: '#1F1E24',
-            __typename: 'WorkItemWidgetColor',
-          },
-          {
-            type: 'PARTICIPANTS',
-            participants: {
-              nodes: [],
-              __typename: 'UserCoreConnection',
-            },
-            __typename: 'WorkItemWidgetParticipants',
-          },
-          {
-            type: 'TIME_TRACKING',
-            timeEstimate: 0,
-            humanReadableAttributes: {
-              timeEstimate: '',
-            },
-            timelogs: {
-              nodes: [],
-              __typename: 'WorkItemTimelogConnection',
-            },
-            totalTimeSpent: 0,
-            __typename: 'WorkItemWidgetTimeTracking',
-          },
-          {
-            type: 'CRM_CONTACTS',
-            contactsAvailable: false,
-            contacts: {
-              nodes: [],
-              __typename: 'CustomerRelationsContactConnection',
-            },
-            __typename: 'WorkItemWidgetCrmContacts',
-          },
-          {
-            type: 'WEIGHT',
-            weight: 2,
-            rolledUpWeight: 0,
-            rolledUpCompletedWeight: 0,
-            __typename: 'WorkItemWidgetWeight',
-          },
-          {
-            __typename: 'WorkItemWidgetStatus',
-            status: null,
-            type: 'STATUS',
-          },
-          ...widgets,
-        ],
         __typename: 'WorkItem',
       },
       __typename: 'Namespace',
@@ -7634,8 +7368,8 @@ export const createWorkItemQueryResponse = (widgets = []) => ({
   },
 });
 
-export const createWorkItemQueryResponseWithFeatures = (widgets = []) => {
-  const base = createWorkItemQueryResponse(widgets);
+export const createWorkItemQueryResponseWithFeatures = () => {
+  const base = createWorkItemQueryResponse();
   base.data.namespace.workItem.features = {
     ...mockWorkItemFeaturesData(),
     description: {
@@ -7656,6 +7390,19 @@ export const createWorkItemQueryResponseWithFeatures = (widgets = []) => {
   };
   return base;
 };
+
+export const createWorkItemFeaturesQueryResponse = ({ hasEpicsFeature = false } = {}) => ({
+  data: {
+    namespace: {
+      id: 'gid://gitlab/Group/33',
+      availableFeatures: {
+        hasEpicsFeature,
+        __typename: 'NamespaceAvailableFeatures',
+      },
+      __typename: 'Group',
+    },
+  },
+});
 
 export const mockToggleResolveDiscussionResponse = {
   data: {
@@ -7789,17 +7536,6 @@ export const mockMoveWorkItemMutationResponse = ({ error = undefined } = {}) => 
         userPermissions: mockUserPermissions,
       },
       errors: [error],
-    },
-  },
-});
-
-export const mockUserPreferences = (useWorkItemsView = true) => ({
-  data: {
-    currentUser: {
-      id: '1',
-      userPreferences: {
-        useWorkItemsView,
-      },
     },
   },
 });
@@ -7960,12 +7696,13 @@ export const workItemHierarchyNoChildrenTreeResponse = {
         fullName: 'Project name',
         webUrl: 'http://127.0.0.1:3000/test-project-path',
       },
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           type: 'DESCRIPTION',
           __typename: 'WorkItemWidgetDescription',
         },
-        {
+        hierarchy: {
           type: 'HIERARCHY',
           parent: null,
           hasChildren: false,
@@ -7985,26 +7722,30 @@ export const workItemHierarchyNoChildrenTreeResponse = {
           },
           __typename: 'WorkItemWidgetHierarchy',
         },
-      ],
+      },
       __typename: 'WorkItem',
     },
   },
 };
 
-export const workItemEmailParticipantsResponse = {
+export const workItemHierarchyNoChildrenTreeFeaturesResponse = buildFeaturesTreeResponse(
+  workItemHierarchyNoChildrenTreeResponse,
+);
+
+export const workItemEmailParticipantsFeaturesResponse = {
   data: {
     namespace: {
       id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
       workItem: {
         id: 'gid://gitlab/WorkItem/689',
         iid: '68',
-        widgets: [
-          {
+        features: {
+          emailParticipants: {
             type: 'EMAIL_PARTICIPANTS',
             emailParticipants: {
               nodes: [
                 {
-                  email: 'user@example.com',
+                  email: 'feature-user@example.com',
                   __typename: 'EmailParticipantType',
                 },
               ],
@@ -8012,7 +7753,8 @@ export const workItemEmailParticipantsResponse = {
             },
             __typename: 'WorkItemWidgetEmailParticipants',
           },
-        ],
+          __typename: 'WorkItemFeatures',
+        },
         __typename: 'WorkItem',
       },
       __typename: 'Namespace',
@@ -8020,35 +7762,7 @@ export const workItemEmailParticipantsResponse = {
   },
 };
 
-export const workItemEmailParticipantsEmptyResponse = {
-  data: {
-    namespace: {
-      id: 'gid://gitlab/Namespaces::ProjectNamespace/34',
-      workItem: {
-        id: 'gid://gitlab/WorkItem/689',
-        iid: '68',
-        widgets: [
-          {
-            type: 'EMAIL_PARTICIPANTS',
-            emailParticipants: {
-              nodes: [],
-              __typename: 'EmailParticipantTypeConnection',
-            },
-            __typename: 'WorkItemWidgetEmailParticipants',
-          },
-        ],
-        __typename: 'WorkItem',
-      },
-      __typename: 'Namespace',
-    },
-  },
-};
-
-export const getErrorTrackingQueryResponse = ({
-  nodes = [],
-  status = 'SUCCESS',
-  withFeatures = false,
-}) => ({
+export const getErrorTrackingQueryResponse = ({ nodes = [], status = 'SUCCESS' }) => ({
   data: {
     namespace: {
       __typename: 'Namespace',
@@ -8056,8 +7770,9 @@ export const getErrorTrackingQueryResponse = ({
       workItem: {
         __typename: 'WorkItem',
         id: 'gid://gitlab/WorkItem/10',
-        widgets: [
-          {
+        features: {
+          __typename: 'WorkItemFeatures',
+          errorTracking: {
             __typename: 'WorkItemWidgetErrorTracking',
             type: 'ERROR_TRACKING',
             identifier: '1',
@@ -8066,20 +7781,7 @@ export const getErrorTrackingQueryResponse = ({
             },
             status,
           },
-        ],
-        ...(withFeatures && {
-          features: {
-            errorTracking: {
-              __typename: 'WorkItemWidgetErrorTracking',
-              type: 'ERROR_TRACKING',
-              identifier: '1',
-              stackTrace: {
-                nodes,
-              },
-              status,
-            },
-          },
-        }),
+        },
       },
     },
   },
@@ -8184,8 +7886,9 @@ export const mockCreateWorkItemDraftData = {
         updateWorkItem: true,
       },
 
-      widgets: [
-        {
+      features: {
+        __typename: 'WorkItemFeatures',
+        description: {
           __typename: 'WorkItemWidgetDescription',
           type: 'DESCRIPTION',
           description: 'Some **description**',
@@ -8194,7 +7897,7 @@ export const mockCreateWorkItemDraftData = {
           lastEditedBy: null,
           taskCompletionStatus: null,
         },
-        {
+        assignees: {
           type: 'ASSIGNEES',
           allowsMultipleAssignees: false,
           canInviteMembers: false,
@@ -8215,7 +7918,7 @@ export const mockCreateWorkItemDraftData = {
           },
           __typename: 'WorkItemWidgetAssignees',
         },
-        {
+        labels: {
           __typename: 'WorkItemWidgetLabels',
           type: 'LABELS',
           allowsScopedLabels: true,
@@ -8233,14 +7936,14 @@ export const mockCreateWorkItemDraftData = {
             ],
           },
         },
-        {
+        weight: {
           __typename: 'WorkItemWidgetWeight',
           type: 'WEIGHT',
           weight: 5,
           rolledUpWeight: null,
           rolledUpCompletedWeight: null,
         },
-        {
+        startAndDueDate: {
           __typename: 'WorkItemWidgetStartAndDueDate',
           type: 'START_AND_DUE_DATE',
           dueDate: '2026-12-01',
@@ -8248,24 +7951,24 @@ export const mockCreateWorkItemDraftData = {
           rollUp: false,
           isFixed: false,
         },
-        {
+        healthStatus: {
           __typename: 'WorkItemWidgetHealthStatus',
           type: 'HEALTH_STATUS',
           healthStatus: 'on_track',
           rolledUpHealthStatus: [],
         },
-        {
+        linkedItems: {
           __typename: 'WorkItemWidgetLinkedItems',
           type: 'LINKED_ITEMS',
           linkedItems: { nodes: [] },
         },
-        {
+        color: {
           __typename: 'WorkItemWidgetColor',
           type: 'COLOR',
           color: '#1068bf',
           textColor: '#FFFFFF',
         },
-        {
+        hierarchy: {
           __typename: 'WorkItemWidgetHierarchy',
           type: 'HIERARCHY',
           hasChildren: false,
@@ -8276,6 +7979,7 @@ export const mockCreateWorkItemDraftData = {
             id: 'gid://gitlab/WorkItem/618',
             iid: '1',
             title: 'Sample Epic',
+            titleHtml: 'Sample Epic',
             confidential: false,
             namespace: {
               __typename: 'Namespace',
@@ -8291,7 +7995,7 @@ export const mockCreateWorkItemDraftData = {
             },
           },
         },
-        {
+        timeTracking: {
           __typename: 'WorkItemWidgetTimeTracking',
           type: 'TIME_TRACKING',
           timeEstimate: 0,
@@ -8301,7 +8005,7 @@ export const mockCreateWorkItemDraftData = {
           timelogs: { __typename: 'WorkItemTimelogConnection', nodes: [] },
           totalTimeSpent: 0,
         },
-        {
+        crmContacts: {
           type: 'CRM_CONTACTS',
           contacts: {
             nodes: [
@@ -8320,12 +8024,12 @@ export const mockCreateWorkItemDraftData = {
           },
           __typename: 'WorkItemWidgetCrmContacts',
         },
-        {
+        customFields: {
           __typename: 'WorkItemWidgetCustomFields',
           type: WIDGET_TYPE_CUSTOM_FIELDS,
           customFieldValues: null,
         },
-      ],
+      },
     },
   },
 };
@@ -8399,8 +8103,19 @@ export const mockNewWorkItemCache = {
       type: 'START_AND_DUE_DATE',
     },
     {
-      __typename: 'WorkItemWidgetDefinitionGeneric',
+      __typename: 'WorkItemWidgetDefinitionStatus',
       type: 'STATUS',
+      allowedStatuses: [],
+      defaultOpenStatus: {
+        id: 'gid://gitlab/WorkItems::Statuses::SystemDefined::Status/1',
+        category: 'to_do',
+        name: 'To do',
+        description: null,
+        iconName: 'status-waiting',
+        color: '#737278',
+        position: 0,
+        __typename: 'WorkItemStatus',
+      },
     },
     {
       __typename: 'WorkItemWidgetDefinitionGeneric',
@@ -8419,197 +8134,6 @@ export const mockNewWorkItemCache = {
   workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
   workItemTypeIconName: 'work-item-epic',
 };
-
-export const restoredDraftDataWidgets = [
-  {
-    type: 'DESCRIPTION',
-    description: 'Some **description**',
-    descriptionHtml: '',
-    lastEditedAt: null,
-    lastEditedBy: null,
-    taskCompletionStatus: null,
-    __typename: 'WorkItemWidgetDescription',
-  },
-  { type: 'STATUS', __typename: 'WorkItemWidgetStatus' },
-  {
-    type: 'LABELS',
-    allowsScopedLabels: true,
-    labels: {
-      nodes: [
-        {
-          __typename: 'Label',
-          id: 'gid://gitlab/GroupLabel/12',
-          title: 'Brische',
-          description: null,
-          color: '#472821',
-          textColor: '#FFFFFF',
-        },
-      ],
-      __typename: 'LabelConnection',
-    },
-    __typename: 'WorkItemWidgetLabels',
-  },
-  {
-    type: 'WEIGHT',
-    weight: 5,
-    rolledUpWeight: null,
-    rolledUpCompletedWeight: null,
-    __typename: 'WorkItemWidgetWeight',
-  },
-  {
-    type: 'START_AND_DUE_DATE',
-    dueDate: '2026-12-01',
-    startDate: '2025-01-01',
-    isFixed: false,
-    rollUp: false,
-    __typename: 'WorkItemWidgetStartAndDueDate',
-  },
-  {
-    type: 'HEALTH_STATUS',
-    healthStatus: 'on_track',
-    rolledUpHealthStatus: [],
-    __typename: 'WorkItemWidgetHealthStatus',
-  },
-  {
-    type: 'LINKED_ITEMS',
-    blockingCount: 0,
-    blockedByCount: 0,
-    linkedItems: { nodes: [] },
-    __typename: 'WorkItemWidgetLinkedItems',
-  },
-  { type: 'COLOR', color: '#1068bf', textColor: '#FFFFFF', __typename: 'WorkItemWidgetColor' },
-  { type: 'CUSTOM_FIELDS', customFieldValues: [], __typename: 'WorkItemWidgetCustomFields' },
-  {
-    type: 'HIERARCHY',
-    hasChildren: false,
-    hasParent: false,
-    parent: {
-      __typename: 'WorkItem',
-      id: 'gid://gitlab/WorkItem/618',
-      iid: '1',
-      title: 'Sample Epic',
-      confidential: false,
-      namespace: {
-        __typename: 'Namespace',
-        id: 'gid://gitlab/Group/104',
-        fullPath: 'work-items-beta',
-      },
-      webUrl: null,
-      workItemType: {
-        __typename: 'WorkItemType',
-        id: 'gid://gitlab/WorkItems::Type/8',
-        name: 'Epic',
-        iconName: 'work-item-epic',
-      },
-    },
-    depthLimitReachedByType: [],
-    rolledUpCountsByType: [],
-    children: { nodes: [], __typename: 'WorkItemConnection' },
-    __typename: 'WorkItemWidgetHierarchy',
-  },
-  {
-    type: 'TIME_TRACKING',
-    timeEstimate: 0,
-    humanReadableAttributes: {
-      timeEstimate: '',
-    },
-    timelogs: { nodes: [], __typename: 'WorkItemTimelogConnection' },
-    totalTimeSpent: 0,
-    __typename: 'WorkItemWidgetTimeTracking',
-  },
-];
-
-export const restoredDraftDataWidgetsEmpty = [
-  {
-    type: 'DESCRIPTION',
-    description: null,
-    descriptionHtml: '',
-    lastEditedAt: null,
-    lastEditedBy: null,
-    taskCompletionStatus: null,
-    __typename: 'WorkItemWidgetDescription',
-  },
-  {
-    type: 'STATUS',
-    __typename: 'WorkItemWidgetStatus',
-  },
-  {
-    type: 'LABELS',
-    allowsScopedLabels: true,
-    labels: {
-      nodes: [],
-      __typename: 'LabelConnection',
-    },
-    __typename: 'WorkItemWidgetLabels',
-  },
-  {
-    type: 'WEIGHT',
-    weight: null,
-    rolledUpWeight: null,
-    rolledUpCompletedWeight: null,
-    __typename: 'WorkItemWidgetWeight',
-  },
-  {
-    type: 'START_AND_DUE_DATE',
-    dueDate: null,
-    startDate: null,
-    isFixed: false,
-    rollUp: false,
-    __typename: 'WorkItemWidgetStartAndDueDate',
-  },
-  {
-    type: 'HEALTH_STATUS',
-    healthStatus: null,
-    rolledUpHealthStatus: [],
-    __typename: 'WorkItemWidgetHealthStatus',
-  },
-  {
-    type: 'LINKED_ITEMS',
-    blockingCount: 0,
-    blockedByCount: 0,
-    linkedItems: {
-      nodes: [],
-    },
-    __typename: 'WorkItemWidgetLinkedItems',
-  },
-  {
-    type: 'COLOR',
-    color: '#1068bf',
-    textColor: '#FFFFFF',
-    __typename: 'WorkItemWidgetColor',
-  },
-  {
-    type: 'CUSTOM_FIELDS',
-    customFieldValues: [],
-    __typename: 'WorkItemWidgetCustomFields',
-  },
-  {
-    type: 'HIERARCHY',
-    hasChildren: false,
-    hasParent: false,
-    parent: null,
-    depthLimitReachedByType: [],
-    rolledUpCountsByType: [],
-    children: {
-      nodes: [],
-      __typename: 'WorkItemConnection',
-    },
-    __typename: 'WorkItemWidgetHierarchy',
-  },
-  {
-    type: 'TIME_TRACKING',
-    timeEstimate: 0,
-    humanReadableAttributes: {
-      timeEstimate: '',
-    },
-    timelogs: {
-      nodes: [],
-      __typename: 'WorkItemTimelogConnection',
-    },
-    totalTimeSpent: 0,
-    __typename: 'WorkItemWidgetTimeTracking',
-  },
-];
 
 export const getAllStatusesQueryResponse = [
   {
@@ -9802,7 +9326,6 @@ export const organizationWorkItemTypesQueryResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: true,
@@ -9831,7 +9354,6 @@ export const organizationWorkItemTypesQueryResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -9854,332 +9376,6 @@ export const organizationWorkItemTypesQueryResponse = {
         __typename: 'WorkItemTypeConnection',
       },
       __typename: 'Organization',
-    },
-  },
-};
-
-export const namespaceWorkItemTypesWithOKRsQueryResponse = {
-  data: {
-    namespace: {
-      id: 'gid://gitlab/Namespaces::ProjectNamespace/9',
-      webUrl: 'http://localhost/group2/project-4',
-      userPermissions: {
-        setNewWorkItemMetadata: true,
-      },
-      workItemTypes: {
-        nodes: [
-          {
-            id: 'gid://gitlab/WorkItems::Type/8',
-            name: 'Epic',
-            iconName: 'work-item-epic',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/2',
-            name: 'Incident',
-            iconName: 'work-item-incident',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/1',
-            name: 'Issue',
-            iconName: 'work-item-issue',
-            supportedConversionTypes: [
-              {
-                id: 'gid://gitlab/WorkItems::Type/8',
-                name: 'Epic',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/2',
-                name: 'Incident',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/7',
-                name: 'Key Result',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/6',
-                name: 'Objective',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/5',
-                name: 'Task',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/3',
-                name: 'Test Case',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/9',
-                name: 'Ticket',
-                __typename: 'WorkItemType',
-              },
-            ],
-            widgetDefinitions: [
-              {
-                type: 'ASSIGNEES',
-                allowsMultipleAssignees: true,
-                canInviteMembers: false,
-                __typename: 'WorkItemWidgetDefinitionAssignees',
-              },
-              {
-                type: 'AWARD_EMOJI',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'CRM_CONTACTS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'CURRENT_USER_TODOS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'DESCRIPTION',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'DESIGNS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'DEVELOPMENT',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'EMAIL_PARTICIPANTS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'ERROR_TRACKING',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'HIERARCHY',
-                allowedChildTypes: {
-                  nodes: [
-                    {
-                      id: 'gid://gitlab/WorkItems::Type/5',
-                      name: 'Task',
-                      __typename: 'WorkItemType',
-                    },
-                  ],
-                  __typename: 'WorkItemTypeConnection',
-                },
-                allowedParentTypes: {
-                  nodes: [
-                    {
-                      id: 'gid://gitlab/WorkItems::Type/8',
-                      name: 'Epic',
-                      __typename: 'WorkItemType',
-                    },
-                  ],
-                  __typename: 'WorkItemTypeConnection',
-                },
-                __typename: 'WorkItemWidgetDefinitionHierarchy',
-              },
-              {
-                type: 'ITERATION',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'LABELS',
-                allowsScopedLabels: false,
-                __typename: 'WorkItemWidgetDefinitionLabels',
-              },
-              {
-                type: 'LINKED_ITEMS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'MILESTONE',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'NOTES',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'NOTIFICATIONS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'PARTICIPANTS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'START_AND_DUE_DATE',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'TIME_TRACKING',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'WEIGHT',
-                __typename: 'WorkItemWidgetDefinitionWeight',
-              },
-            ],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/7',
-            name: 'Key Result',
-            iconName: 'work-item-keyresult',
-            supportedConversionTypes: [
-              {
-                id: 'gid://gitlab/WorkItems::Type/8',
-                name: 'Epic',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/2',
-                name: 'Incident',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/1',
-                name: 'Issue',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/6',
-                name: 'Objective',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/5',
-                name: 'Task',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/3',
-                name: 'Test Case',
-                __typename: 'WorkItemType',
-              },
-              {
-                id: 'gid://gitlab/WorkItems::Type/9',
-                name: 'Ticket',
-                __typename: 'WorkItemType',
-              },
-            ],
-            widgetDefinitions: [
-              {
-                type: 'ASSIGNEES',
-                allowsMultipleAssignees: true,
-                canInviteMembers: false,
-                __typename: 'WorkItemWidgetDefinitionAssignees',
-              },
-              {
-                type: 'AWARD_EMOJI',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'CURRENT_USER_TODOS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'DESCRIPTION',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'HIERARCHY',
-                allowedChildTypes: { nodes: [], __typename: 'WorkItemTypeConnection' },
-                allowedParentTypes: {
-                  nodes: [
-                    {
-                      id: 'gid://gitlab/WorkItems::Type/6',
-                      name: 'Objective',
-                      __typename: 'WorkItemType',
-                    },
-                  ],
-                  __typename: 'WorkItemTypeConnection',
-                },
-                __typename: 'WorkItemWidgetDefinitionHierarchy',
-              },
-              {
-                type: 'LABELS',
-                allowsScopedLabels: false,
-                __typename: 'WorkItemWidgetDefinitionLabels',
-              },
-              {
-                type: 'LINKED_ITEMS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'NOTES',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'NOTIFICATIONS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'PARTICIPANTS',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              {
-                type: 'START_AND_DUE_DATE',
-                __typename: 'WorkItemWidgetDefinitionGeneric',
-              },
-              { type: 'PROGRESS', __typename: 'WorkItemWidgetDefinitionGeneric' },
-            ],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/6',
-            name: 'Objective',
-            iconName: 'work-item-objective',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/4',
-            name: 'Requirement',
-            iconName: 'work-item-requirements',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/5',
-            name: 'Task',
-            iconName: 'work-item-task',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/3',
-            name: 'Test Case',
-            iconName: 'work-item-test-case',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-          {
-            id: 'gid://gitlab/WorkItems::Type/9',
-            name: 'Ticket',
-            iconName: 'work-item-issue',
-            supportedConversionTypes: [],
-            widgetDefinitions: [],
-            __typename: 'WorkItemType',
-          },
-        ],
-        __typename: 'WorkItemTypeConnection',
-      },
-      __typename: 'Namespace',
     },
   },
 };
@@ -10291,14 +9487,11 @@ export const workItemMetadataProviderResponse = {
       availableFeatures: {
         hasIssueWeightsFeature: true,
         hasIterationsFeature: true,
-        hasOkrsFeature: true,
         hasSubepicsFeature: true,
         hasIssuableHealthStatusFeature: true,
         hasEpicsFeature: true,
         hasScopedLabelsFeature: true,
-        hasQualityManagementFeature: true,
         hasLinkedItemsEpicsFeature: true,
-        hasIssueDateFilterFeature: false,
         hasWorkItemStatusFeature: true,
         __typename: 'NamespaceAvailableFeatures',
       },
@@ -10306,7 +9499,6 @@ export const workItemMetadataProviderResponse = {
         issuesList: '/flightjs/Flight/-/issues',
         contributionGuidePath: '/flightjs/Flight/-/blob/master/CONTRIBUTING.md',
         epicsList: '/groups/flightjs/-/epics',
-        groupIssues: '/groups/flightjs/-/issues',
         labelsFetch:
           '/flightjs/Flight/-/labels.json?include_ancestor_groups=true\u0026only_group_labels=true',
         labelsManage: '/flightjs/Flight/-/labels',
@@ -10324,7 +9516,7 @@ export const workItemMetadataProviderResponse = {
       },
       userPermissions: {
         createWorkItem: true,
-        adminLabel: true,
+        createLabel: true,
         __typename: 'NamespacePermissions',
       },
       __typename: 'Namespace',
@@ -10376,7 +9568,7 @@ export const workItemCountsOnlyResponse = {
       __typename: 'Group',
       name: 'Test',
       workItems: {
-        count: 3,
+        timeLimitedCount: 3,
       },
     },
   },
@@ -10396,7 +9588,7 @@ export const mockIssueSuggestionResponse = {
               confidential: false,
               userNotesCount: 16,
               upvotes: 0,
-              webUrl: 'https://gitlab.com/gitlab-org/gitlab/-/issues/696',
+              webPath: '/gitlab-org/gitlab/-/issues/696',
               state: 'opened',
               closedAt: null,
               createdAt: '2023-02-15T12:29:59Z',
@@ -10406,7 +9598,7 @@ export const mockIssueSuggestionResponse = {
                 name: 'User Name',
                 username: 'user-name',
                 avatarUrl: '/uploads/-/system/user/avatar/325/avatar.png',
-                webUrl: 'https://gitlab.com/user-name',
+                webPath: '/user-name',
                 __typename: 'UserCore',
               },
               __typename: 'Issue',
@@ -10421,7 +9613,7 @@ export const mockIssueSuggestionResponse = {
               confidential: false,
               userNotesCount: 16,
               upvotes: 0,
-              webUrl: 'https://gitlab.com/gitlab-org/gitlab/-/issues/391',
+              webPath: '/gitlab-org/gitlab/-/issues/391',
               state: 'opened',
               closedAt: null,
               createdAt: '2023-02-15T12:29:59Z',
@@ -10431,7 +9623,7 @@ export const mockIssueSuggestionResponse = {
                 name: 'User Name',
                 username: 'user-name',
                 avatarUrl: '/uploads/-/system/user/avatar/2080/avatar.png',
-                webUrl: 'https://gitlab.com/user-name',
+                webPath: '/user-name',
                 __typename: 'UserCore',
               },
               __typename: 'Issue',
@@ -10457,17 +9649,13 @@ export const mockMetadataQueryResponse = {
         __typename: 'AvailableFeatures',
         hasIssueWeightsFeature: true,
         hasIterationsFeature: true,
-        hasOkrsFeature: true,
         hasSubepicsFeature: true,
         hasIssuableHealthStatusFeature: true,
         hasEpicsFeature: true,
         hasScopedLabelsFeature: true,
-        hasQualityManagementFeature: true,
         hasLinkedItemsEpicsFeature: true,
-        hasIssueDateFilterFeature: true,
         hasWorkItemStatusFeature: true,
         hasBlockedIssuesFeature: true,
-        hasGroupBulkEditFeature: true,
         hasCustomFieldsFeature: true,
         hasDuoRemoteFlowsFeature: true,
         hasProjects: true,
@@ -10476,7 +9664,6 @@ export const mockMetadataQueryResponse = {
         __typename: 'LinkPaths',
         issuesList: '/issues',
         epicsList: '/epics',
-        groupIssues: '/group/issues',
         labelsFetch: '/labels/fetch',
         labelsManage: '/labels/manage',
         newProject: '/projects/new',
@@ -10486,8 +9673,6 @@ export const mockMetadataQueryResponse = {
         calendarPath: '/calendar',
         rssPath: '/rss',
         autocompleteAwardEmojisPath: '/emojis',
-        newTrialPath: '/trial',
-        newIssuePath: '/issues/new',
         groupPath: '/group',
         releasesPath: '/releases',
         projectImportJiraPath: '/jira',
@@ -10501,20 +9686,19 @@ export const mockMetadataQueryResponse = {
       },
       userPermissions: {
         __typename: 'NamespaceUserPermissions',
-        adminLabel: true,
+        createLabel: true,
         createProjects: true,
-        bulkAdminEpic: true,
         adminIssue: true,
         adminProject: true,
         importWorkItems: true,
         readCrmOrganization: true,
         readCrmContact: true,
+        createTestCase: true,
         createWorkItem: true,
         createSavedView: true,
       },
       metadata: {
         __typename: 'NamespaceMetadata',
-        groupId: 1,
         isIssueRepositioningDisabled: false,
         maxAttachmentSize: 262144000,
         showNewWorkItem: true,
@@ -10552,7 +9736,6 @@ export const mockWorkItemTypesConfigurationResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -10581,7 +9764,6 @@ export const mockWorkItemTypesConfigurationResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -10614,7 +9796,6 @@ export const mockWorkItemTypesConfigurationResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -10657,7 +9838,6 @@ export const mockWorkItemTypesConfigurationBoardsResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -10686,7 +9866,6 @@ export const mockWorkItemTypesConfigurationBoardsResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: false,
@@ -10719,7 +9898,6 @@ export const mockWorkItemTypesConfigurationBoardsResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: true,
             isServiceDesk: false,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: true,
@@ -10741,7 +9919,6 @@ export const mockWorkItemTypesConfigurationBoardsResponse = {
             isGroupWorkItemType: false,
             isIncidentManagement: false,
             isServiceDesk: true,
-            showProjectSelector: false,
             supportsMoveAction: true,
             supportsRoadmapView: false,
             useIssueView: true,
@@ -10754,832 +9931,6 @@ export const mockWorkItemTypesConfigurationBoardsResponse = {
       },
       __typename: 'Namespace',
     },
-  },
-};
-
-export const mockFullWorkItemTypeConfiguration = {
-  Epic: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/8',
-    name: 'Epic',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-epic',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: false,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'COLOR',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'HEALTH_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
-        canRollUp: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'VERIFICATION_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionWeight',
-        type: 'WEIGHT',
-      },
-    ],
-  },
-  Incident: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/2',
-    name: 'Incident',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-incident',
-    isConfigurable: null,
-    isFilterableBoardView: true,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CRM_CONTACTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DEVELOPMENT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'EMAIL_PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'ITERATION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_RESOURCES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-    ],
-  },
-  Issue: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/1',
-    name: 'Issue',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-issue',
-    isConfigurable: null,
-    isFilterableBoardView: true,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CRM_CONTACTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESIGNS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DEVELOPMENT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'EMAIL_PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'ERROR_TRACKING',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'HEALTH_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'ITERATION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
-        canRollUp: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'VULNERABILITIES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_RESOURCES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionWeight',
-        type: 'WEIGHT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStatus',
-        type: 'STATUS',
-      },
-    ],
-  },
-  'Key Result': {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/7',
-    name: 'Key Result',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-keyresult',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'HEALTH_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
-        canRollUp: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionProgress',
-        type: 'PROGRESS',
-        showPopover: null,
-      },
-    ],
-  },
-  Objective: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/6',
-    name: 'Objective',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-objective',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'HEALTH_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionProgress',
-        type: 'PROGRESS',
-        showPopover: null,
-      },
-    ],
-  },
-  Requirement: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/4',
-    name: 'Requirement',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-requirement',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: false,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'REQUIREMENT_LEGACY',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'VERIFICATION_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TEST_REPORTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-    ],
-  },
-  Task: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/5',
-    name: 'Task',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-task',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CRM_CONTACTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DEVELOPMENT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'ITERATION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_RESOURCES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
-        canRollUp: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionWeight',
-        type: 'WEIGHT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStatus',
-        type: 'STATUS',
-      },
-    ],
-  },
-  'Test Case': {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/3',
-    name: 'Test Case',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-test-case',
-    isConfigurable: null,
-    isFilterableBoardView: false,
-    isFilterableListView: false,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-    ],
-  },
-  Ticket: {
-    __typename: 'WorkItemType',
-    id: 'gid://gitlab/WorkItems::Type/9',
-    name: 'Ticket',
-    archived: null,
-    canPromoteToObjective: null,
-    canUserCreateItems: null,
-    iconName: 'work-item-ticket',
-    isConfigurable: null,
-    isFilterableBoardView: true,
-    isFilterableListView: true,
-    isGroupWorkItemType: null,
-    isIncidentManagement: null,
-    isServiceDesk: null,
-    showProjectSelector: null,
-    supportsMoveAction: null,
-    supportsRoadmapView: null,
-    useIssueView: null,
-    visibleInSettings: null,
-    widgetDefinitions: [
-      {
-        __typename: 'WorkItemWidgetDefinitionAssignees',
-        type: 'ASSIGNEES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'AWARD_EMOJI',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CRM_CONTACTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'CURRENT_USER_TODOS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionCustomFields',
-        type: 'CUSTOM_FIELDS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESCRIPTION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DESIGNS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'DEVELOPMENT',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'EMAIL_PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'HEALTH_STATUS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionHierarchy',
-        type: 'HIERARCHY',
-        propagatesMilestone: null,
-        autoExpandTreeOnMove: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'ITERATION',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionLabels',
-        type: 'LABELS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'LINKED_ITEMS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'MILESTONE',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTES',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'NOTIFICATIONS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'PARTICIPANTS',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionStartAndDueDate',
-        type: 'START_AND_DUE_DATE',
-        canRollUp: null,
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionGeneric',
-        type: 'TIME_TRACKING',
-      },
-      {
-        __typename: 'WorkItemWidgetDefinitionWeight',
-        type: 'WEIGHT',
-      },
-    ],
   },
 };
 
@@ -11648,239 +9999,3 @@ export const sharedSavedView = [
     },
   },
 ];
-
-export const workItemsQueryResponseWithFeatures = {
-  data: {
-    namespace: {
-      id: 'gid://gitlab/Group/3',
-      __typename: 'Group',
-      name: 'Test',
-      workItems: {
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: 'start',
-          endCursor: 'end',
-          __typename: 'PageInfo',
-        },
-        nodes: [
-          {
-            id: 'gid://gitlab/WorkItem/1',
-            iid: '1',
-            title: 'Test item 1',
-            titleHtml: 'Test item 1',
-            state: 'OPEN',
-            createdAt: '2022-08-03T12:41:54Z',
-            updatedAt: '2022-08-08T12:32:54Z',
-            closedAt: null,
-            author: mockAssignees[0],
-            namespace: {
-              id: 'gid://gitlab/Group/3',
-              fullPath: 'test-group',
-              __typename: 'Namespace',
-            },
-            webUrl: 'http://gdk.test/groups/test-group/-/work_items/1',
-            webPath: '/groups/test-group/-/work_items/1',
-            reference: 'test-group#1',
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/1',
-              name: 'Issue',
-              iconName: 'work-item-issue',
-              __typename: 'WorkItemType',
-            },
-            confidential: false,
-            hidden: false,
-            archived: false,
-            externalAuthor: null,
-            imported: false,
-            userDiscussionsCount: 0,
-            widgets: [
-              {
-                type: 'ASSIGNEES',
-                __typename: 'WorkItemWidgetAssignees',
-                allowsMultipleAssignees: true,
-                canInviteMembers: true,
-                assignees: {
-                  nodes: [mockAssignees[0]],
-                },
-              },
-              {
-                type: 'LABELS',
-                __typename: 'WorkItemWidgetLabels',
-                allowsScopedLabels: false,
-                labels: {
-                  nodes: mockLabels,
-                },
-              },
-            ],
-            features: {
-              assignees: {
-                assignees: {
-                  nodes: [mockAssignees[0]],
-                },
-              },
-              awardEmoji: {
-                upvotes: 0,
-                downvotes: 0,
-              },
-              milestone: {
-                milestone: null,
-              },
-              startAndDueDate: {
-                type: 'START_AND_DUE_DATE',
-                startDate: null,
-                dueDate: null,
-                rollUp: false,
-                isFixed: false,
-              },
-              labels: {
-                allowsScopedLabels: false,
-                labels: {
-                  nodes: mockLabels,
-                },
-              },
-              timeTracking: {
-                type: 'TIME_TRACKING',
-                humanReadableAttributes: {
-                  timeEstimate: '',
-                },
-              },
-              healthStatus: {
-                healthStatus: null,
-                rolledUpHealthStatus: [],
-              },
-              weight: {
-                weight: null,
-                rolledUpWeight: null,
-                rolledUpCompletedWeight: null,
-              },
-              linkedItems: {
-                blockedByCount: 0,
-                blockingCount: 0,
-              },
-              iteration: {
-                iteration: null,
-              },
-              development: {
-                closingMergeRequests: {
-                  count: 0,
-                },
-              },
-              hierarchy: {
-                parent: null,
-              },
-              status: null,
-              agentPlan: null,
-              __typename: 'WorkItemFeatures',
-            },
-            __typename: 'WorkItem',
-          },
-          {
-            id: 'gid://gitlab/WorkItem/2',
-            iid: '2',
-            title: 'Test item 2',
-            titleHtml: 'Test item 2',
-            state: 'CLOSED',
-            createdAt: '2022-08-03T12:41:54Z',
-            updatedAt: '2022-08-08T12:32:54Z',
-            closedAt: '2022-08-10T12:32:54Z',
-            author: mockAssignees[1],
-            namespace: {
-              id: 'gid://gitlab/Group/3',
-              fullPath: 'test-group',
-              __typename: 'Namespace',
-            },
-            webUrl: 'http://gdk.test/groups/test-group/-/work_items/2',
-            webPath: '/groups/test-group/-/work_items/2',
-            reference: 'test-group#2',
-            workItemType: {
-              id: 'gid://gitlab/WorkItems::Type/5',
-              name: 'Task',
-              iconName: 'work-item-task',
-              __typename: 'WorkItemType',
-            },
-            confidential: false,
-            hidden: false,
-            archived: false,
-            externalAuthor: null,
-            imported: false,
-            userDiscussionsCount: 0,
-            widgets: [
-              {
-                type: 'ASSIGNEES',
-                __typename: 'WorkItemWidgetAssignees',
-                allowsMultipleAssignees: true,
-                canInviteMembers: true,
-                assignees: {
-                  nodes: [mockAssignees[1]],
-                },
-              },
-            ],
-            features: {
-              assignees: {
-                assignees: {
-                  nodes: [mockAssignees[1]],
-                },
-              },
-              awardEmoji: {
-                upvotes: 0,
-                downvotes: 0,
-              },
-              milestone: {
-                milestone: null,
-              },
-              startAndDueDate: {
-                type: 'START_AND_DUE_DATE',
-                startDate: null,
-                dueDate: null,
-                rollUp: false,
-                isFixed: false,
-              },
-              labels: {
-                allowsScopedLabels: false,
-                labels: {
-                  nodes: [],
-                },
-              },
-              timeTracking: {
-                type: 'TIME_TRACKING',
-                humanReadableAttributes: {
-                  timeEstimate: '',
-                },
-              },
-              healthStatus: {
-                healthStatus: null,
-                rolledUpHealthStatus: [],
-              },
-              weight: {
-                weight: null,
-                rolledUpWeight: null,
-                rolledUpCompletedWeight: null,
-              },
-              linkedItems: {
-                blockedByCount: 0,
-                blockingCount: 0,
-              },
-              iteration: {
-                iteration: null,
-              },
-              development: {
-                closingMergeRequests: {
-                  count: 0,
-                },
-              },
-              hierarchy: {
-                parent: null,
-              },
-              status: null,
-              agentPlan: null,
-              __typename: 'WorkItemFeatures',
-            },
-            __typename: 'WorkItem',
-          },
-        ],
-        __typename: 'WorkItemConnection',
-      },
-    },
-  },
-};

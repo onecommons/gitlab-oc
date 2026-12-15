@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabのマージリクエストのREST APIのドキュメント。
 title: マージリクエストAPI
 ---
@@ -20,20 +20,20 @@ title: マージリクエストAPI
 - `reference`はGitLab 12.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)になりました。
 - `merged_by`はGitLab 14.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)になりました。
 - `merge_status`はGitLab 15.6で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/3169#note_1162532204)になり、代わりに`detailed_merge_status`が推奨されます。
-- GitLab 15.11で`with_merge_status_recheck`が[変更され](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948) 、権限が不十分なユーザーからのリクエストに対して無視されるように[フラグ](../administration/feature_flags/_index.md) `restrict_merge_status_recheck`が追加されました。デフォルトでは無効になっています。
+- GitLab 15.11で`with_merge_status_recheck`が、権限が不十分なユーザーからのリクエストで無視されるように[変更されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/115948)。これは[フィーチャーフラグ](../administration/feature_flags/_index.md)（`restrict_merge_status_recheck`という名前）によるものです。デフォルトでは無効になっています。
 - `approvals_before_merge`はGitLab 16.0で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/119503)になりました。
-- `prepared_at`はGitLab 16.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/122001)されました。
 - GitLab 17.0で`merge_user_id`が[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)。
 - GitLab 17.0で`merge_user_username`が[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/140002)。
 - GitLab 17.2で`order_by`の`merged_at`値が[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147052)。
 - `merge_after`はGitLab 17.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165092)されました。
 - `security_policy_violations`は、GitLab 18.4で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/473704)になりました。機能フラグ`policy_mergability_check`は削除されました。
 - GitLab 19.0で`draft`フィルターパラメータが[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098)。
-- GitLab 19.0で、`wip`フィルターパラメータは[非推奨となりました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098)。
+- GitLab 19.0で、`wip`フィルターパラメータは非推奨と[なりました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/234098)。
+- `author.bot`応答属性がGitLab 19.5で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256381/)。
 
 {{< /history >}}
 
-このAPIで[マージリクエスト](../user/project/merge_requests/_index.md)を管理します。次のことができます: 
+このAPIで[マージリクエスト](../user/project/merge_requests/_index.md)を管理します。次のことが可能です。
 
 - コードレビュープロセスの一部を自動化します。
 - コードの変更を外部ツールに接続します。
@@ -44,7 +44,7 @@ title: マージリクエストAPI
 
 ## API v5での削除 {#removals-in-api-v5}
 
-The `approvals_before_merge`属性は非推奨であり、API v5で[マージリクエスト承認API](merge_request_approvals.md)を優先して[削除予定](rest/deprecations.md)です。
+`approvals_before_merge`属性は非推奨であり、API v5で[マージリクエスト承認API](merge_request_approvals.md)を優先して[削除予定](rest/deprecations.md)です。
 
 ## マージリクエストのリストを取得する {#list-merge-requests}
 
@@ -81,6 +81,8 @@ GET /merge_requests?search=foo&in=title
 | `created_before`            | 日時      | いいえ       | 指定された日時以前に作成されたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_after`            | 日時      | いいえ       | 指定された日時より後にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_before`           | 日時      | いいえ       | 指定された日時より前にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_after`             | 日時      | いいえ       | 指定された日時以降にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_before`            | 日時      | いいえ       | 指定された日時以前にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `environment`               | 文字列        | いいえ       | 指定された環境にデプロイされたマージリクエストを返します。 |
 | `in`                        | 文字列        | いいえ       | `search`属性のスコーピングを変更します（`title`、`description`、またはこれらをカンマで結合した文字列）。デフォルトは`title,description`です。 |
 | `labels`                    | 文字列        | いいえ       | カンマ区切りのラベルのリストに一致するマージリクエストを返します。`None`は、ラベルのないすべてのマージリクエストをリストします。`Any`は、少なくとも1つのラベルを持つすべてのマージリクエストをリストします。定義済みの名前では大文字と小文字が区別されません。 |
@@ -126,6 +128,7 @@ GET /merge_requests?search=foo&in=title
 | `assignees.web_url`                      | 文字列   | アサインされたユーザーのプロファイルページの完全なURL。 |
 | `author[]`                               | オブジェクト   | マージリクエストを作成したユーザーに関する情報を含むオブジェクト。 |
 | `author.avatar_url`                      | 文字列   | 作成者のアバター画像の完全なURL。 |
+| `author.bot`                             | ブール値  | `true`の場合、作成者はボットです。ボットアカウントタイプの一覧については、[BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)を参照してください。 |
 | `author.id`                              | 整数  | マージリクエストを作成したユーザーの一意のID。 |
 | `author.locked`                          | ブール値  | `true`の場合、作成者のアカウントは認証試行の失敗によりロックされており、ロックが解除されるか、管理者がアカウントを解除するまでサインインできません。 |
 | `author.name`                            | 文字列   | 作成者の表示名。現在のユーザーの権限に基づいて、削除済みの可能性があります。 |
@@ -148,7 +151,7 @@ GET /merge_requests?search=foo&in=title
 | `description`                            | 文字列   | マージリクエストの説明。キャッシュ用にHTMLとしてレンダリングされたMarkdownが含まれます。 |
 | `description_html`                       | 文字列   | `render_html`が設定されている場合、記述のレンダリングされたHTMLバージョン。 |
 | `detailed_merge_status`                  | 文字列   | 詳細なマージステータス情報。使用可能な値のリストについては、[マージ状態](#merge-status)を参照してください。 |
-| `discussion_locked`                      | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、または解決を行うことができます。 |
+| `discussion_locked`                      | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、解決を行えます。 |
 | `downvotes`                              | 整数  | マージリクエストに対する不同意の数。 |
 | `draft`                                  | ブール値  | `true`の場合、マージリクエストは`draft`状態としてマークされます。 |
 | `force_remove_source_branch`             | ブール値  | `true`の場合、プロジェクト設定はマージ後にソースブランチの削除を強制します。 |
@@ -235,7 +238,7 @@ GET /merge_requests?search=foo&in=title
 - 検証に失敗した場合の`422 Unprocessable Entity`。
 - `search`パラメータを使用し、リクエストがレート制限された場合の`429 Too Many Requests`。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -276,6 +279,7 @@ GET /merge_requests?search=foo&in=title
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -397,6 +401,8 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `created_before`                | 日時       | いいえ       | 指定された日時以前に作成されたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_after`                | 日時       | いいえ       | 指定された日時以降にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_before`               | 日時       | いいえ       | 指定された日時以前にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_after`             | 日時      | いいえ       | 指定された日時以降にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_before`            | 日時      | いいえ       | 指定された日時以前にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `environment`                   | 文字列         | いいえ       | 指定された環境にデプロイされたマージリクエストを返します。 |
 | `in`                            | 文字列         | いいえ       | `search`属性のスコーピングを変更します（`title`、`description`、またはこれらをカンマで結合した文字列）。デフォルトは`title,description`です。 |
 | `labels`                        | 文字列         | いいえ       | カンマ区切りのラベルのリストに一致するマージリクエストを返します。`None`は、ラベルのないすべてのマージリクエストをリストします。`Any`は、少なくとも1つのラベルを持つすべてのマージリクエストをリストします。定義済みの名前では大文字と小文字が区別されません。 |
@@ -432,7 +438,8 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `[].assignee`                      | オブジェクト   | マージリクエストの最初の担当者。 |
 | `[].assignees`                     | 配列    | マージリクエストの担当者。 |
 | `[].author`                        | オブジェクト   | このマージリクエストを作成したユーザー。 |
-| `[].blocking_discussions_resolved` | ブール値  | マージリクエストをマージする前に、すべてのディスカッションが必須な場合にのみ、すべてのディスカッションが解決されるかどうかを示します。 |
+| `[].author.bot`                    | ブール値  | `true`の場合、作成者はボットです。ボットアカウントタイプの一覧については、[BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)を参照してください。 |
+| `[].blocking_discussions_resolved` | ブール値  | マージリクエストをマージする前にすべてのディスカッションの解決が必須の場合に、すべてのディスカッションが解決されているかどうかを示します。 |
 | `[].closed_at`                     | 日時 | マージリクエストがクローズされた時点のタイムスタンプ。 |
 | `[].closed_by`                     | オブジェクト   | このマージリクエストをクローズしたユーザー。 |
 | `[].created_at`                    | 日時 | マージリクエスト作成時のタイムスタンプ。 |
@@ -449,12 +456,12 @@ GET /projects/:id/merge_requests?my_reaction_emoji=star
 | `[].merge_user`                    | オブジェクト   | このマージリクエストをマージしたユーザー、自動マージに設定したユーザー、または`null`。 |
 | `[].merge_when_pipeline_succeeds`  | ブール値  | マージリクエストが自動マージに設定されているかどうかを示します。 |
 | `[].merged_at`                     | 日時 | マージリクエストがマージされたときのタイムスタンプ。 |
-| `[].merged_by`                     | オブジェクト   | このマージリクエストをマージしたユーザー、または自動マージに設定したユーザー。GitLab 14.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/epics/8115)で削除される予定です。代わりに`merge_user`を使用してください。 |
+| `[].merged_by`                     | オブジェクト   | このマージリクエストをマージしたユーザー、または自動マージに設定したユーザー。GitLab 14.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)で削除される予定です。代わりに`merge_user`を使用してください。 |
 | `[].milestone`                     | オブジェクト   | マージリクエストのマイルストーン。 |
 | `[].prepared_at`                   | 日時 | マージリクエストが準備されたときのタイムスタンプ。このフィールドは、すべての[準備ステップ](#preparation-steps)が完了した後に1回だけ入力され、変更が追加されても更新されません。 |
 | `[].project_id`                    | 整数  | マージリクエストが存在するプロジェクトのID。常に`target_project_id`と等しくなります。 |
-| `[].reference`                     | 文字列   | マージリクエストの内部参照。デフォルトでは短縮形式で返されます。GitLab 12.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/epics/8115)で削除される予定です。代わりに`references`を使用してください。 |
-| `[].references`                    | オブジェクト   | マージリクエストの内部参照。`short`、`relative`、および`full`参照が含まれます。`references.relative`はマージリクエストのグループまたはプロジェクトに対して相対的です。マージリクエストのプロジェクトからフェッチされた場合、`relative`形式と`short`形式は同一です。グループまたはプロジェクト全体でリクエストされた場合、`relative`形式と`full`形式は同一です。|
+| `[].reference`                     | 文字列   | マージリクエストの内部参照。デフォルトでは短縮形式で返されます。GitLab 12.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)で削除される予定です。代わりに`references`を使用してください。 |
+| `[].references`                    | オブジェクト   | マージリクエストの内部参照。`short`、`relative`、および`full`参照が含まれます。`references.relative`はマージリクエストのグループまたはプロジェクトに対して相対的です。マージリクエストのプロジェクトからフェッチされた場合、`relative`形式と`short`形式は同一です。グループまたはプロジェクト全体でリクエストされた場合、`relative`形式と`full`形式は同一です。 |
 | `[].reviewers`                     | 配列    | マージリクエストのレビュアー。 |
 | `[].sha`                           | 文字列   | マージリクエストの差分ヘッドSHA。 |
 | `[].should_remove_source_branch`   | ブール値  | マージ後にソースブランチを削除するかどうかを示します。 |
@@ -482,7 +489,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -525,6 +532,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -647,6 +655,8 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `created_before`            | 日時          | いいえ       | 指定された日時以前に作成されたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_after`            | 日時          | いいえ       | 指定された日時以降にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `deployed_before`           | 日時          | いいえ       | 指定された日時以前にデプロイされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_after`             | 日時      | いいえ       | 指定された日時以降にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
+| `merged_before`            | 日時      | いいえ       | 指定された日時以前にマージされたマージリクエストを返します。ISO 8601形式（`2019-03-15T08:00:00Z`）で指定します。 |
 | `environment`               | 文字列            | いいえ       | 指定された環境にデプロイされたマージリクエストを返します。 |
 | `in`                        | 文字列            | いいえ       | `search`属性のスコーピングを変更します（`title`、`description`、またはこれらをカンマで結合した文字列）。デフォルトは`title,description`です。 |
 | `labels`                  | 文字列             | いいえ       | カンマ区切りのラベルのリストに一致するマージリクエストを返します。`None`は、ラベルのないすべてのマージリクエストをリストします。`Any`は、少なくとも1つのラベルを持つすべてのマージリクエストをリストします。定義済みの名前では大文字と小文字が区別されません。 |
@@ -695,6 +705,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `assignees.web_url`                      | 文字列   | アサインされたユーザーのプロファイルページの完全なURL。 |
 | `author[]`                               | オブジェクト   | マージリクエストを作成したユーザーに関する情報を含むオブジェクト。 |
 | `author.avatar_url`                      | 文字列   | 作成者のアバター画像の完全なURL。 |
+| `author.bot`                             | ブール値  | `true`の場合、作成者はボットです。ボットアカウントタイプの一覧については、[BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)を参照してください。 |
 | `author.id`                              | 整数  | マージリクエストを作成したユーザーの一意のID。 |
 | `author.locked`                          | ブール値  | `true`の場合、作成者のアカウントは認証試行の失敗によりロックされており、ロックが解除されるか、管理者がアカウントを解除するまでサインインできません。 |
 | `author.name`                            | 文字列   | 作成者の表示名。現在のユーザーの権限に基づいて、削除済みの可能性があります。 |
@@ -716,7 +727,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 | `created_at`                             | 日時 | マージリクエスト作成時のタイムスタンプ。 |
 | `description`                            | 文字列   | マージリクエストの説明。キャッシュ用にHTMLとしてレンダリングされたMarkdownが含まれます。 |
 | `detailed_merge_status`                  | 文字列   | 詳細なマージステータス情報。使用可能な値のリストについては、[マージ状態](#merge-status)を参照してください。 |
-| `discussion_locked`                      | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、または解決を行うことができます。 |
+| `discussion_locked`                      | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、解決を行えます。 |
 | `downvotes`                              | 整数  | マージリクエストに対する不同意の数。 |
 | `draft`                                  | ブール値  | `true`の場合、マージリクエストは`draft`状態としてマークされます。 |
 | `force_remove_source_branch`             | ブール値  | `true`の場合、プロジェクト設定はマージ後にソースブランチの削除を強制します。 |
@@ -802,7 +813,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
 - 検証に失敗した場合の`422 Unprocessable Entity`。
 - `search`パラメータを使用し、リクエストがレート制限された場合の`429 Too Many Requests`。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -843,6 +854,7 @@ GET /groups/:id/merge_requests?my_reaction_emoji=star
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 1,
       "name": "Administrator",
       "username": "admin",
@@ -977,6 +989,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `assignees.web_url`                                         | 文字列   | アサインされたユーザーのプロファイルページの完全なURL。 |
 | `author[]`                                                  | オブジェクト   | マージリクエストを作成したユーザーに関する情報を含むオブジェクト。 |
 | `author.avatar_url`                                         | 文字列   | 作成者のアバター画像の完全なURL。 |
+| `author.bot`                                                | ブール値  | `true`の場合、作成者はボットです。ボットアカウントタイプの一覧については、[BOT_USER_TYPES](https://gitlab.com/gitlab-org/gitlab/-/blob/997c762ef6ec61054ca39231597a909a4c264222/app/models/concerns/has_user_type.rb#L26)を参照してください。 |
 | `author.id`                                                 | 整数  | マージリクエストを作成したユーザーの一意のID。 |
 | `author.locked`                                             | ブール値  | `true`の場合、作成者のアカウントは認証試行の失敗によりロックされており、ロックが解除されるか、管理者がアカウントを解除するまでサインインできません。 |
 | `author.name`                                               | 文字列   | 作成者の表示名。現在のユーザーの権限に基づいて、削除済みの可能性があります。 |
@@ -1003,7 +1016,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `diff_refs.base_sha`                                        | 文字列   | ソースブランチとターゲットブランチが分岐したマージベースコミットのSHA。 |
 | `diff_refs.start_sha`                                       | 文字列   | ターゲットブランチコミットのSHA。差分の開始点。通常、`base_sha`と同じです。 |
 | `diff_refs.head_sha`                                        | 文字列   | ソースブランチのHEADコミットのSHA。マージリクエスト内の最新のコミット。 |
-| `discussion_locked`                                         | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、または解決を行うことができます。 |
+| `discussion_locked`                                         | ブール値  | `true`の場合、ディスカッションはロックされます。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、解決を行えます。 |
 | `diverged_commits_count`                                    | 整数  | 設定されている場合、ソースブランチがターゲットブランチに対して遅れているコミットの数。 |
 | `downvotes`                                                 | 整数  | マージリクエストに対する不同意の数。 |
 | `draft`                                                     | ブール値  | `true`の場合、マージリクエストは`draft`状態としてマークされます。 |
@@ -1042,7 +1055,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `head_pipeline.iid`                                         | 整数  | パイプラインの内部数値ID。 |
 | `head_pipeline.project_id`                                  | 整数  | パイプラインを含むプロジェクトの数値ID。 |
 | `head_pipeline.queued_duration`                             | 整数  | キューに入れられていた時間（秒単位）。 |
-| `head_pipeline.ref`                                         | 文字列   | パイプラインが実行されるGit参照 (ブランチまたはタグ) の名前。 |
+| `head_pipeline.ref`                                         | 文字列   | パイプラインが実行されるGit参照（ブランチまたはタグ）の名前。 |
 | `head_pipeline.sha`                                         | 文字列   | パイプラインをトリガーしたコミットのSHA。 |
 | `head_pipeline.source`                                      | 文字列   | パイプラインがトリガーされた方法。例: `push`、`merge_request_event`、または`api` |
 | `head_pipeline.started_at`                                  | 日時 | パイプラインの実行が開始されたときのタイムスタンプ。 |
@@ -1081,7 +1094,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `merge_user[]`                                              | オブジェクト   | このマージリクエストをマージしたユーザー、自動マージに設定したユーザー、または`null`。 |
 | `merge_when_pipeline_succeeds`                              | ブール値  | `true`の場合、マージリクエストは自動マージに設定されます。 |
 | `merged_at`                                                 | 日時 | マージリクエストがマージされた時点のタイムスタンプ。 |
-| `merged_by[]`                                               | オブジェクト   | このマージリクエストをマージしたユーザー、または自動マージに設定したユーザー。GitLab 14.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/epics/8115)で削除される予定です。代わりに`merge_user`を使用してください。 |
+| `merged_by[]`                                               | オブジェクト   | このマージリクエストをマージしたユーザー、または自動マージに設定したユーザー。GitLab 14.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/350534)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)で削除される予定です。代わりに`merge_user`を使用してください。 |
 | `milestone[]`                                               | オブジェクト   | マージリクエストに割り当てられたマイルストーンに関する情報を含むオブジェクト。 |
 | `milestone.created_at`                                      | 日時 | マイルストーンが作成されたタイムスタンプ。 |
 | `milestone.description`                                     | 文字列   | マイルストーンの記述テキスト。`null`の場合、マイルストーンに記述はありません。 |
@@ -1100,7 +1113,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `prepared_at`                                               | 日時 | マージリクエストが準備されたときのタイムスタンプ。このフィールドは、すべての[準備手順](#preparation-steps)が完了した後に1回だけ入力され、それ以上の変更が加えられても更新されません。 |
 | `project_id`                                                | 整数  | マージリクエストを含むプロジェクトのID。 |
 | `rebase_in_progress`                                        | ブール値  | `true`の場合、Sidekiqはこのブランチでリベース操作を実行しています。 |
-| `reference`                                                 | 文字列   | 非推奨。代わりに`references`を使用してください。GitLab 12.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/epics/8115)で削除される予定です。代わりに`references`を使用してください。 |
+| `reference`                                                 | 文字列   | 非推奨。代わりに`references`を使用してください。GitLab 12.7で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/20354)となり、[APIバージョン5](https://gitlab.com/groups/gitlab-org/-/work_items/8115)で削除される予定です。代わりに`references`を使用してください。 |
 | `references[]`                                              | オブジェクト   | マージリクエストのすべての内部参照を含むオブジェクト。 |
 | `references.full`                                           | 文字列   | 完全なプロジェクトパスを含むマージリクエストへの完全な参照。例: `gitlab-org/gitlab!123`。グループまたはプロジェクト間でリクエストされた場合、`references.relative`と同一です。 |
 | `references.relative`                                       | 文字列   | 特定のプロジェクトまたはグループに対する参照。`!123`は現在のプロジェクト内のマージリクエスト、`other-project!123`は同じグループ内の別のプロジェクトのマージリクエスト。 |
@@ -1142,7 +1155,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
 | `web_url`                                                   | 文字列   | マージリクエストを表示するためのWeb URL。 |
 | `work_in_progress`                                          | ブール値  | 非推奨。代わりに`draft`を使用してください。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -1169,6 +1182,7 @@ GET /projects/:id/merge_requests/:merge_request_iid
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 4155490,
     "username": "marcel.amirault",
     "name": "Marcel Amirault",
@@ -1352,7 +1366,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/participants
 | `id`                | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
 | `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -1390,7 +1404,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/reviewers
 | `id`                | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
 | `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -1464,7 +1478,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/commits"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -1527,7 +1541,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/blocks"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -1554,6 +1568,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1664,6 +1679,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 1,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 2,
         "username": "aiguy123",
         "name": "AI GUY",
@@ -1841,7 +1857,7 @@ curl --request POST \
 - ブロックしているマージリクエストが見つからない場合は、`404 Not found`。
 - ブロックがすでに存在する場合は、`409 Conflict`。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -1867,6 +1883,7 @@ curl --request POST \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "id": 2,
       "username": "aiguy123",
       "name": "AI GUY",
@@ -1981,7 +1998,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/blockees"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -2023,6 +2040,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 40,
         "username": "i-user-0-1720208283",
         "name": "I User0",
@@ -2096,6 +2114,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
       "upvotes": 0,
       "downvotes": 0,
       "author": {
+        "bot": false,
         "id": 1,
         "username": "root",
         "name": "Administrator",
@@ -2173,11 +2192,11 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
 | `id`                | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
 | `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
 | `access_raw_diffs`  | ブール値           | いいえ       | Gitaly経由で変更差分を取得します。 |
-| `unidiff`           | ブール値           | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で変更差分を表示します。デフォルトはfalseです。GitLab 16.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610)されました。 |
+| `unidiff`           | ブール値           | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で変更差分を表示します。デフォルトはfalseです。 |
 
 一連の変更に関連付けられた差分には、APIによって返される他の差分、またはUIで表示される他の差分と同じサイズの制限が適用されます。これらの制限が結果に影響する場合、`overflow`フィールドには値`true`が含まれます。このような制限なしで差分データを取得するには、`access_raw_diffs`パラメータを追加します。これにより、データベースからではなく、Gitalyから直接差分にアクセスします。このアプローチは一般に時間がかかり、リソースを大量に消費しますが、データベースを基盤とする差分に適用されるサイズ制限の対象にはなりません。Gitalyに固有の制限は引き続き適用されます。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -2193,6 +2212,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "name": "Chad Hamill",
     "username": "jarrett",
     "id": 5,
@@ -2290,9 +2310,6 @@ GET /projects/:id/merge_requests/:merge_request_iid/changes
 
 {{< history >}}
 
-- `generated_file`は、GitLab 16.9で`collapse_generated_diff_files`[フラグ](../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/141576)されました。デフォルトでは無効になっています。
-- GitLab 16.10で、[GitLab.comとGitLab Self-Managed](https://gitlab.com/gitlab-org/gitlab/-/issues/432670)で有効化されました。
-- `generated_file`は、GitLab 16.11で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/148478)となりました。機能フラグ`collapse_generated_diff_files`は削除されました。
 - `collapsed`および`too_large`のレスポンス属性が、GitLab 18.4で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/199633)。
 
 {{< /history >}}
@@ -2311,7 +2328,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/diffs
 | `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
 | `page`              | 整数           | いいえ       | 返される結果のページ。デフォルトは1です。 |
 | `per_page`          | 整数           | いいえ       | ページあたりの結果数。デフォルトは20です。 |
-| `unidiff`           | ブール値           | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で差分を表示します。デフォルトはfalseです。GitLab 16.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610)されました。 |
+| `unidiff`           | ブール値           | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で差分を表示します。デフォルトはfalseです。 |
 
 成功した場合、[`200 OK`](rest/troubleshooting.md#status-codes)と次のレスポンス属性を返します: 
 
@@ -2336,7 +2353,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/diffs?page=1&per_page=2"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -2396,7 +2413,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/raw_diffs"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```diff
         diff --git a/lib/api/helpers.rb b/lib/api/helpers.rb
@@ -2449,7 +2466,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/pipelines
 
 マージリクエストパイプラインのリストを制限するには、ページネーションパラメータ`page`と`per_page`を使用します。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [
@@ -2482,7 +2499,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/pipelines
 | `id`                | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
 | `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -2553,7 +2570,7 @@ POST /projects/:id/merge_requests
 | `squash`                   | ブール値           | いいえ       | `true`の場合、マージ時にすべてのコミットを単一のコミットにスカッシュします。提供されない場合、[プロジェクトのスカッシュオプション設定](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project)にデフォルトで設定されます。プロジェクトの設定が、マージ時にこの値を上書きする可能性があります。 |
 | `target_project_id`        | 整数           | いいえ       | ターゲットプロジェクトのID（数値）。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -2572,6 +2589,7 @@ POST /projects/:id/merge_requests
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2700,7 +2718,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `assignee_id`              | 整数           | いいえ       | マージリクエストを割り当てるユーザーのID。すべての担当者の割り当てを解除するには、`0`に設定するか、空の値を指定します。 |
 | `assignee_ids`             | 整数の配列     | いいえ       | マージリクエストを割り当てるユーザーのID。すべての担当者の割り当てを解除するには、`0`に設定するか、空の値を指定します。 |
 | `description`              | 文字列            | いいえ       | マージリクエストの説明。1,048,576文字に制限されています。 |
-| `discussion_locked`        | ブール値           | いいえ       | マージリクエストのディスカッションがロックされているかどうかを示すフラグ。ロックされているディスカッションでは、プロジェクトメンバーのみがコメントを追加、編集、または解決できます。 |
+| `discussion_locked`        | ブール値           | いいえ       | マージリクエストのディスカッションがロックされているかどうかを示すフラグ。ロックされたディスカッションでは、プロジェクトメンバーのみがコメントの追加、編集、解決を行えます。 |
 | `labels`                   | 文字列            | いいえ       | マージリクエストのラベル名のカンマ区切りリスト。すべてのラベルの割り当てを解除するには、空の文字列に設定します。ラベルがまだ存在しない場合は、新しいプロジェクトラベルが作成され、マージリクエストに割り当てられます。 |
 | `merge_after`              | 文字列            | いいえ       | マージリクエストをマージできるようになる日付。GitLab 17.8で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/510992)されました。 |
 | `milestone_id`             | 整数           | いいえ       | マージリクエストを割り当てるマイルストーンのグローバルID。マイルストーンの割り当てを解除するには、`0`に設定するか、空の値を指定します。`milestone`と相互に排他的です。 |
@@ -2710,12 +2728,12 @@ PUT /projects/:id/merge_requests/:merge_request_iid
 | `reviewer_ids`             | 整数の配列     | いいえ       | マージリクエストにレビュアーとして設定されたユーザーのID。すべてのレビュアーの設定を解除するには、値を`0`に設定するか、空の値を指定します。 |
 | `squash`                   | ブール値           | いいえ       | `true`の場合、マージ時にすべてのコミットを単一のコミットにスカッシュします。提供されない場合、[プロジェクトのスカッシュオプション設定](../user/project/merge_requests/squash_and_merge.md#configure-squash-options-for-a-project)にデフォルトで設定されます。プロジェクトがスカッシュを**必須**または**許可しない**ように設定されている場合、その設定がマージ時に優先されます。 |
 | `state_event`              | 文字列            | いいえ       | 新しい状態（close/reopen）。 |
-| `target_branch`            | 文字列            | いいえ       | ターゲットブランチ。 |
+| `target_branch`            | 文字列            | いいえ       | ターゲットブランチ。マージリクエストがマージされている場合は無視されます。 |
 | `title`                    | 文字列            | いいえ       | MRのタイトル。 |
 
 上記の属性のうち、必須ではない属性を1つ以上含める必要があります。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -2732,6 +2750,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -2883,10 +2902,11 @@ curl --request DELETE \
 
 - [マージトレイン](../ci/pipelines/merge_trains.md)が有効なプロジェクトにおけるマージトレインへの`auto_merge`リクエストのルーティングは、GitLab 19.1で`fix_merge_api_train_bypass`という名前の[機能フラグ](../administration/feature_flags/_index.md)によって[変更](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/237922)されました。デフォルトでは無効になっています。直接マージする代わりに、マージリクエストがマージトレインに追加されます。
 - 機能フラグ`fix_merge_api_train_bypass`はGitLab 19.1で削除されました。
+- マージリクエストAPIでコミットの`sha`を必須にする設定が、GitLab 19.2で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/244421)。
 
 {{< /history >}}
 
-このAPIを使用して、マージリクエストで送信された変更を受け入れてマージします。
+マージリクエストで送信された変更を承認してマージします。
 
 ```plaintext
 PUT /projects/:id/merge_requests/:merge_request_iid/merge
@@ -2901,7 +2921,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
 | `auto_merge`                   | ブール値           | いいえ       | もし`true`であれば、チェックがパスするとマージリクエストがマージされます。 |
 | `merge_commit_message`         | 文字列            | いいえ       | カスタムGitLab Duoマージコミットメッセージ。 |
 | `merge_when_pipeline_succeeds` | ブール値           | いいえ       | GitLab 17.11で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/521291)になりました。代わりに`auto_merge`を使用してください。 |
-| `sha`                          | 文字列            | いいえ       | 存在する場合、このSHAはソースブランチのHEADと一致する必要があります。レビューされたコミットのみがマージされることを保証するために使用します。 |
+| `sha`                          | 文字列            | 条件付き | 存在する場合、このSHAはソースブランチのHEADと一致する必要があります。レビューされたコミットのみがマージされることを保証するために使用します。グループまたはインスタンスで[マージリクエストAPIでコミットSHAを必須にする](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api)設定が有効になっている場合は必須です。 |
 | `should_remove_source_branch`  | ブール値           | いいえ       | `true`の場合、ソースブランチを削除します。 |
 | `squash_commit_message`        | 文字列            | いいえ       | カスタムスカッシュコミットメッセージ。 |
 | `squash`                       | ブール値           | いいえ       | `true`の場合、マージ時にすべてのコミットを単一のコミットにスカッシュします。 |
@@ -2910,6 +2930,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
 
 | HTTPステータス | メッセージ                                    | 理由 |
 |-------------|--------------------------------------------|--------|
+| `400`       | `SHA must be provided when merging`        | [マージリクエストAPIでコミットSHAを必須にする](../user/group/manage.md#require-a-commit-sha-on-the-merge-requests-api)が有効になっていますが、`sha`パラメータが指定されていません。 |
 | `401`       | `401 Unauthorized`                         | このユーザーには、このマージリクエストを受け入れる権限がありません。 |
 | `405`       | `405 Method Not Allowed`                   | マージリクエストをマージできません。 |
 | `409`       | `SHA does not match HEAD of source branch` | 指定された`sha`パラメータがソースのHEADと一致しません。 |
@@ -2917,7 +2938,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
 
 レスポンスデータに関する重要な注意点については、[単一マージリクエストレスポンスノート](#single-merge-request-response-notes)を参照してください。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -2934,6 +2955,7 @@ PUT /projects/:id/merge_requests/:merge_request_iid/merge
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3086,7 +3108,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/merge_ref
 | `400`       | `Merge ref cannot be updated`    |        |
 | `400`       | `Unsupported operation`          | GitLabデータベースは読み取り専用モードです。 |
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -3094,7 +3116,12 @@ GET /projects/:id/merge_requests/:merge_request_iid/merge_ref
 }
 ```
 
-## パイプライン成功時にマージをキャンセルする {#cancel-merge-when-pipeline-succeeds}
+## パイプラインの成功時にマージをキャンセル（非推奨） {#cancel-merge-when-pipeline-succeeds-deprecated}
+
+> [!warning]
+> このエンドポイントはGitLab 19.5で[非推奨になりました](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255704)。代わりに[`cancel_auto_merge`エンドポイント](#cancel-auto-merge)を使用してください。
+
+マージリクエストのアクティブな自動マージをキャンセルします。マージリクエストが[マージトレイン](../ci/pipelines/merge_trains.md)にある場合、トレインからも削除されます。
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_succeeds
@@ -3109,14 +3136,79 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
 
 このAPIは特定のHTTPステータスコードを返します:
 
-| HTTPステータス | メッセージ  | 理由 |
-|-------------|----------|--------|
-| `201`       | _（なし）_ | 成功、またはマージリクエストがすでにマージされています。 |
-| `406`       | `Can't cancel the automatic merge` | マージリクエストは完了されています。 |
+| HTTPステータス | `status`  | 理由 |
+|-------------|-----------|--------|
+| `201`       | `success` | 自動マージがキャンセルされました。 |
+| `201`       | `error`   | マージリクエストは自動マージに設定されていません。 |
+| `401`       | _（なし）_  | このマージリクエストの自動マージをキャンセルする権限がありません。 |
+| `404`       | _（なし）_  | マージリクエストが存在しないか、アクセスする権限がありません。 |
+
+このエンドポイントはマージリクエストを返しません。
+
+マージリクエストが存在し、自動マージをキャンセルする権限がある場合、エンドポイントは`201 Created`を返します。`status`フィールドは、自動マージがキャンセルされたかどうかを示します。
+
+エンドポイントが自動マージをキャンセルした場合の応答例:
+
+```json
+{
+  "status": "success"
+}
+```
+
+マージリクエストが自動マージに設定されていない場合の応答例:
+
+```json
+{
+  "message": "Can't cancel the automatic merge",
+  "status": "error",
+  "http_status": 406
+}
+```
+
+その応答の`http_status`フィールドは、応答のステータスコードではありません。応答のステータスコードは`201 Created`です。結果を確認するには、`status`フィールドを確認してください。
+
+## 自動マージのキャンセル {#cancel-auto-merge}
+
+{{< history >}}
+
+- GitLab 19.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/255702)されました。
+
+{{< /history >}}
+
+マージリクエストのアクティブな自動マージをキャンセルします。マージリクエストが[マージトレイン](../ci/pipelines/merge_trains.md)にある場合、トレインからも削除されます。
+
+マージリクエストではなくステータスハッシュを返す`cancel_merge_when_pipeline_succeeds`の代わりに、このエンドポイントを使用してください。
+
+```plaintext
+POST /projects/:id/merge_requests/:merge_request_iid/cancel_auto_merge
+```
+
+サポートされている属性は以下のとおりです: 
+
+| 属性           | 型              | 必須 | 説明 |
+|---------------------|-------------------|----------|-------------|
+| `id`                | 整数または文字列 | はい      | プロジェクトのIDまたは[URLエンコードされたパス](rest/_index.md#namespaced-paths)。 |
+| `merge_request_iid` | 整数           | はい      | マージリクエストの内部ID。 |
+
+このAPIは特定のHTTPステータスコードを返します:
+
+| HTTPステータス | メッセージ                            | 理由 |
+|-------------|------------------------------------|--------|
+| `201`       | _（なし）_                           | 成功。マージリクエストを返します。 |
+| `403`       | `403 Forbidden`                    | このマージリクエストの自動マージをキャンセルする権限がありません。 |
+| `409`       | `Can't cancel the automatic merge` | マージリクエストは自動マージに設定されていません。 |
 
 レスポンスデータに関する重要な注意点については、[単一マージリクエストレスポンスノート](#single-merge-request-response-notes)を参照してください。
 
-レスポンス例: 
+リクエスト例: 
+
+```shell
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/cancel_auto_merge"
+```
+
+レスポンス例:
 
 ```json
 {
@@ -3125,7 +3217,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "project_id": 3,
   "title": "test1",
   "description": "fixed login page css paddings",
-  "state": "merged",
+  "state": "opened",
   "created_at": "2017-04-29T08:46:00Z",
   "updated_at": "2017-04-29T08:46:00Z",
   "target_branch": "main",
@@ -3133,6 +3225,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3187,7 +3280,7 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   },
   "merge_when_pipeline_succeeds": false,
   "merge_status": "can_be_merged",
-  "detailed_merge_status": "not_open",
+  "detailed_merge_status": "mergeable",
   "merge_error": null,
   "sha": "8888888888888888888888888888888888888888",
   "merge_commit_sha": null,
@@ -3213,23 +3306,9 @@ POST /projects/:id/merge_requests/:merge_request_iid/cancel_merge_when_pipeline_
   "squash": false,
   "subscribed": false,
   "changes_count": "1",
-  "merged_by": { // Deprecated and will be removed in API v5, use `merge_user` instead
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merge_user": {
-    "id": 87854,
-    "name": "Douwe Maan",
-    "username": "DouweM",
-    "state": "active",
-    "avatar_url": "https://gitlab.example.com/uploads/-/system/user/avatar/87854/avatar.png",
-    "web_url": "https://gitlab.com/DouweM"
-  },
-  "merged_at": "2018-09-07T11:16:17.520Z",
+  "merged_by": null, // Deprecated and will be removed in API v5, use `merge_user` instead
+  "merge_user": null,
+  "merged_at": null,
   "merge_after": "2018-09-07T11:16:00.000Z",
   "prepared_at": "2018-09-04T11:16:17.520Z",
   "closed_by": null,
@@ -3564,7 +3643,7 @@ Jiraなどの外部イシュートラッカーを使用する場合のレスポ�
 
 ## マージリクエストにサブスクライブする {#subscribe-to-a-merge-request}
 
-認証済みユーザーが通知を受信できるように、マージリクエストにサブスクライブさせます。
+通知を受け取るために、認証済みユーザーをマージリクエストに登録します。
 
 ```plaintext
 POST /projects/:id/merge_requests/:merge_request_iid/subscribe
@@ -3583,7 +3662,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/17/subscribe"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -3600,6 +3679,7 @@ curl --request POST \
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3746,7 +3826,7 @@ curl --request POST \
 
 ユーザーがマージリクエストをサブスクライブしていない場合、エンドポイントはステータスコード`HTTP 304 Not Modified`を返します。
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -3763,6 +3843,7 @@ curl --request POST \
   "upvotes": 0,
   "downvotes": 0,
   "author": {
+    "bot": false,
     "id": 1,
     "name": "Administrator",
     "username": "admin",
@@ -3907,7 +3988,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/27/todo"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -3943,6 +4024,7 @@ curl --request POST \
     "upvotes": 0,
     "downvotes": 0,
     "author": {
+      "bot": false,
       "name": "Jarret O'Keefe",
       "username": "francisca",
       "id": 14,
@@ -4037,7 +4119,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/versions"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 [{
@@ -4092,7 +4174,7 @@ GET /projects/:id/merge_requests/:merge_request_iid/versions/:version_id
 | `id`                | 文字列  | はい      | プロジェクトのID。 |
 | `merge_request_iid` | 整数 | はい      | マージリクエストの内部ID。 |
 | `version_id`        | 整数 | はい      | マージリクエストの差分バージョンのID。 |
-| `unidiff`           | ブール値 | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で差分を表示します。デフォルトはfalseです。GitLab 16.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/130610)されました。 |
+| `unidiff`           | ブール値 | いいえ       | [unified diff](https://www.gnu.org/software/diffutils/manual/html_node/Detailed-Unified.html)形式で差分を表示します。デフォルトはfalseです。 |
 
 成功した場合、[`200 OK`](rest/troubleshooting.md#status-codes)と次のレスポンス属性を返します: 
 
@@ -4143,7 +4225,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/1/merge_requests/1/versions/1"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -4241,7 +4323,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/time_estimate?duration=3h30m"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -4271,7 +4353,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/reset_time_estimate"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -4303,7 +4385,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/add_spent_time?duration=1h"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -4333,7 +4415,7 @@ curl --request POST \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/reset_spent_time"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {
@@ -4362,7 +4444,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://gitlab.example.com/api/v4/projects/5/merge_requests/93/time_stats"
 ```
 
-レスポンス例: 
+レスポンス例:
 
 ```json
 {

@@ -240,9 +240,6 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       stub_application_setting(plantuml_enabled: true, plantuml_url: 'http://localhost:8080')
       stub_application_setting(kroki_enabled: true, kroki_url: 'http://localhost:8000')
 
-      allow(Feature).to receive(:disabled?).and_call_original
-      allow(Feature).to receive(:disabled?).with(:use_css_language_classes, feat.project).and_return(true)
-
       markdown(feat.raw_markdown, context)
     end
   end
@@ -315,7 +312,7 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
       expect(doc).to parse_mermaid
     end
 
-    it 'includes AttributeFilter' do
+    it 'applies attribute lists' do
       img = doc.at_css('img[alt="Sized Image"]')
 
       expect(img.attr('width')).to eq('75%')
@@ -325,6 +322,9 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
       expect(vid.attr('width')).to eq('75%')
       expect(vid.attr('height')).to eq('100')
+
+      expect(doc.at_css('video[data-title="Video Without Download"]').attr('controlslist')).to eq('nodownload')
+      expect(doc.at_css('audio[data-title="Audio Without Download"]').attr('controlslist')).to eq('nodownload')
     end
 
     it 'includes PlantumlFilter' do
@@ -352,9 +352,9 @@ RSpec.describe 'GitLab Markdown', :aggregate_failures, feature_category: :markdo
 
         name = 'example.jpg'
         path = "images/#{name}"
-        blob = instance_double('Gitlab::Git::Blob', name: name, path: path, mime_type: 'image/jpeg', data: nil)
+        blob = instance_double(Gitlab::Git::Blob, name: name, path: path, mime_type: 'image/jpeg', data: nil)
         allow(wiki).to receive(:find_file).with(path, load_content: false).and_return(Gitlab::Git::WikiFile.new(blob))
-        allow(wiki).to receive(:wiki_base_path) { '/namespace1/gitlabhq/wikis' }
+        allow(wiki).to receive(:wiki_base_path).and_return('/namespace1/gitlabhq/wikis')
 
         markdown(feat.raw_markdown, context.merge({ pipeline: :wiki, wiki: wiki, page_slug: wiki_page.slug }))
       end

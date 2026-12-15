@@ -5,14 +5,14 @@ import { createTestingPinia } from '@pinia/testing';
 import { stubComponent } from 'helpers/stub_component';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_action';
 import { clearDraft } from '~/lib/utils/autosave';
-import { createAlert } from '~/alert';
-import { SOMETHING_WENT_WRONG } from '~/diffs/i18n';
 import { useDiffDiscussions } from '~/rapid_diffs/stores/diff_discussions';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import LineRangeHeadline from '~/rapid_diffs/app/discussions/line_range_headline.vue';
 import NewLineDiscussionForm from '~/rapid_diffs/app/discussions/new_line_discussion_form.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 jest.mock('~/lib/utils/autosave');
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_action');
 
@@ -34,14 +34,14 @@ describe('NewLineDiscussionForm', () => {
 
   let store;
 
-  const createComponent = (props = {}, provide = {}) => {
+  const createComponent = (props = {}, provide = {}, stubs = {}) => {
     const { discussion = createDiscussion() } = props;
     store.discussionForms = [discussion];
     wrapper = shallowMount(NewLineDiscussionForm, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: merge({ discussion }, props),
       provide: merge({ store }, provide),
-      stubs: { LineRangeHeadline: stubComponent(LineRangeHeadline) },
+      stubs: { LineRangeHeadline: stubComponent(LineRangeHeadline), ...stubs },
     });
   };
 
@@ -83,8 +83,14 @@ describe('NewLineDiscussionForm', () => {
       noteBody: useDiffDiscussions().discussionForms[0].noteBody,
       saveNote: expect.any(Function),
       saveButtonTitle: 'Comment',
-      restoreFromAutosave: true,
+      restoreFromAutosave: false,
     });
+  });
+
+  it('retires its draft when removed', () => {
+    createComponent();
+    wrapper.destroy();
+    expect(clearDraft).toHaveBeenCalledWith('/-file.txt--10');
   });
 
   it('stops autofocus after first mount', () => {
@@ -116,51 +122,34 @@ describe('NewLineDiscussionForm', () => {
     expect(useDiffDiscussions().discussionForms).toHaveLength(1);
   });
 
-  describe('codeSuggestionsConfig', () => {
-    const findNoteFormConfig = () => wrapper.findComponent(NoteForm).props('codeSuggestionsConfig');
-
-    it('passes canSuggest, lines and previewParams from discussion', () => {
-      const lines = ['line 1', 'line 2'];
-      const previewParams = { preview_suggestions: true, line: 10 };
-      createComponent({
-        discussion: {
-          ...createDiscussion(),
-          lines,
-          canSuggest: true,
-          previewParams,
+  describe('code suggestions', () => {
+    const NoteFormStub = stubComponent(NoteForm, {
+      inject: { codeSuggestions: { default: null } },
+      computed: {
+        suggestions() {
+          return JSON.stringify(this.codeSuggestions?.() ?? null);
         },
-      });
-      const config = findNoteFormConfig();
-      expect(config.canSuggest).toBe(true);
-      expect(config.lines).toStrictEqual(lines);
-      expect(config.previewParams).toStrictEqual(previewParams);
+      },
+      template: '<div data-testid="note-form" :data-suggestions="suggestions"></div>',
+    });
+    const findProvidedSuggestions = () =>
+      JSON.parse(wrapper.find('[data-testid="note-form"]').attributes('data-suggestions'));
+
+    it('provides the suggestions resolved for its discussion to the comment form', () => {
+      const config = { canSuggest: true, lines: ['const a = 1;'] };
+      const resolveCodeSuggestions = jest.fn().mockReturnValue(config);
+      createComponent({}, { resolveCodeSuggestions }, { NoteForm: NoteFormStub });
+
+      expect(findProvidedSuggestions()).toEqual(config);
+      expect(resolveCodeSuggestions).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'new-line-form' }),
+      );
     });
 
-    it('passes blobRawPath from inject', () => {
-      const blobRawPath = '/namespace/project/-/raw/abc/file.rb';
-      createComponent({}, { blobRawPath });
-      expect(findNoteFormConfig().blobRawPath).toBe(blobRawPath);
-    });
+    it('provides no suggestions when the diff row offers no resolver', () => {
+      createComponent({}, {}, { NoteForm: NoteFormStub });
 
-    it('builds lineRange from position.line_range', () => {
-      createComponent({
-        discussion: {
-          ...createDiscussion(),
-          position: {
-            ...createDiscussion().position,
-            line_range: {
-              start: { old_line: null, new_line: 5 },
-              end: { old_line: null, new_line: 8 },
-            },
-          },
-        },
-      });
-      expect(findNoteFormConfig().lineRange).toStrictEqual({ start: 5, end: 8 });
-    });
-
-    it('sets lineRange to null when position has no line_range', () => {
-      createComponent();
-      expect(findNoteFormConfig().lineRange).toBeNull();
+      expect(findProvidedSuggestions()).toBeNull();
     });
   });
 
@@ -203,18 +192,19 @@ describe('NewLineDiscussionForm', () => {
   });
 
   describe('focus request', () => {
-    it('focuses the comment textarea when shouldFocus becomes true', async () => {
+    it('focuses the note form when shouldFocus becomes true', async () => {
       const discussion = reactive({ ...createDiscussion(), shouldFocus: false });
+      const focusSpy = jest.fn();
       store.discussionForms = [discussion];
       wrapper = shallowMount(NewLineDiscussionForm, {
-        pinia,
+        global: { plugins: [pinia] },
         propsData: { discussion },
         provide: { store },
-        stubs: { LineRangeHeadline: stubComponent(LineRangeHeadline) },
+        stubs: {
+          LineRangeHeadline: stubComponent(LineRangeHeadline),
+          NoteForm: stubComponent(NoteForm, { methods: { focus: focusSpy } }),
+        },
       });
-      const textarea = document.createElement('textarea');
-      wrapper.element.appendChild(textarea);
-      const focusSpy = jest.spyOn(textarea, 'focus');
 
       discussion.shouldFocus = true;
       await nextTick();
@@ -253,17 +243,21 @@ describe('NewLineDiscussionForm', () => {
       });
     });
 
-    it('shows alert on submission failure', async () => {
+    it('shows the quick action messages returned by the store', async () => {
+      const status = { messages: ['Tagged this commit to v1.0.'] };
+      store.createLineDiscussion.mockResolvedValue(status);
+      createComponent();
+
+      await findNoteForm().props('saveNote')('/tag v1.0');
+
+      expect(showQuickActionMessages).toHaveBeenCalledWith(status);
+    });
+
+    it('propagates submission failure to the form', async () => {
       store.createLineDiscussion.mockRejectedValue(new Error('fail'));
       createComponent();
 
-      await findNoteForm().props('saveNote')(noteBody);
-
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: SOMETHING_WENT_WRONG,
-        }),
-      );
+      await expect(findNoteForm().props('saveNote')(noteBody)).rejects.toThrow('fail');
     });
   });
 
@@ -296,13 +290,11 @@ describe('NewLineDiscussionForm', () => {
         });
       });
 
-      it('shows alert on draft save failure', async () => {
+      it('propagates draft save failure to the form', async () => {
         store.createDraftLineDiscussion.mockRejectedValue(new Error('fail'));
         createComponent();
-        await findNoteForm().props('saveDraft')('draft text');
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({ message: SOMETHING_WENT_WRONG }),
-        );
+
+        await expect(findNoteForm().props('saveDraft')('draft text')).rejects.toThrow('fail');
       });
     });
 

@@ -27,15 +27,12 @@ describe('ServiceDeskSetting', () => {
   const findAddExternalParticipantsFromCcCheckbox = () =>
     wrapper.findByTestId('add-external-participants-from-cc');
 
-  const createComponent = ({ props = {}, provide = {} } = {}) =>
+  const createComponent = ({ props = {} } = {}) =>
     mountExtended(ServiceDeskSetting, {
       propsData: {
         isEnabled: true,
         isIssueTrackerEnabled: true,
         ...props,
-      },
-      provide: {
-        ...provide,
       },
     });
 

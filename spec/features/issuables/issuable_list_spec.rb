@@ -3,13 +3,16 @@
 require 'spec_helper'
 
 RSpec.describe 'issuable list', :js, feature_category: :planning_views do
-  let(:project) { create(:project, :repository) }
-  let(:user)    { create(:user) }
+  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:user)    { create(:user) }
 
   issuable_types = [:issue, :merge_request]
 
-  before do
+  before_all do
     project.add_member(user, :developer)
+  end
+
+  before do
     sign_in(user)
     issuable_types.each { |type| create_issuables(type) }
   end
@@ -32,7 +35,7 @@ RSpec.describe 'issuable list', :js, feature_category: :planning_views do
 
       visit_issuable_list(issuable_type)
 
-      expect(all('.gl-label-text')[0].text).to have_content('a')
+      expect(first('.gl-label-text').text).to have_content('a')
       expect(all('.gl-label-text')[1].text).to have_content('b')
       expect(all('.gl-label-text')[2].text).to have_content('x')
       expect(all('.gl-label-text')[3].text).to have_content('z')
@@ -77,11 +80,11 @@ RSpec.describe 'issuable list', :js, feature_category: :planning_views do
       create(:award_emoji, :upvote, awardable: issuable)
     end
 
-    if issuable_type == :issue
-      issue = Issue.reorder(:iid).first
-      merge_request = create(:merge_request, :unique_branches, source_project: project)
+    return unless issuable_type == :issue
 
-      create(:merge_requests_closing_issues, issue: issue, merge_request: merge_request)
-    end
+    issue = Issue.reorder(:iid).first
+    merge_request = create(:merge_request, :unique_branches, source_project: project)
+
+    create(:merge_request_issue, issue: issue, merge_request: merge_request)
   end
 end

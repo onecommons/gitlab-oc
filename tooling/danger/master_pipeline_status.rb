@@ -11,6 +11,7 @@ module Tooling
   module Danger
     module MasterPipelineStatus
       STATUS_FILE_PROJECT = 'https://gitlab.com/gitlab-org/quality/engineering-productivity/master-broken-incidents'
+      CI_HEALTH_INCIDENTS_PROJECT = 'https://gitlab.com/gitlab-org/quality/analytics/ci-health-incidents'
       STATUS_FILE_BRANCH = 'master-pipeline-status'
       STATUS_FILE_NAME = 'canonical-gitlab-master-pipeline-status.json'
 
@@ -84,8 +85,8 @@ module Tooling
         The [master pipeline status page](#{status_file_url}) reported failures.
 
         If these jobs fail in your merge request with the same errors, the failures are not caused by your changes.
-        Check for ongoing incidents in the [incident issue tracker](#{STATUS_FILE_PROJECT}/-/issues)
-        or in the `#master-broken` Slack channel.
+        Check for ongoing incidents in [CI Health Incidents](#{CI_HEALTH_INCIDENTS_PROJECT}/-/issues)
+        or in the `#ci-health-incidents` Slack channel.
 
         #{job_list}
 

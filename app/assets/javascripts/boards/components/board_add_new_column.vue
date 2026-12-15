@@ -1,15 +1,10 @@
 <script>
 import produce from 'immer';
 import { debounce } from 'lodash-es';
-import {
-  GlTooltipDirective as GlTooltip,
-  GlButton,
-  GlCollapsibleListbox,
-  GlIcon,
-} from '@gitlab/ui';
+import { GlButton, GlCollapsibleListbox, GlIcon } from '@gitlab/ui';
 import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import BoardAddNewColumnForm from '~/boards/components/board_add_new_column_form.vue';
-import { __, s__ } from '~/locale';
+import { s__ } from '~/locale';
 import { createListMutations, listsQuery, BoardType, ListType } from 'ee_else_ce/boards/constants';
 import boardLabelsQuery from '../graphql/board_labels.query.graphql';
 import { setError } from '../graphql/cache_updates';
@@ -17,18 +12,11 @@ import { getListByTypeId } from '../boards_util';
 
 export default {
   name: 'BoardAddNewColumn',
-  i18n: {
-    value: __('Value'),
-    noResults: __('No matching results'),
-  },
   components: {
     BoardAddNewColumnForm,
     GlButton,
     GlCollapsibleListbox,
     GlIcon,
-  },
-  directives: {
-    GlTooltip,
   },
   inject: ['issuableType', 'fullPath', 'boardType'],
   props: {
@@ -202,7 +190,7 @@ export default {
         :search-placeholder="__('Search labels')"
         :searching="isLabelsLoading"
         :selected="selectedId"
-        :no-results-text="$options.i18n.noResults"
+        :no-results-text="__('No matching results')"
         @select="setSelectedItem"
         @search="onSearch"
         @hidden="onHide"

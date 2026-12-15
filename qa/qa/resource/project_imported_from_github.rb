@@ -5,8 +5,7 @@ module QA
     class ProjectImportedFromGithub < Resource::Project
       # OC Change -- enable_mirroring: the fork pull-mirrors an import by
       # default, and QA has to be able to ask it not to
-      attr_accessor :full_notes_import,
-        :attachments_import,
+      attr_accessor :attachments_import,
         :allow_partial_import,
         :enable_mirroring
 
@@ -24,7 +23,6 @@ module QA
         Page::Project::Import::Github.perform do |import_page|
           import_page.add_personal_access_token(github_personal_access_token)
 
-          import_page.select_advanced_option(:single_endpoint_notes_import) if full_notes_import
           import_page.select_advanced_option(:attachments_import) if attachments_import
 
           import_page.import!(github_repository_path, group.full_path, name)
@@ -65,7 +63,6 @@ module QA
           ci_cd_only: false,
           enable_mirroring: enable_mirroring, # OC Change -- compact drops it, so the server default applies
           optional_stages: {
-            single_endpoint_notes_import: full_notes_import,
             attachments_import: attachments_import
           }
         }.compact

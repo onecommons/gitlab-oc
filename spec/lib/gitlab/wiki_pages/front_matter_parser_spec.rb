@@ -32,7 +32,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
     context 'there is front matter' do
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses the front matter and returns the remaining content without an error' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,
@@ -44,7 +44,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
     context 'there is no content' do
       let(:raw_content) { '' }
 
-      it do
+      it 'returns empty front matter and empty content without an error' do
         is_expected.to have_attributes(
           front_matter: {},
           content: raw_content,
@@ -66,7 +66,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
 
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses only the leading front matter and keeps the embedded block as content' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,
@@ -86,7 +86,7 @@ RSpec.describe Gitlab::WikiPages::FrontMatterParser, feature_category: :wiki do
     context 'default' do
       let(:raw_content) { with_front_matter }
 
-      it do
+      it 'parses the front matter and returns no failure reason' do
         is_expected.to have_attributes(
           front_matter: have_correct_front_matter,
           content: content,

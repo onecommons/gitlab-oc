@@ -137,6 +137,88 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
       end
     end
 
+    context 'when changing feature_flags_minimum_role' do
+      let(:error_message) { 'Changing the feature_flags_minimum_role is not allowed' }
+
+      before do
+        project.add_maintainer(maintainer)
+        project.add_developer(developer)
+        project.add_owner(owner)
+      end
+
+      it 'allows owner to change the setting' do
+        result = update_project(project, owner, feature_flags_minimum_role: 'maintainer')
+
+        expect(result[:status]).to eq(:success)
+        expect(project.reload.feature_flags_minimum_role).to eq('maintainer')
+      end
+
+      it 'allows maintainer to change the setting' do
+        result = update_project(project, maintainer, feature_flags_minimum_role: 'maintainer')
+
+        expect(result[:status]).to eq(:success)
+        expect(project.reload.feature_flags_minimum_role).to eq('maintainer')
+      end
+
+      it 'prevents developer from changing the setting' do
+        result = update_project(project, developer, feature_flags_minimum_role: 'maintainer')
+
+        expect(result[:status]).to eq(:api_error)
+        expect(result[:message]).to include(error_message)
+        expect(project.reload.feature_flags_minimum_role).to eq('developer')
+      end
+
+      it 'does not run the check when the value is unchanged' do
+        result = update_project(project, developer, feature_flags_minimum_role: 'developer')
+
+        expect(result[:status]).to eq(:success)
+      end
+
+      it 'does not run the check when the param is absent' do
+        result = update_project(project, developer, description: 'new description')
+
+        expect(result[:status]).to eq(:success)
+      end
+
+      context 'when maintainer sets a privileged role' do
+        it 'allows maintainer to set the role to owner' do
+          result = update_project(project, maintainer, feature_flags_minimum_role: 'owner')
+
+          expect(result[:status]).to eq(:success)
+        end
+
+        it 'prevents maintainer from undoing the change after self-lockout' do
+          update_project(project, maintainer, feature_flags_minimum_role: 'owner')
+
+          result = update_project(project, maintainer, feature_flags_minimum_role: 'developer')
+
+          expect(result[:status]).to eq(:api_error)
+          expect(result[:message]).to include(error_message)
+        end
+      end
+
+      context 'when the setting is already at a privileged role' do
+        before do
+          project.project_setting.feature_flags_minimum_role_no_one_allowed!
+        end
+
+        it 'prevents maintainer from loosening it' do
+          result = update_project(project, maintainer, feature_flags_minimum_role: 'developer')
+
+          expect(result[:status]).to eq(:api_error)
+          expect(result[:message]).to include(error_message)
+          expect(project.reload.feature_flags_minimum_role).to eq('no_one_allowed')
+        end
+
+        it 'allows owner to loosen it' do
+          result = update_project(project, owner, feature_flags_minimum_role: 'developer')
+
+          expect(result[:status]).to eq(:success)
+          expect(project.reload.feature_flags_minimum_role).to eq('developer')
+        end
+      end
+    end
+
     context 'when changing visibility level' do
       context 'when visibility_level changes to INTERNAL' do
         it 'updates the project to internal' do
@@ -468,7 +550,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
       context 'when repository has an ambiguous branch named "HEAD"' do
         before do
           allow(project.repository.raw).to receive(:write_ref).and_return(false)
-          allow(project.repository).to receive(:branch_names) { %w[fix master main HEAD] }
+          allow(project.repository).to receive(:branch_names).and_return(%w[fix master main HEAD])
         end
 
         it 'returns an error to the user' do
@@ -984,7 +1066,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'does not save the project with an error if the service denies access' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'new-label') { false }
+          .to receive(:access_allowed?).with(user, 'new-label').and_return(false)
 
         result = update_project(project, user, { external_authorization_classification_label: 'new-label' })
 
@@ -994,7 +1076,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'saves the new label if the service allows access' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'new-label') { true }
+          .to receive(:access_allowed?).with(user, 'new-label').and_return(true)
 
         result = update_project(project, user, { external_authorization_classification_label: 'new-label' })
 
@@ -1004,7 +1086,7 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
       it 'checks the default label when the classification label was cleared' do
         expect(::Gitlab::ExternalAuthorization)
-          .to receive(:access_allowed?).with(user, 'default_label') { true }
+          .to receive(:access_allowed?).with(user, 'default_label').and_return(true)
 
         update_project(project, user, { external_authorization_classification_label: '' })
 
@@ -1103,6 +1185,18 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
 
         expect(result[:status]).to eq(:success)
         expect(project.topic_list).to eq(%w[tag_list])
+      end
+
+      it 'returns the error of a topic that cannot be created', :aggregate_failures do
+        create(:topic, name: 'bx::code::c', slug: 'bxcodec', organization: project.organization)
+
+        result = update_project(project, user, { topics: 'topic1, bx::code::c++' })
+
+        expect(result).to eq(
+          status: :error,
+          message: "Topics 'bx::code::c++' is invalid: Slug has already been taken"
+        )
+        expect(project.reload.topic_list).to eq(%w[topic1 topic2])
       end
     end
 
@@ -1518,6 +1612,9 @@ RSpec.describe Projects::UpdateService, feature_category: :groups_and_projects d
     subject { described_class.new(project, user).run_auto_devops_pipeline? }
 
     context 'when master contains a .gitlab-ci.yml file' do
+      let(:user) { build_stubbed(:user) }
+      let(:project) { build_stubbed(:project, creator: user, namespace: user.namespace) }
+
       before do
         allow(project).to receive(:has_ci_config_file?).and_return(true)
       end

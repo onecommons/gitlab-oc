@@ -109,6 +109,37 @@ describe('DiffLineDiscussions', () => {
       getDiscussionWrapper().dispatchEvent(new MouseEvent('mouseleave'));
       expect(wrapper.emitted('clear-highlight')).toHaveLength(1);
     });
+
+    describe.each`
+      type            | discussion                                                                    | component
+      ${'form'}       | ${{ id: 'form-1', isForm: true, position: { old_line: '1', new_line: '1' } }} | ${NewLineDiscussionForm}
+      ${'discussion'} | ${createDiscussion({ position: { old_line: '1', new_line: '1' } })}           | ${DiffDiscussions}
+      ${'draft'}      | ${createDraft({ position: { old_line: '1', new_line: '1' } })}                | ${DraftNote}
+    `('focus within a $type', ({ discussion, component }) => {
+      const range = {
+        start: { old_line: '1', new_line: '1' },
+        end: { old_line: '1', new_line: '1' },
+      };
+      const getWrapper = () => wrapper.findComponent(component).element.parentElement;
+
+      beforeEach(() => {
+        createComponent([discussion]);
+      });
+
+      it('exposes the line range as a focus highlight', () => {
+        expect(JSON.parse(getWrapper().dataset.focusHighlight)).toEqual(range);
+      });
+
+      it('emits highlight on focusin', () => {
+        getWrapper().dispatchEvent(new FocusEvent('focusin'));
+        expect(wrapper.emitted('highlight')).toEqual([[range]]);
+      });
+
+      it('emits clear-highlight on focusout', () => {
+        getWrapper().dispatchEvent(new FocusEvent('focusout'));
+        expect(wrapper.emitted('clear-highlight')).toHaveLength(1);
+      });
+    });
   });
 
   describe('start another thread', () => {

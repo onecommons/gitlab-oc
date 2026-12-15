@@ -1,8 +1,9 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Export issues to CSV
+description: Export issues to a CSV file emailed to you for offline analysis, reporting, or importing into other systems.
 ---
 
 {{< details >}}
@@ -103,6 +104,7 @@ The following columns are included in the CSV file.
 | Time Estimate     | [Time estimate](../time_tracking.md#estimates) in seconds |
 | Time Spent        | [Time spent](../time_tracking.md#time-spent) in seconds |
 | Weight            | Issue weight |
+{.sortable}
 
 ## Troubleshooting
 

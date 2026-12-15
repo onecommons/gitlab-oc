@@ -22,6 +22,10 @@ module Atlassian
       # multi-megabyte payloads on every scheduled sync.
       REQUEST_BODY_LOG_LIMIT = 10_000
 
+      # Jira echoes every unknown key, up to ISSUE_KEYS_LIMIT per entity, so a
+      # first project sync could log thousands of them.
+      UNKNOWN_ISSUE_KEYS_LOG_LIMIT = 100
+
       AssociationsTruncatedError = Class.new(StandardError)
       IssueKeysTruncatedError = Class.new(StandardError)
 
@@ -175,8 +179,9 @@ module Atlassian
 
       def post(path, payload)
         uri = build_uri(path)
+        body = PayloadSanitizer.sanitize(metadata.merge(payload))
 
-        Integrations::Clients::HTTP.post(uri, headers: headers(uri), body: metadata.merge(payload).to_json)
+        Integrations::Clients::HTTP.post(uri, headers: headers(uri), body: body.to_json)
       end
 
       def delete(path)
@@ -250,7 +255,8 @@ module Atlassian
       # `unknownIssueKeys` is intentionally not treated as an error: it is a
       # normal occurrence (for example a commit referencing another project's
       # ticket) and surfacing it would log routine syncs at error level and
-      # attach the full repository payload to the logs.
+      # attach the full repository payload to the logs. It is still returned,
+      # with accepted entity counts, so dropped entities show at info level.
       def dev_info_errors(data, response)
         data = {} unless data.is_a?(Hash)
         messages = []
@@ -277,7 +283,25 @@ module Atlassian
         # avoid logging the full repository payload (commit messages, author
         # emails, file paths) on every successful sync.
         result['requestBody'] = request_body_schema(response) if messages.present?
+
+        unknown_issue_keys = data['unknownIssueKeys']
+        if unknown_issue_keys.is_a?(Array) && unknown_issue_keys.any?
+          result['unknownIssueKeys'] = unknown_issue_keys.first(UNKNOWN_ISSUE_KEYS_LOG_LIMIT)
+          result['unknownIssueKeysCount'] = unknown_issue_keys.size
+        end
+
+        accepted_entities = data['acceptedDevinfoEntities']
+        result['acceptedEntities'] = accepted_entity_counts(accepted_entities) if accepted_entities.is_a?(Hash)
+
         result
+      end
+
+      def accepted_entity_counts(accepted_entities)
+        %w[commits branches pullRequests].index_with do |type|
+          accepted_entities.each_value.sum do |repo|
+            repo.is_a?(Hash) && repo[type].is_a?(Array) ? repo[type].size : 0
+          end
+        end
       end
 
       def errors(data, key, response)

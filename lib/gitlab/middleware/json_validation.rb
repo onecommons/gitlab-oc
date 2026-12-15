@@ -16,6 +16,10 @@ module Gitlab
         \A/api/v4/projects/[^/]+/ai_agent/audit_events\z
       }xi
 
+      AI_AGENTS_TOOL_CALL_EVALUATION_PATH = %r{
+        \A/api/v4/projects/[^/]+/ai_agent/tool_call_evaluations\z
+      }xi
+
       COLLECT_EVENTS_PATH = %r{
         \A/-/collect_events\z
       }xi
@@ -74,6 +78,13 @@ module Gitlab
         )/protected_tags(?:/[^/]+)?\z
       }xi
 
+      GITHUB_OAUTH_WEBHOOK_PATH = %r{
+        \A/api/v4/projects/
+        (?<id>
+        [a-zA-Z0-9%-._]{1,255}
+        )/github/webhooks\z
+      }xi
+
       DEFAULT_LIMITS = {
         # Rack::Utils uses a depth of 32 by default
         max_depth: ENV.fetch('GITLAB_JSON_MAX_DEPTH', 32).to_i,
@@ -97,14 +108,23 @@ module Gitlab
             max_json_size_bytes: 10.megabytes
           })
         },
-        # Stricter limits for AI agent audit events endpoint
+        # Stricter limits for AI agent audit events endpoint. max_total_elements allows
+        # about 100 elements for each of the 500 events in a batch.
         {
           regex: AI_AGENTS_AUDIT_EVENT_PATH,
           methods: %i[post],
           limits: DEFAULT_LIMITS.merge({
             max_array_size: 500,
-            max_total_elements: 5000,
+            max_total_elements: 50_000,
             max_json_size_bytes: 5.megabytes
+          })
+        },
+        # The tool call gate denies commands over 65,536 characters, so 1 MB leaves room for JSON escaping
+        {
+          regex: AI_AGENTS_TOOL_CALL_EVALUATION_PATH,
+          methods: %i[post],
+          limits: DEFAULT_LIMITS.merge({
+            max_json_size_bytes: 1.megabyte
           })
         },
         # The application setting max_terraform_state_size_bytes limits this file size already
@@ -230,6 +250,16 @@ module Gitlab
             max_json_size_bytes: 1.megabyte,
             mode: :enforced
           }
+        },
+        # GitHub OAuth webhook receiver - GitHub caps delivery payloads at 25MB.
+        # This bound must run here, before the request reaches the project
+        # lookup, so an oversize body gets the same 400 regardless of project.
+        {
+          regex: GITHUB_OAUTH_WEBHOOK_PATH,
+          methods: %i[post],
+          limits: DEFAULT_LIMITS.merge({
+            max_json_size_bytes: 25.megabytes
+          })
         }
       ].freeze
 

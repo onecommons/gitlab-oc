@@ -10,9 +10,9 @@ import Component from '~/packages_and_registries/container_registry/explorer/com
 import {
   ROW_SCHEDULED_FOR_DELETION,
   LIST_DELETE_BUTTON_DISABLED,
+  LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
   REMOVE_REPOSITORY_LABEL,
   IMAGE_DELETE_SCHEDULED_STATUS,
-  IMAGE_MIGRATING_STATE,
   SCHEDULED_STATUS,
   COPY_IMAGE_PATH_TITLE,
 } from '~/packages_and_registries/container_registry/explorer/constants';
@@ -37,7 +37,7 @@ describe('Image List Row', () => {
   const findPublishMessage = () => wrapper.findComponent(PublishMessage);
   const findProtectedBadge = () => wrapper.findComponent(ProtectedBadge);
 
-  const mountComponent = ({ props = {}, config = {}, provide = {} } = {}) => {
+  const mountComponent = ({ props = {}, config = {} } = {}) => {
     wrapper = shallowMountExtended(Component, {
       stubs: {
         RouterLink,
@@ -51,7 +51,6 @@ describe('Image List Row', () => {
         ...props,
       },
       provide: {
-        ...provide,
         config: {
           ...config,
         },
@@ -206,10 +205,39 @@ describe('Image List Row', () => {
       },
     );
 
-    it('is disabled when migrationState is importing', () => {
-      mountComponent({ props: { item: { ...item, migrationState: IMAGE_MIGRATING_STATE } } });
+    describe('when the project is archived', () => {
+      const mountArchived = (archiveProject, isSelfArchived = true) =>
+        mountComponent({
+          props: {
+            item: {
+              ...item,
+              project: { ...item.project, isSelfArchived, userPermissions: { archiveProject } },
+              userPermissions: { destroyContainerRepository: false },
+            },
+          },
+        });
 
-      expect(findDeleteBtn().props('disabled')).toBe(true);
+      it('tells the user to unarchive the project when they can unarchive it', () => {
+        mountArchived(true);
+
+        expect(findDeleteBtn().props()).toMatchObject({
+          disabled: true,
+          tooltipDisabled: false,
+          tooltipTitle: LIST_DELETE_BUTTON_DISABLED_FOR_ARCHIVED,
+        });
+      });
+
+      it('shows the default message when they cannot unarchive it', () => {
+        mountArchived(false);
+
+        expect(findDeleteBtn().props('tooltipTitle')).toBe(LIST_DELETE_BUTTON_DISABLED);
+      });
+
+      it('shows the default message when only a parent group is archived', () => {
+        mountArchived(true, false);
+
+        expect(findDeleteBtn().props('tooltipTitle')).toBe(LIST_DELETE_BUTTON_DISABLED);
+      });
     });
   });
 
@@ -269,7 +297,7 @@ describe('Image List Row', () => {
       expect(findPublishMessage().props()).toStrictEqual({
         author: '',
         projectName: 'gitlab-test',
-        projectUrl: 'http://localhost:3000/gitlab-org/gitlab-test',
+        projectUrl: '/gitlab-org/gitlab-test',
         publishDate: item.createdAt,
       });
     });

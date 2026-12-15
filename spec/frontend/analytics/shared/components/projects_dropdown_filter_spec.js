@@ -41,7 +41,7 @@ let spyQuery;
 describe('ProjectsDropdownFilter component', () => {
   let wrapper;
 
-  const createComponent = ({ mountFn = shallowMountExtended, props = {}, stubs = {} } = {}) => {
+  const createComponent = ({ mountFn = shallowMountExtended, props = {} } = {}) => {
     spyQuery = defaultMocks.$apollo.query;
     wrapper = mountFn(ProjectsDropdownFilter, {
       mocks: { ...defaultMocks },
@@ -53,7 +53,6 @@ describe('ProjectsDropdownFilter component', () => {
       stubs: {
         GlButton,
         GlCollapsibleListbox,
-        ...stubs,
       },
     });
   };

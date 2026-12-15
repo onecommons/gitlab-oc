@@ -70,6 +70,44 @@ describe('line highlighting adapter', () => {
     expect(getHighlightedRows()).toHaveLength(0);
   });
 
+  describe('when a form with a focus highlight is focused', () => {
+    const focusRange = {
+      start: { old_line: 1, new_line: null },
+      end: { old_line: 1, new_line: null },
+    };
+    const hoverRange = {
+      start: { old_line: 2, new_line: null },
+      end: { old_line: 2, new_line: null },
+    };
+    const getHighlightedLineNumbers = () =>
+      [...getHighlightedRows()].map(
+        (row) => row.querySelector('[data-line-number]').dataset.lineNumber,
+      );
+
+    const addFocusedForm = (parent) => {
+      const form = document.createElement('div');
+      form.dataset.focusHighlight = JSON.stringify(focusRange);
+      const textarea = document.createElement('textarea');
+      form.appendChild(textarea);
+      parent.appendChild(form);
+      textarea.focus();
+    };
+
+    it('restores the focused form highlight on clear', () => {
+      addFocusedForm(getDiffFile().diffElement);
+      getDiffFile().trigger('HIGHLIGHT_LINES', hoverRange);
+      getDiffFile().trigger('CLEAR_HIGHLIGHT');
+      expect(getHighlightedLineNumbers()).toEqual(['1']);
+    });
+
+    it('clears highlight when the focused form is in another file', () => {
+      addFocusedForm(document.body);
+      getDiffFile().trigger('HIGHLIGHT_LINES', hoverRange);
+      getDiffFile().trigger('CLEAR_HIGHLIGHT');
+      expect(getHighlightedRows()).toHaveLength(0);
+    });
+  });
+
   it('highlights a line by new_line position', () => {
     const range = { start: { old_line: null, new_line: 1 }, end: { old_line: null, new_line: 1 } };
     getDiffFile().trigger('HIGHLIGHT_LINES', range);

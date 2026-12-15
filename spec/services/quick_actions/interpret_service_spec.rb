@@ -35,6 +35,24 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
     project.add_developer(current_user)
   end
 
+  shared_context 'with a notes_create limit of 5' do
+    let(:throttled_message) do
+      format(_('Too many notes have been created. Try again in %{seconds} seconds.'), seconds: 60)
+    end
+
+    before do
+      stub_application_setting(notes_create_limit: 5)
+    end
+
+    def create_drafts(count)
+      create_list(:draft_note, count, merge_request: merge_request, author: developer)
+    end
+
+    def fill_rate_limit(cost = 5)
+      Gitlab::ApplicationRateLimiter.throttled?(:notes_create, scope: { user: developer }, cost: cost)
+    end
+  end
+
   describe '#execute' do
     let_it_be(:work_item) { create(:work_item, :task, project: project) }
     let(:merge_request) { create(:merge_request, source_project: project) }
@@ -215,7 +233,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
     end
 
     shared_examples 'multiple unlabel command' do
-      it 'fetches label ids and populates remove_label_ids if content contains  mutiple /unlabel' do
+      it 'fetches label ids and populates remove_label_ids if content contains mutiple /unlabel' do
         issuable.update!(label_ids: [inprogress.id, bug.id]) # populate the label
         _, updates, _ = service.execute(content, issuable)
 
@@ -363,10 +381,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
       it 'returns the draft message' do
         _, _, message = service.execute(content, issuable)
-        translated_string = _("Marked this %{issuable_to_ability_name_humanize} as a draft.")
-        formatted_message = format(translated_string, issuable_to_ability_name_humanize: issuable.to_ability_name.humanize(capitalize: false).to_s)
 
-        expect(message).to eq(formatted_message)
+        expect(message).to eq(_('Marked as draft. Can only be merged when marked as ready.'))
       end
     end
 
@@ -391,10 +407,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       it 'returns the ready message' do
         issuable.update!(title: issuable.draft_title)
         _, _, message = service.execute(content, issuable)
-        translated_string = _("Marked this %{issuable_to_ability_name_humanize} as ready.")
-        formatted_message = format(translated_string, issuable_to_ability_name_humanize: issuable.to_ability_name.humanize(capitalize: false).to_s)
 
-        expect(message).to eq(formatted_message)
+        expect(message).to eq(_('Marked as ready. Merging is now allowed.'))
       end
     end
 
@@ -648,7 +662,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         inreview_label # populate this label
         _, updates, _ = service.execute(content, issuable)
 
-        expect(updates[:add_label_ids]).to match_array([inreview_label.id, todo_label.id])
+        expect(updates[:add_label_ids]).to match_array(expected_label_ids)
 
         if source_issuable.milestone
           expect(updates[:milestone_id]).to eq(source_issuable.milestone.id)
@@ -658,11 +672,9 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       end
 
       it 'returns the copy metadata message' do
-        _, _, message = service.execute("/copy_metadata #{source_issuable.to_reference}", issuable)
-        translated_string = _("Copied labels and milestone from %{source_issuable_to_reference}.")
-        formatted_message = format(translated_string, source_issuable_to_reference: source_issuable.to_reference.to_s)
+        _, _, message = service.execute(content, issuable)
 
-        expect(message).to eq(formatted_message)
+        expect(message).to eq(expected_message)
       end
     end
 
@@ -867,6 +879,34 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
         it 'is not part of the available commands' do
           expect(service.available_commands(issuable)).not_to include(a_hash_including(name: :confidential))
+        end
+      end
+    end
+
+    shared_examples 'internal_note command' do
+      it 'sets the internal update if content contains /internal_note' do
+        _, updates, _ = service.execute(content, issuable)
+
+        expect(updates).to eq(internal_note: true)
+      end
+
+      it 'returns the internal note message' do
+        _, _, message = service.execute(content, issuable)
+
+        expect(message).to eq(_('Made this comment an internal note.'))
+      end
+
+      context 'when the user cannot mark notes as internal' do
+        let(:service) { described_class.new(container: project, current_user: create(:user)) }
+
+        it 'does not set the internal update' do
+          _, updates, _ = service.execute(content, issuable)
+
+          expect(updates).to be_empty
+        end
+
+        it 'is not part of the available commands' do
+          expect(service.available_commands(issuable)).not_to include(a_hash_including(name: :internal_note))
         end
       end
     end
@@ -1077,6 +1117,100 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       let(:issuable) { merge_request }
     end
 
+    context 'rebase command' do
+      let(:merge_request) { create(:merge_request, source_project: repository_project) }
+      let(:service) { described_class.new(container: repository_project, current_user: developer) }
+      let(:content) { '/rebase' }
+
+      it 'schedules a rebase' do
+        _, updates, message = service.execute(content, merge_request)
+
+        expect(updates).to eq(rebase: true)
+        expect(message).to eq("Scheduled a rebase of branch #{merge_request.source_branch}.")
+      end
+
+      context 'when the user is over the rebase rate limit' do
+        before do
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:merge_requests_rebase, scope: { user: developer })
+            .and_return(true)
+        end
+
+        it_behaves_like 'failed command', 'Too many rebases have been requested. Try again later.' do
+          let(:issuable) { merge_request }
+        end
+
+        context 'when merge_requests_rebase_rate_limit is disabled' do
+          before do
+            stub_feature_flags(merge_requests_rebase_rate_limit: false)
+          end
+
+          it 'schedules a rebase' do
+            _, updates, message = service.execute(content, merge_request)
+
+            expect(updates).to eq(rebase: true)
+            expect(message).to eq("Scheduled a rebase of branch #{merge_request.source_branch}.")
+          end
+        end
+      end
+
+      context 'when the merge request is closed' do
+        before do
+          merge_request.close!
+        end
+
+        it_behaves_like 'failed command', 'Could not apply rebase command.' do
+          let(:issuable) { merge_request }
+        end
+      end
+
+      context 'when the current user cannot push to the source branch' do
+        let(:service) do
+          described_class.new(container: repository_project, current_user: create(:user, guest_of: repository_project))
+        end
+
+        it_behaves_like 'failed command', 'Could not apply rebase command.' do
+          let(:issuable) { merge_request }
+        end
+      end
+
+      context 'when the source branch is protected from force push', :clean_gitlab_redis_cache do
+        before do
+          create(:protected_branch, :developers_can_push,
+            project: Project.find(repository_project.id), name: merge_request.source_branch, allow_force_push: false)
+          # The shared project caches its protected branches, so load a fresh one
+          merge_request.reload
+        end
+
+        it_behaves_like 'failed command', Gitlab::QuickActions::MergeRequestActions::REBASE_FAILURE_PROTECTED_BRANCH do
+          let(:issuable) { merge_request }
+        end
+      end
+
+      context 'when the merge request cannot be merged' do
+        let(:merge_request) do
+          create(:merge_request, source_project: repository_project, merge_status: :cannot_be_merged)
+        end
+
+        it_behaves_like 'failed command', Gitlab::QuickActions::MergeRequestActions::REBASE_FAILURE_UNMERGEABLE do
+          let(:issuable) { merge_request }
+        end
+      end
+
+      context 'when a rebase is in progress', :clean_gitlab_redis_queues_metadata do
+        before do
+          jid = SecureRandom.hex
+          merge_request.update!(rebase_jid: jid)
+          Gitlab::SidekiqStatus.set(jid)
+        end
+
+        it_behaves_like 'failed command', Gitlab::QuickActions::MergeRequestActions::REBASE_FAILURE_REBASE_IN_PROGRESS do
+          let(:issuable) { merge_request }
+        end
+      end
+    end
+
     context 'merge command' do
       let(:merge_request) { create(:merge_request, source_project: repository_project) }
       let(:service) do
@@ -1105,7 +1239,20 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       end
 
       context 'can not be merged when logged user does not have permissions' do
-        let(:service) { described_class.new(container: project, current_user: create(:user)) }
+        let(:service) do
+          described_class.new(container: project, current_user: create(:user, guest_of: repository_project))
+        end
+
+        it_behaves_like 'failed command', 'Could not apply merge command.' do
+          let(:content) { "/merge" }
+          let(:issuable) { merge_request }
+        end
+      end
+
+      context 'when the source branch does not exist' do
+        before do
+          merge_request.update!(source_branch: 'missing-branch')
+        end
 
         it_behaves_like 'failed command', 'Could not apply merge command.' do
           let(:content) { "/merge" }
@@ -1145,7 +1292,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         end
       end
 
-      context 'non persisted merge request  cant be merged' do
+      context 'non persisted merge request cant be merged' do
         it_behaves_like 'failed command', 'Could not apply merge command.' do
           let(:content) { "/merge" }
           let(:issuable) { build(:merge_request) }
@@ -1694,6 +1841,28 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       let(:issuable) { merge_request }
     end
 
+    context 'when merge request is not persisted' do
+      let(:merge_request) { build(:merge_request, source_project: project) }
+
+      it 'populates remove_label_ids if content contains /unlabel' do
+        _, updates, _ = service.execute(%(/unlabel ~"#{inprogress.title}"), merge_request)
+
+        expect(updates).to eq(remove_label_ids: [inprogress.id])
+      end
+
+      it 'populates label_ids: [] if content contains /unlabel with no arguments' do
+        _, updates, _ = service.execute('/unlabel', merge_request)
+
+        expect(updates).to eq(label_ids: [])
+      end
+
+      it 'populates label_ids if content contains /relabel' do
+        _, updates, _ = service.execute(%(/relabel ~"#{inprogress.title}"), merge_request)
+
+        expect(updates).to eq(label_ids: [inprogress.id])
+      end
+    end
+
     it_behaves_like 'done command' do
       let(:content) { '/done' }
       let(:issuable) { issue }
@@ -1936,12 +2105,67 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         let(:issuable) { create(:incident, project: project) }
       end
 
+      it_behaves_like 'confidential command' do
+        let(:content) { '/confidential' }
+        let(:issuable) { create(:work_item, :ticket, project: project) }
+      end
+
       context 'when non-member is creating a new issue' do
         let(:service) { described_class.new(container: project, current_user: create(:user)) }
 
         it_behaves_like 'confidential command' do
           let(:content) { '/confidential' }
           let(:issuable) { build(:issue, project: project) }
+        end
+      end
+    end
+
+    context '/internal_note' do
+      it_behaves_like 'internal_note command' do
+        let(:content) { '/internal_note' }
+        let(:issuable) { issue }
+      end
+
+      it_behaves_like 'internal_note command' do
+        let_it_be(:work_item, freeze: false) { create(:work_item, project: project) }
+        let(:content) { '/internal_note' }
+        let(:issuable) { work_item }
+      end
+
+      it_behaves_like 'internal_note command' do
+        let(:content) { '/internal_note' }
+        let(:issuable) { merge_request }
+      end
+
+      it_behaves_like 'internal_note command' do
+        let_it_be(:task, freeze: false) { create(:work_item, :task, project: project) }
+        let(:content) { '/internal_note' }
+        let(:issuable) { task }
+      end
+
+      it_behaves_like 'internal_note command' do
+        let_it_be(:incident, freeze: false) { create(:work_item, :incident, project: project) }
+        let(:content) { '/internal_note' }
+        let(:issuable) { incident }
+      end
+
+      it_behaves_like 'internal_note command' do
+        let_it_be(:ticket, freeze: false) { create(:work_item, :ticket, project: project) }
+        let(:content) { '/internal_note' }
+        let(:issuable) { ticket }
+      end
+
+      context 'when the target is not persisted' do
+        let(:issuable) { build(:issue, project: project, work_item_type: nil) }
+
+        it 'is not part of the available commands' do
+          expect(service.available_commands(issuable)).not_to include(a_hash_including(name: :internal_note))
+        end
+
+        it 'does not set the internal update' do
+          _, updates, _ = service.execute('/internal_note', issuable)
+
+          expect(updates).to be_empty
         end
       end
     end
@@ -2054,6 +2278,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
         let(:content) { "/copy_metadata #{source_issuable.to_reference}" }
         let(:issuable) { build(:issue, project: project) }
+        let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+        let(:expected_message) { "Copied labels from #{source_issuable.to_reference}." }
       end
 
       it_behaves_like 'copy_metadata command' do
@@ -2061,6 +2287,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
         let(:content) { "/copy_metadata #{source_issuable.to_reference}" }
         let(:issuable) { issue }
+        let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+        let(:expected_message) { "Copied labels from #{source_issuable.to_reference}." }
       end
 
       context "when a work item type issue is passed" do
@@ -2073,6 +2301,9 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
               wi.labels << [todo_label, inreview_label]
             end
           end
+
+          let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+          let(:expected_message) { "Copied labels and milestone from #{source_issuable.to_reference}." }
         end
 
         it_behaves_like 'failed command' do
@@ -2091,6 +2322,30 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
           let(:content) { "/copy_metadata #{source_issuable.to_reference(project)}" }
           let(:issuable) { issue }
+          let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+          let(:expected_message) { "Copied labels and milestone from #{source_issuable.to_reference}." }
+        end
+      end
+
+      context 'when source issuable has milestone only (no labels)' do
+        it_behaves_like 'copy_metadata command' do
+          let(:source_issuable) { create(:issue, project: project, milestone: milestone) }
+
+          let(:content) { "/copy_metadata #{source_issuable.to_reference}" }
+          let(:issuable) { issue }
+          let(:expected_label_ids) { [] }
+          let(:expected_message) { "Copied milestone from #{source_issuable.to_reference}." }
+        end
+      end
+
+      context 'when source issuable has neither labels nor milestone' do
+        it_behaves_like 'copy_metadata command' do
+          let(:source_issuable) { create(:issue, project: project) }
+
+          let(:content) { "/copy_metadata #{source_issuable.to_reference}" }
+          let(:issuable) { issue }
+          let(:expected_label_ids) { [] }
+          let(:expected_message) { "No labels or milestone to copy from #{source_issuable.to_reference}." }
         end
       end
 
@@ -2102,6 +2357,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
           let(:content) { "/copy_metadata #{source_issuable.to_reference} #{other_source_issuable.to_reference}" }
           let(:issuable) { issue }
+          let(:expected_label_ids) { [inreview_label.id, todo_label.id] }
+          let(:expected_message) { "Copied labels from #{source_issuable.to_reference}." }
         end
       end
 
@@ -2361,7 +2618,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
           end
         end
 
-        context 'ignores non-existing / invalid  emojis' do
+        context 'ignores non-existing / invalid emojis' do
           it_behaves_like 'failed command' do
             let(:content) { "#{command} noop" }
             let(:issuable) { issue }
@@ -2643,7 +2900,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       end
     end
 
-    context 'submit_review command' do
+    shared_examples 'submit_review command' do |approval_service_args|
       using RSpec::Parameterized::TableSyntax
 
       where(:note) do
@@ -2665,13 +2922,31 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         end
       end
 
+      context 'when only some draft notes are published' do
+        let!(:draft_note) { create(:draft_note, merge_request: merge_request, author: developer) }
+
+        it 'reports the review as submitted' do
+          allow_next_instance_of(DraftNotes::PublishService) do |service|
+            allow(service).to receive(:execute).and_return(
+              status: :success, review_id: 1, summary_note_id: nil,
+              unpublished_drafts: [{ id: draft_note.id, errors: ["Line code can't be blank"] }]
+            )
+          end
+
+          _, _, message = service.execute('/submit_review', merge_request)
+
+          expect(message).to eq(_('Submitted the current review.'))
+        end
+      end
+
       context 'when parameters are passed' do
         context 'with approve parameter' do
           it 'calls MergeRequests::ApprovalService service' do
             expect_next_instance_of(
-              MergeRequests::ApprovalService, project: merge_request.project, current_user: current_user
+              MergeRequests::ApprovalService,
+              project: merge_request.project, current_user: current_user, **approval_service_args
             ) do |service|
-              expect(service).to receive(:execute).with(merge_request).and_return(true)
+              expect(service).to receive(:execute).with(merge_request).and_return(ServiceResponse.success)
             end
 
             _, _, message = service.execute('/submit_review approve', merge_request)
@@ -2681,15 +2956,51 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
           it 'adds error message when approval service fails' do
             expect_next_instance_of(
-              MergeRequests::ApprovalService, project: merge_request.project, current_user: current_user
+              MergeRequests::ApprovalService,
+              project: merge_request.project, current_user: current_user, **approval_service_args
             ) do |service|
-              expect(service).to receive(:execute).with(merge_request).and_return(false)
+              expect(service).to receive(:execute).with(merge_request)
+                .and_return(ServiceResponse.error(message: 'Nope', reason: :not_eligible))
+            end
+
+            expect_next_instance_of(
+              MergeRequests::UpdateReviewerStateService, project: merge_request.project, current_user: current_user
+            ) do |service|
+              expect(service).to receive(:execute).with(merge_request, 'reviewed').and_return({ status: :success })
+            end
+
+            _, _, message = service.execute('/submit_review approve', merge_request)
+
+            expect(message).to eq(
+              "#{_('Submitted the current review.')} #{_('Failed to approve the current merge request.')} " \
+                "#{_("You can't approve this merge request, so your review was submitted as a comment.")}"
+            )
+          end
+
+          it 'only reports the failed approval when the reviewed fallback fails' do
+            expect_next_instance_of(MergeRequests::ApprovalService) do |service|
+              expect(service).to receive(:execute)
+                .and_return(ServiceResponse.error(message: 'Nope', reason: :not_eligible))
+            end
+
+            expect_next_instance_of(MergeRequests::UpdateReviewerStateService) do |service|
+              expect(service).to receive(:execute).with(merge_request, 'reviewed').and_return({ status: :error })
             end
 
             _, _, message = service.execute('/submit_review approve', merge_request)
 
             expect(message).to eq(_('Submitted the current review. Failed to approve the current merge request.'))
           end
+        end
+
+        it 'returns the publish error when the review cannot be published' do
+          expect_next_instance_of(DraftNotes::PublishService) do |service|
+            expect(service).to receive(:execute).and_return({ status: :error, message: 'Publish failed.' })
+          end
+
+          _, _, message = service.execute('/submit_review', merge_request)
+
+          expect(message).to eq('Publish failed.')
         end
 
         context 'with review state parameter' do
@@ -2712,16 +3023,124 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
           it 'calls MergeRequests::UpdateReviewerStateService service' do
             expect_next_instance_of(
-              MergeRequests::UpdateReviewerStateService, project: merge_request.project, current_user: current_user
+              MergeRequests::UpdateReviewerStateService,
+              project: merge_request.project, current_user: current_user, fall_back_to_reviewed: true
             ) do |service|
               expect(service).to receive(:execute).with(merge_request, 'requested_changes')
+                .and_return({ status: :success })
             end
 
             _, _, message = service.execute('/submit_review requested_changes', merge_request)
 
             expect(message).to eq(_('Submitted the current review.'))
           end
+
+          it 'submits the review as reviewed when the reviewer cannot approve', :aggregate_failures do
+            reporter = create(:user, reporter_of: project)
+            merge_request.reviewers << reporter
+
+            _, _, message = described_class.new(container: project, current_user: reporter)
+              .execute('/submit_review requested_changes', merge_request)
+
+            expect(message).to eq(
+              "#{_('Submitted the current review.')} " \
+                "#{_('You must be able to approve this merge request to request changes.')}"
+            )
+            expect(merge_request.find_reviewer(reporter)).to be_reviewed
+          end
+
+          it 'does not set the approved state without approving' do
+            expect(MergeRequests::UpdateReviewerStateService).not_to receive(:new)
+
+            service.execute('/submit_review approved', merge_request)
+          end
         end
+      end
+
+      context 'with the notes_create rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        include_context 'with a notes_create limit of 5'
+
+        def submit_review(content = '/submit_review', params: {})
+          described_class.new(container: container, current_user: current_user, params: params)
+            .execute(content, merge_request)
+        end
+
+        it 'counts each pending draft against the limit', :aggregate_failures do
+          create_drafts(3)
+          expect(submit_review[2]).to eq(_('Submitted the current review.'))
+
+          create_drafts(3)
+
+          expect(submit_review[2]).to eq(throttled_message)
+          expect(merge_request.draft_notes.count).to eq(3)
+        end
+
+        it 'publishes a review larger than the limit when only the command note was counted' do
+          fill_rate_limit(1)
+          create_drafts(7)
+
+          expect { submit_review }.to change { DraftNote.count }.by(-7)
+        end
+
+        it 'still counts the drafts when the limit is 1', :aggregate_failures do
+          stub_application_setting(notes_create_limit: 1)
+          fill_rate_limit(1)
+          create_drafts(2)
+
+          expect(submit_review[2]).to eq(throttled_message)
+          expect(merge_request.draft_notes.count).to eq(2)
+        end
+
+        context 'when the user is over the limit' do
+          before do
+            fill_rate_limit
+            create_drafts(1)
+          end
+
+          it 'does not approve the merge request' do
+            expect(MergeRequests::ApprovalService).not_to receive(:new)
+
+            expect(submit_review('/submit_review approve')[2]).to eq(throttled_message)
+          end
+
+          it 'does not change the reviewer state' do
+            expect(MergeRequests::UpdateReviewerStateService).not_to receive(:new)
+
+            expect(submit_review('/submit_review requested_changes')[2]).to eq(throttled_message)
+          end
+
+          it 'publishes the review for a user in the allowlist' do
+            stub_application_setting(notes_create_limit_allowlist: [developer.username])
+
+            expect { submit_review }.to change { DraftNote.count }.by(-1)
+          end
+        end
+
+        it 'does not count a review published from the review drawer' do
+          create_drafts(1)
+
+          expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:notes_create, anything)
+
+          submit_review(params: { review_id: 1 })
+        end
+
+        it 'submits a review without drafts when the user is over the limit' do
+          fill_rate_limit
+
+          expect(submit_review[2]).to eq(_('Submitted the current review.'))
+        end
+      end
+    end
+
+    context 'submit_review command' do
+      it_behaves_like 'submit_review command', { params: {} }
+
+      context 'with ordered_review_decisions disabled' do
+        before do
+          stub_feature_flags(ordered_review_decisions: false)
+        end
+
+        it_behaves_like 'submit_review command', {}
       end
     end
 
@@ -2850,6 +3269,10 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
 
     describe 'add_email command' do
       let_it_be(:issuable, freeze: false) { issue }
+
+      before do
+        allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+      end
 
       shared_examples 'command available' do
         it 'is not part of the available commands' do
@@ -2986,11 +3409,19 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       context 'when issuable is a work item of type task' do
         let(:issuable) { create(:work_item, :task, project: project) }
 
-        it_behaves_like 'command not available'
+        it_behaves_like 'command available'
       end
 
       context 'with non-persisted issue' do
         let(:issuable) { build(:issue) }
+
+        it_behaves_like 'command not available'
+      end
+
+      context 'when Service Desk is disabled for the project' do
+        before do
+          allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(false)
+        end
 
         it_behaves_like 'command not available'
       end
@@ -3070,6 +3501,23 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
           it 'only removes the max allowed number of emails' do
             expect { remove_email }.to change { issue.issue_email_participants.count }.by(-1)
           end
+        end
+      end
+
+      context 'when issuable is a work item of type task with an email participant' do
+        let(:issuable) { create(:work_item, :task, project: project) }
+
+        before do
+          issuable.issue_email_participants.create!(email: 'user@example.com')
+        end
+
+        it 'is part of the available commands' do
+          expect(service.available_commands(issuable)).to include(a_hash_including(name: :remove_email))
+        end
+
+        it 'removes the participant' do
+          expect { service.execute('/remove_email user@example.com', issuable) }
+            .to change { issuable.issue_email_participants.count }.by(-1)
         end
       end
 
@@ -3244,7 +3692,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       end
 
       shared_examples 'updates the severity' do |new_severity|
-        it do
+        it 'sets the new severity and returns the severity updated message' do
           _, updates, message = set_severity
 
           expect(updates[:severity]).to eq(new_severity)
@@ -3312,6 +3760,13 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         expect(merge_request.approved_by_users).to eq([developer])
       end
 
+      it 'assigns user as reviewer' do
+        service.execute(content, merge_request)
+
+        expect(merge_request.reviewers).to eq([developer])
+        expect(merge_request.notes.system.reload.size).to eq(1)
+      end
+
       context 'when user has review comments' do
         it 'submits the users current review' do
           draft_note = create(:draft_note, merge_request: merge_request, author: developer)
@@ -3319,7 +3774,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
           _, _, message = service.execute(content, merge_request)
 
           expect { draft_note.reload }.to raise_error(ActiveRecord::RecordNotFound)
-          expect(merge_request.notes.reload.size).to eq(1)
+          expect(merge_request.notes.user.reload.size).to eq(1)
           expect(merge_request.approved_by_users).to eq([developer])
           expect(message).to eq("Submitted the current review. Approved the current merge request.")
         end
@@ -3348,6 +3803,24 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
           service.execute(content, merge_request)
         end
 
+        context 'when only some draft notes are published' do
+          it 'submits the review and approves the merge request', :aggregate_failures do
+            draft_note = create(:draft_note, merge_request: merge_request, author: developer)
+
+            allow_next_instance_of(DraftNotes::PublishService) do |service|
+              allow(service).to receive(:execute).and_return(
+                status: :success, review_id: 1, summary_note_id: nil,
+                unpublished_drafts: [{ id: draft_note.id, errors: ["Line code can't be blank"] }]
+              )
+            end
+
+            _, _, message = service.execute(content, merge_request)
+
+            expect(merge_request.approved_by_users).to eq([developer])
+            expect(message).to eq("Submitted the current review. Approved the current merge request.")
+          end
+        end
+
         context 'when the draft note has /approve quick action' do
           it 'submits the users current review' do
             draft_note = create(:draft_note, merge_request: merge_request, author: developer, note: 'Test\n/approve')
@@ -3355,9 +3828,60 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
             _, _, message = service.execute(content, merge_request)
 
             expect { draft_note.reload }.to raise_error(ActiveRecord::RecordNotFound)
-            expect(merge_request.notes.reload.size).to eq(1)
+            expect(merge_request.notes.user.reload.size).to eq(1)
             expect(merge_request.approved_by_users).to eq([developer])
             expect(message).to eq("Submitted the current review. Approved the current merge request.")
+          end
+        end
+
+        context 'with the notes_create rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+          include_context 'with a notes_create limit of 5'
+
+          def approve(params: {})
+            described_class.new(container: container, current_user: current_user, params: params)
+              .execute(content, merge_request)
+          end
+
+          it 'counts each pending draft against the limit' do
+            fill_rate_limit(3)
+            create_drafts(3)
+
+            expect(approve[2]).to eq(throttled_message)
+          end
+
+          context 'when the user is over the limit' do
+            before do
+              fill_rate_limit
+              create_drafts(1)
+            end
+
+            it 'neither publishes the review nor approves the merge request', :aggregate_failures do
+              expect(approve[2]).to eq(throttled_message)
+              expect(merge_request.draft_notes.count).to eq(1)
+              expect(merge_request.approved_by_users).to be_empty
+            end
+
+            it 'publishes the review and approves for a user in the allowlist', :aggregate_failures do
+              stub_application_setting(notes_create_limit_allowlist: [developer.username])
+
+              expect { approve }.to change { DraftNote.count }.by(-1)
+              expect(merge_request.approved_by_users).to eq([developer])
+            end
+          end
+
+          it 'approves without counting when the user has no drafts', :aggregate_failures do
+            fill_rate_limit
+
+            expect(approve[2]).to eq(_('Approved the current merge request.'))
+            expect(merge_request.approved_by_users).to eq([developer])
+          end
+
+          it 'does not count a review published from the review drawer' do
+            create_drafts(1)
+
+            expect(Gitlab::ApplicationRateLimiter).not_to receive(:throttled?).with(:notes_create, anything)
+
+            approve(params: { review_id: 1 })
           end
         end
       end
@@ -3405,7 +3929,8 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
       end
 
       it 'sends additional properties to internal tracking' do
-        merge_request.reviewers << developer
+        # /approve may already auto-add the approver as a reviewer, so avoid a duplicate.
+        merge_request.reviewers << developer unless merge_request.reviewers.reload.include?(developer)
 
         expect(Gitlab::UsageDataCounters::QuickActionActivityUniqueCounter)
           .to receive(:track_unique_action)
@@ -3486,7 +4011,7 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         let(:service_result) { { status: :success } }
 
         it 'executes the pipeline creation asynchronously' do
-          expect(create_pipeline_service).to receive(:execute_async).with(merge_request)
+          expect(create_pipeline_service).to receive(:execute_async).with(merge_request, user_initiated: true)
 
           _, _, message = service.execute(content, merge_request)
 
@@ -3626,6 +4151,54 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
     end
 
     it_behaves_like 'quick actions that change work item type'
+
+    context 'when a planner changes the type of an incident' do
+      let_it_be(:incident_project) { create(:project, :private) }
+      let_it_be(:planner) { create(:user, planner_of: incident_project) }
+      let_it_be(:incident) { create(:work_item, :incident, :confidential, project: incident_project) }
+
+      let(:current_user) { planner }
+      let(:container) { incident_project }
+
+      it 'does not change the type', :aggregate_failures do
+        _, updates, message = service.execute('/type Issue', incident)
+
+        expect(updates).to be_empty
+        expect(message).to eq(_('Could not apply type command.'))
+      end
+    end
+
+    context 'when a reporter changes the type of an incident' do
+      let_it_be(:incident_project) { create(:project, :private) }
+      let_it_be(:reporter) { create(:user, reporter_of: incident_project) }
+      let_it_be(:incident) { create(:work_item, :incident, :confidential, project: incident_project) }
+
+      let(:current_user) { reporter }
+      let(:container) { incident_project }
+
+      it 'changes the type', :aggregate_failures do
+        _, updates, message = service.execute('/type Issue', incident)
+
+        expect(updates).to eq(work_item_type: build(:work_item_system_defined_type, :issue))
+        expect(message).to eq(_('Type changed successfully.'))
+      end
+    end
+
+    context 'when a guest who is not the author or an assignee changes the type of an issue' do
+      let_it_be(:guest_project) { create(:project, :private) }
+      let_it_be(:guest) { create(:user, guest_of: guest_project) }
+      let_it_be(:guest_issue) { create(:work_item, :issue, project: guest_project) }
+
+      let(:current_user) { guest }
+      let(:container) { guest_project }
+
+      it 'does not change the type', :aggregate_failures do
+        _, updates, message = service.execute('/type Task', guest_issue)
+
+        expect(updates).to be_empty
+        expect(message).to eq(_('Could not apply type command.'))
+      end
+    end
 
     context '/set_parent command' do
       let_it_be(:parent) { create(:work_item, :issue, project: project) }
@@ -3797,42 +4370,119 @@ RSpec.describe QuickActions::InterpretService, feature_category: :text_editors d
         end
       end
     end
+  end
 
-    context 'with a scope validator' do
-      subject(:service) do
-        described_class.new(container: project, current_user: developer, params: { scope_validator: scope_validator })
+  describe '#execute_with_original_text' do
+    let_it_be(:merge_request) { create(:merge_request, source_project: project) }
+
+    let(:pipeline_service) { instance_double(MergeRequests::CreatePipelineService, allowed?: true) }
+
+    before do
+      allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+    end
+
+    def execute_with_original_text(new_text, original_text)
+      service.execute_with_original_text(new_text, merge_request, original_text: original_text)
+    end
+
+    it 'does not run a quick action already in the original text', :aggregate_failures do
+      expect(pipeline_service).not_to receive(:execute_async)
+
+      content, updates, message, command_names =
+        execute_with_original_text("Imported\n/run_pipeline\n/label ~Bug", "Imported\n/run_pipeline")
+
+      expect(content).to eq('Imported')
+      expect(updates).to eq(add_label_ids: [bug.id])
+      expect(message).not_to include('pipeline')
+      expect(command_names).to eq(%w[label])
+    end
+
+    it 'runs a quick action added to the original text' do
+      expect(pipeline_service).to receive(:execute_async).with(merge_request, user_initiated: true)
+
+      execute_with_original_text("Imported\n/run_pipeline", 'Imported')
+    end
+
+    it 'runs a quick action whose argument changed' do
+      _, updates, _ = execute_with_original_text('/label ~Bug', '/label ~"In Progress"')
+
+      expect(updates).to eq(add_label_ids: [bug.id])
+    end
+
+    it 'runs all quick actions when there is no original text' do
+      expect(pipeline_service).to receive(:execute_async)
+
+      execute_with_original_text('/run_pipeline', nil)
+    end
+  end
+
+  describe '#check_quick_actions!' do
+    subject(:service) do
+      described_class.new(container: project, current_user: developer, params: { scope_validator: scope_validator })
+    end
+
+    let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: false) }
+
+    it 'raises when the scope validator does not permit quick actions' do
+      expect { service.check_quick_actions!("text\n/close", issue) }
+        .to raise_error(described_class::QuickActionsNotAllowedError, /close cannot be used with AI workflows/)
+    end
+
+    context 'when the scope validator permits quick actions' do
+      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: true) }
+
+      it 'does not raise' do
+        expect { service.check_quick_actions!("text\n/close", issue) }.not_to raise_error
       end
+    end
+  end
 
-      let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: false) }
+  describe '#remove_type_change_success_message' do
+    let_it_be(:work_item) { create(:work_item, :issue, project: project) }
 
-      it 'raises when the scope validator does not permit quick actions' do
-        expect { service.execute("text\n/close", issue) }
-          .to raise_error(described_class::QuickActionsNotAllowedError, /close cannot be used with AI workflows/)
-      end
+    it 'removes the promote_to_incident message and keeps the others' do
+      _, _, message, _ = service.execute("/promote_to_incident\n/close", work_item)
 
-      it 'does not run a quick action that acts while it is interpreted' do
-        merge_request = create(:merge_request, source_project: project)
-        pipeline_service = instance_double(MergeRequests::CreatePipelineService, allowed?: true)
-        allow(MergeRequests::CreatePipelineService).to receive(:new).and_return(pipeline_service)
+      expect(message).to eq('Promoted successfully. Closed this item.')
+      expect(service.remove_type_change_success_message(message)).to eq('Closed this item.')
+    end
 
-        expect(pipeline_service).not_to receive(:execute_async)
-        expect { service.execute("text\n/run_pipeline", merge_request) }
-          .to raise_error(described_class::QuickActionsNotAllowedError)
-      end
+    it 'removes every occurrence when two commands share the same success message' do
+      expect(service.remove_type_change_success_message('Promoted successfully. Promoted successfully. Closed this item.'))
+        .to eq('Closed this item.')
+    end
 
-      context 'when the scope validator permits quick actions' do
-        let(:scope_validator) { instance_double(Gitlab::Auth::ScopeValidator, permit_quick_actions?: true) }
+    it 'removes the type message and keeps the others' do
+      _, _, message, _ = service.execute("/type Task\n/close", work_item)
 
-        it 'does not raise' do
-          expect { service.execute("text\n/close", issue) }.not_to raise_error
-        end
-      end
+      expect(service.remove_type_change_success_message(message)).to eq('Closed this item.')
+    end
+
+    it 'keeps a type error and removes the promote_to_incident message' do
+      _, _, message, _ = service.execute("/type Nonexistent\n/promote_to_incident", work_item)
+
+      expect(message).to include('Failed to convert this work item: Provided type is not supported.')
+      expect(service.remove_type_change_success_message(message))
+        .to eq('Failed to convert this work item: Provided type is not supported.')
     end
   end
 
   describe '#explain' do
     let(:service) { described_class.new(container: project, current_user: developer) }
     let(:merge_request) { create(:merge_request, source_project: project) }
+
+    context 'when the user cannot use quick actions' do
+      let(:content) { '/close' }
+
+      before do
+        allow(Ability).to receive(:allowed?).and_call_original
+        allow(Ability).to receive(:allowed?).with(developer, :use_quick_actions).and_return(false)
+      end
+
+      it 'returns the content unchanged without explanations' do
+        expect(service.explain(content, issue)).to eq([content, []])
+      end
+    end
 
     describe 'close command' do
       let(:content) { '/close' }

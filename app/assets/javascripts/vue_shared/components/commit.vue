@@ -1,5 +1,5 @@
 <script>
-import { GlTooltipDirective, GlLink, GlIcon } from '@gitlab/ui';
+import { GlLink, GlIcon } from '@gitlab/ui';
 import { isString, isEmpty } from 'lodash-es';
 import { __, sprintf } from '~/locale';
 import TooltipOnTruncate from '~/vue_shared/components/tooltip_on_truncate/tooltip_on_truncate.vue';
@@ -7,9 +7,6 @@ import UserAvatarLink from './user_avatar/user_avatar_link.vue';
 
 export default {
   name: 'ComponentsCommit',
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   components: {
     UserAvatarLink,
     GlIcon,

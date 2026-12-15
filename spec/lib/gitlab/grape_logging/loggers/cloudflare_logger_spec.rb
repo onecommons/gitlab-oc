@@ -1,13 +1,14 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'action_dispatch'
+require 'grape_logging'
 
 RSpec.describe Gitlab::GrapeLogging::Loggers::CloudflareLogger do
   subject { described_class.new }
 
   describe "#parameters" do
     let(:mock_request) { ActionDispatch::Request.new({}) }
-    let(:start_time) { Time.new(2018, 01, 01) }
 
     describe 'with no Cloudflare headers' do
       it 'returns an empty hash' do

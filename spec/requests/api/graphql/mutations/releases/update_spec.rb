@@ -220,6 +220,16 @@ RSpec.describe 'Updating an existing release', feature_category: :release_orches
       end
     end
 
+    context 'when the release write limit is reached' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:release_writes_per_project, scope: { project: project }).and_return(true)
+      end
+
+      it_behaves_like 'errors-as-data with message', 'This endpoint has been requested too many times. Try again later.'
+    end
+
     context 'validation' do
       context 'when no updated fields are provided' do
         it_behaves_like 'errors-as-data with message', 'params is empty'

@@ -7,7 +7,7 @@ RSpec.describe Ci::PipelinePresenter do
 
   let_it_be(:user) { create(:user) }
   let_it_be_with_reload(:project) { create(:project, :test_repo, developers: user) }
-  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, project: project) }
+  let_it_be_with_refind(:pipeline) { create(:ci_pipeline, project: project) }
 
   let(:current_user) { user }
 
@@ -65,7 +65,7 @@ RSpec.describe Ci::PipelinePresenter do
 
   describe '#failure_reason' do
     context 'when pipeline has a failure reason' do
-      Enums::Ci::Pipeline.failure_reasons.keys.each do |failure_reason|
+      Enums::Ci::Pipeline.failure_reasons.each_key do |failure_reason|
         context "when failure reason is #{failure_reason}" do
           before do
             pipeline.failure_reason = failure_reason
@@ -146,8 +146,8 @@ RSpec.describe Ci::PipelinePresenter do
     subject { presenter.ref_text }
 
     context 'when pipeline is detached merge request pipeline' do
-      let(:merge_request) { create(:merge_request, :with_detached_merge_request_pipeline) }
-      let(:pipeline) { merge_request.all_pipelines.last }
+      let(:merge_request) { create(:merge_request, :with_detached_merge_request_pipeline, source_project: project) }
+      let(:pipeline) { merge_request.all_pipelines.take }
 
       it 'returns a correct ref text' do
         is_expected.to eq("Related merge request <a class=\"mr-iid ref-container\" href=\"#{project_merge_request_path(merge_request.project, merge_request)}\">#{merge_request.to_reference}</a> " \
@@ -156,8 +156,8 @@ RSpec.describe Ci::PipelinePresenter do
     end
 
     context 'when pipeline is merge request pipeline' do
-      let(:merge_request) { create(:merge_request, :with_merge_request_pipeline) }
-      let(:pipeline) { merge_request.all_pipelines.last }
+      let(:merge_request) { create(:merge_request, :with_merge_request_pipeline, source_project: project) }
+      let(:pipeline) { merge_request.all_pipelines.take }
 
       it 'returns a correct ref text' do
         is_expected.to eq("Related merge request <a class=\"mr-iid ref-container\" href=\"#{project_merge_request_path(merge_request.project, merge_request)}\">#{merge_request.to_reference}</a> " \
@@ -167,35 +167,65 @@ RSpec.describe Ci::PipelinePresenter do
     end
 
     context 'with multiple related merge requests' do
-      let(:mr_1) { create(:merge_request) }
-      let(:mr_2) { create(:merge_request) }
+      let(:mr_1) { create(:merge_request, source_project: project) }
+      let(:mr_2) { create(:merge_request, source_project: project, source_branch: 'fix') }
 
       before do
-        allow(pipeline).to receive(:all_merge_requests).and_return(MergeRequest.where(id: [mr_1.id, mr_2.id]))
+        allow(pipeline).to receive_messages(
+          all_merge_requests: MergeRequest.where(id: [mr_1.id, mr_2.id]),
+          ref_exists?: true
+        )
       end
 
-      it 'displays the correct amount of links for the related merge requests' do
-        is_expected.to eq("2 related merge requests: <a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_2.project, mr_2)}\">#{mr_2.to_reference} #{mr_2.title}</a>, " \
+      it 'displays the branch and the links for the related merge requests' do
+        is_expected.to eq("In <a class=\"ref-container gl-link\" href=\"#{project_commits_path(pipeline.project, pipeline.ref)}\">#{pipeline.ref}</a> · " \
+                          "2 related merge requests: <a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_2.project, mr_2)}\">#{mr_2.to_reference} #{mr_2.title}</a>, " \
                           "<a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_1.project, mr_1)}\">#{mr_1.to_reference} #{mr_1.title}</a>")
       end
     end
 
     context 'with just one merge request' do
-      let(:mr_1) { create(:merge_request) }
+      let(:mr_1) { create(:merge_request, source_project: project) }
 
       before do
         allow(pipeline).to receive(:all_merge_requests).and_return(MergeRequest.where(id: mr_1.id))
       end
 
-      it 'displays the link for the related merge request' do
-        is_expected.to eq("1 related merge request: <a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_1.project, mr_1)}\">#{mr_1.to_reference} #{mr_1.title}</a>")
+      context 'when ref exists in the repository' do
+        before do
+          allow(pipeline).to receive(:ref_exists?).and_return(true)
+        end
+
+        it 'displays the branch and the link for the related merge request' do
+          is_expected.to eq("In <a class=\"ref-container gl-link\" href=\"#{project_commits_path(pipeline.project, pipeline.ref)}\">#{pipeline.ref}</a> · " \
+                            "1 related merge request: <a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_1.project, mr_1)}\">#{mr_1.to_reference} #{mr_1.title}</a>")
+        end
+      end
+
+      context 'when ref does not exist in the repository' do
+        before do
+          allow(pipeline).to receive(:ref_exists?).and_return(false)
+        end
+
+        it 'displays the branch name and the link for the related merge request' do
+          is_expected.to eq("In <span class=\"ref-name\">#{pipeline.ref}</span> · " \
+                            "1 related merge request: <a class=\"mr-iid\" href=\"#{project_merge_request_path(mr_1.project, mr_1)}\">#{mr_1.to_reference} #{mr_1.title}</a>")
+        end
+      end
+
+      context 'when the merge request title contains malicious script' do
+        let(:mr_1) { create(:merge_request, source_project: project, title: "<script>alert('1')</script>") }
+
+        it 'does not include the malicious script' do
+          is_expected.not_to include("<script>alert('1')</script>")
+        end
       end
     end
 
     context 'when pipeline is branch pipeline' do
       context 'when ref exists in the repository' do
         before do
-          allow(pipeline).to receive(:ref_exists?) { true }
+          allow(pipeline).to receive(:ref_exists?).and_return(true)
         end
 
         it 'returns a correct ref text' do
@@ -203,7 +233,7 @@ RSpec.describe Ci::PipelinePresenter do
         end
 
         context 'when ref contains malicious script' do
-          let(:pipeline) { create(:ci_pipeline, ref: "<script>alter('1')</script>", project: project) }
+          let(:pipeline) { build_stubbed(:ci_pipeline, ref: "<script>alter('1')</script>", project: project) }
 
           it 'does not include the malicious script' do
             is_expected.not_to include("<script>alter('1')</script>")
@@ -213,7 +243,7 @@ RSpec.describe Ci::PipelinePresenter do
 
       context 'when ref does not exist in the repository' do
         before do
-          allow(pipeline).to receive(:ref_exists?) { false }
+          allow(pipeline).to receive(:ref_exists?).and_return(false)
         end
 
         it 'returns a correct ref text' do
@@ -221,7 +251,7 @@ RSpec.describe Ci::PipelinePresenter do
         end
 
         context 'when ref contains malicious script' do
-          let(:pipeline) { create(:ci_pipeline, ref: "<script>alter('1')</script>", project: project) }
+          let(:pipeline) { build_stubbed(:ci_pipeline, ref: "<script>alter('1')</script>", project: project) }
 
           it 'does not include the malicious script' do
             is_expected.not_to include("<script>alter('1')</script>")
@@ -285,9 +315,9 @@ RSpec.describe Ci::PipelinePresenter do
   describe '#triggered_by_path' do
     subject { presenter.triggered_by_path }
 
-    context 'when the pipeline is a child ' do
-      let(:upstream_pipeline) { create(:ci_pipeline) }
-      let(:pipeline) { create(:ci_pipeline, child_of: upstream_pipeline) }
+    context 'when the pipeline is a child' do
+      let(:upstream_pipeline) { create(:ci_pipeline, project: project) }
+      let(:pipeline) { create(:ci_pipeline, project: project, child_of: upstream_pipeline) }
       let(:expected_path) { project_pipeline_path(upstream_pipeline.project, upstream_pipeline) }
 
       it 'returns the pipeline path' do
@@ -295,7 +325,7 @@ RSpec.describe Ci::PipelinePresenter do
       end
     end
 
-    context 'when the pipeline is not a child ' do
+    context 'when the pipeline is not a child' do
       it 'returns the pipeline path' do
         expect(subject).to eq('')
       end
@@ -313,6 +343,7 @@ RSpec.describe Ci::PipelinePresenter do
     end
 
     context 'for a branch pipeline with two open MRs' do
+      let(:pipeline) { create(:ci_pipeline, project: project) }
       let!(:one) { create(:merge_request, source_project: project, source_branch: pipeline.ref) }
       let!(:two) { create(:merge_request, source_project: project, source_branch: pipeline.ref, target_branch: 'fix') }
 
@@ -326,7 +357,7 @@ RSpec.describe Ci::PipelinePresenter do
 
       shared_examples 'private merge requests' do
         context 'when not logged in' do
-          let(:current_user) {}
+          let(:current_user) { nil }
 
           it { is_expected.to be_empty }
         end

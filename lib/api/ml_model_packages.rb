@@ -100,7 +100,11 @@ module API
         end
         route_setting :authorization, skip_granular_token_authorization: :workhorse_pre_authorization
         put 'authorize' do
-          authorize_workhorse!(subject: project, maximum_size: project.actual_limits.ml_model_max_file_size)
+          authorize_workhorse!(
+            subject: project,
+            maximum_size: project.actual_limits.ml_model_max_file_size,
+            file_too_large_message: s_('MlModelRegistry|Artifact file is too large')
+          )
         end
 
         desc 'Workhorse upload model package file' do
@@ -159,8 +163,9 @@ module API
           authorize_read_package!(project)
 
           file_name = URI.encode_uri_component([params[:path], params[:file_name]].compact.join('/'))
+          model_package = package || not_found!
 
-          package_file = ::Packages::PackageFileFinder.new(package, file_name).execute!
+          package_file = ::Packages::PackageFileFinder.new(model_package, file_name).execute!
 
           track_package_event('pull_package', :ml_model, project: project, namespace: project.namespace)
 

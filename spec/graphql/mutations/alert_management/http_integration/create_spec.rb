@@ -9,7 +9,7 @@ RSpec.describe Mutations::AlertManagement::HttpIntegration::Create, feature_cate
   let_it_be(:project) { create(:project) }
   let(:args) { { project_path: project.full_path, active: true, name: 'HTTP Integration' } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:create_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(args) }

@@ -104,6 +104,38 @@ RSpec.describe Gitlab::Git::Compare, feature_category: :source_code_management d
 
       it { is_expected.to be_empty }
     end
+
+    context 'with a deleted file' do
+      let_it_be(:deleting_project) { create(:project, :repository) }
+      let_it_be(:head) do
+        deleting_project.repository.delete_file(
+          deleting_project.creator, 'files/ruby/popen.rb',
+          message: 'Delete popen', branch_name: 'delete-popen', start_branch_name: 'master'
+        )
+      end
+
+      let(:repository) { deleting_project.repository.raw }
+      let(:base) { 'master' }
+      let(:deleted_file) { compare.diffs(diff_options).find { |d| d.old_path == 'files/ruby/popen.rb' } }
+
+      context 'when collapse_deleted_files is set' do
+        let(:diff_options) { { expanded: false, collapse_deleted_files: true } }
+
+        it 'collapses the deleted file', :aggregate_failures do
+          expect(deleted_file.deleted_file).to be(true)
+          expect(deleted_file.collapsed?).to be(true)
+          expect(deleted_file.collapsed_for_deletion?).to be(true)
+        end
+      end
+
+      context 'when collapse_deleted_files is not set' do
+        let(:diff_options) { { expanded: false } }
+
+        it 'does not collapse the deleted file' do
+          expect(deleted_file.collapsed?).to be(false)
+        end
+      end
+    end
   end
 
   describe '#same' do
@@ -111,12 +143,12 @@ RSpec.describe Gitlab::Git::Compare, feature_category: :source_code_management d
       compare.same
     end
 
-    it { is_expected.to eq(false) }
+    it { is_expected.to be(false) }
 
     context 'base ref is equal to head ref' do
       let(:compare) { described_class.new(repository, SeedRepo::BigCommit::ID, SeedRepo::BigCommit::ID) }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -210,6 +242,111 @@ RSpec.describe Gitlab::Git::Compare, feature_category: :source_code_management d
           expect(repository).not_to receive(:find_changed_paths)
 
           expect(compare.generated_files(diffs: compare.diffs.to_a)).to eq Set.new(['file1.txt'])
+        end
+      end
+    end
+
+    context 'when the target branch changed after the source branch was created' do
+      let(:target_branch) { project.default_branch }
+
+      def create_file(path, branch_name)
+        project.repository.create_file(
+          project.creator, path, "content of #{path}\n",
+          branch_name: branch_name, message: "Add #{path} to #{branch_name}")
+      end
+
+      def delete_file(path, branch_name)
+        project.repository.delete_file(
+          project.creator, path, branch_name: branch_name, message: "Delete #{path} from #{branch_name}")
+      end
+
+      context 'when the target branch has the same content for a generated file' do
+        before do
+          project.repository.create_branch(branch, target_branch)
+          create_file('file1.txt', branch)
+          create_file('file1.txt', target_branch)
+        end
+
+        it 'includes the generated file', :aggregate_failures do
+          expect(compare.diffs.map(&:new_path)).to eq(['file1.txt'])
+          expect(generated_files).to eq Set.new(['file1.txt'])
+        end
+      end
+
+      context 'when the target branch changed more files than the diff files limit' do
+        before do
+          stub_application_setting(diff_max_files: 1)
+
+          project.repository.create_branch(branch, target_branch)
+          create_file('file1.txt', branch)
+          create_file('a.rb', target_branch)
+        end
+
+        it 'includes the generated file' do
+          expect(generated_files).to eq Set.new(['file1.txt'])
+        end
+      end
+
+      context 'when both branches deleted a file that is detected as generated' do
+        before do
+          create_file('package-lock.json', target_branch)
+          project.repository.create_branch(branch, target_branch)
+          delete_file('package-lock.json', branch)
+          create_file('file1.txt', branch)
+          delete_file('package-lock.json', target_branch)
+        end
+
+        it 'includes the generated files', :aggregate_failures do
+          expect(compare.diffs.map(&:new_path)).to eq(['file1.txt', 'package-lock.json'])
+          expect(generated_files).to eq Set.new(['file1.txt', 'package-lock.json'])
+        end
+      end
+
+      context 'when the target branch changed .gitattributes' do
+        before do
+          project.repository.create_branch(branch, target_branch)
+          create_file('file1.txt', branch)
+          create_file('file1.rb', branch)
+          project.repository.update_file(
+            project.creator, '.gitattributes', '*.rb gitlab-generated',
+            branch_name: target_branch, message: 'Update .gitattributes')
+        end
+
+        it 'reads .gitattributes from the target branch' do
+          expect(generated_files).to eq Set.new(['file1.rb'])
+        end
+      end
+
+      context 'when the merge base is given' do
+        subject(:generated_files) { compare.generated_files(merge_base: merge_base) }
+
+        let(:merge_base) { repository.merge_base(head, base) }
+
+        before do
+          project.repository.create_branch(branch, target_branch)
+          create_file('file1.txt', branch)
+          create_file('file1.txt', target_branch)
+        end
+
+        it 'does not look up the merge base', :aggregate_failures do
+          merge_base
+          expect(repository).not_to receive(:merge_base)
+
+          expect(generated_files).to eq Set.new(['file1.txt'])
+        end
+      end
+
+      context 'when the comparison is straight' do
+        subject(:generated_files) { compare_straight.generated_files }
+
+        before do
+          project.repository.create_branch(branch, target_branch)
+          create_file('file1.txt', branch)
+          create_file('file2.txt', target_branch)
+        end
+
+        it 'includes the generated files changed on either branch' do
+          expect(generated_files).to eq Set.new(['file1.txt', 'file2.txt'])
         end
       end
     end

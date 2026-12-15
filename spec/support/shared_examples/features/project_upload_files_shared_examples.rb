@@ -25,6 +25,10 @@ RSpec.shared_examples 'it uploads and commits a new text file' do |drop: false|
 
     expect(page).to have_content('New commit message')
     expect(page).to have_current_path(project_new_merge_request_path(project), ignore_query: true)
+    expect(page).to have_content(
+      'The file has been successfully created. ' \
+        'You can now submit a merge request to get this change into the original branch.'
+    )
 
     click_link('Changes')
     find("a[data-action='diffs']", text: 'Changes').click
@@ -109,7 +113,8 @@ RSpec.shared_examples 'it uploads and commits a new file to a forked project' do
 
   it 'uploads and commits a new file to a forked project', :js, :sidekiq_might_not_need_inline do
     find('.add-to-tree').click
-    click_link('Upload file')
+    click_button('Upload file')
+    within_modal { click_link('Fork') }
 
     expect(page).to have_content(fork_message)
 
@@ -167,6 +172,7 @@ RSpec.shared_examples 'it uploads a file to a sub-directory' do |drop: false|
     end
 
     expect(page).to have_content('New commit message')
+    expect(page).to have_content('The file has been successfully created.')
 
     page.within('.repo-breadcrumb') do
       expect(page).to have_content('files')

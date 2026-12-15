@@ -15,7 +15,9 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     it 'has one `parent_link`' do
       is_expected.to have_one(:parent_link)
         .class_name('::WorkItems::ParentLink')
-        .with_foreign_key('work_item_id')
+        .inverse_of(:work_item)
+
+      expect(described_class.reflect_on_association(:parent_link).foreign_key).to eq('work_item_id')
     end
 
     it 'has many `work_item_children`' do
@@ -355,6 +357,28 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
   end
 
+  describe '#has_widget?' do
+    let(:work_item) { build(:work_item) }
+
+    it 'returns true for a widget the type supports' do
+      expect(work_item.has_widget?(:description)).to be(true)
+    end
+
+    it 'returns false for a widget the type does not support' do
+      expect(work_item.has_widget?(:nop)).to be(false)
+    end
+
+    it 'resolves the widget list once for repeated calls' do
+      work_item_type = work_item.work_item_type
+      allow(work_item).to receive(:work_item_type).and_return(work_item_type)
+      expect(work_item_type).to receive(:widgets).once.and_call_original
+
+      work_item.has_widget?(:description)
+      work_item.has_widget?(:labels)
+      work_item.get_widget(:description)
+    end
+  end
+
   describe '#supports_assignee?' do
     WorkItems::TypesFramework::SystemDefined::Type::BASE_TYPES.pluck(:base_type).each do |base_type|
       specify do
@@ -656,7 +680,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     end
 
     context 'with work item url' do
-      let(:link_reference_url) { 'http://localhost/namespace/project/-/work_items/1' }
+      let(:link_reference_url) { "#{Gitlab.config.gitlab.url}/namespace/project/-/work_items/1" }
 
       it 'matches with expected attributes' do
         expect(match_data['group_or_project_namespace']).to eq('namespace/project')
@@ -664,7 +688,7 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       end
 
       context 'when work item exists in a group' do
-        let(:link_reference_url) { 'http://localhost/groups/group/sub_group/-/work_items/1' }
+        let(:link_reference_url) { "#{Gitlab.config.gitlab.url}/groups/group/sub_group/-/work_items/1" }
 
         it 'matches with expected attributes' do
           expect(match_data['group_or_project_namespace']).to eq('group/sub_group')
@@ -751,6 +775,65 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
             "cannot be changed to issue when linked to a parent issue.")
         end
       end
+    end
+
+    context 'with ticket type changes' do
+      let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+
+      it 'allows changing a ticket to another type' do
+        ticket = create(:work_item, :ticket, project: reusable_project)
+        ticket.work_item_type = build(:work_item_system_defined_type, :issue)
+
+        expect(ticket).to be_valid
+      end
+
+      it 'prevents changing to a ticket without a requester' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.work_item_type = ticket_type
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).to contain_exactly(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+
+      it 'allows changing to a ticket with a requester' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.assign_attributes(work_item_type: ticket_type, service_desk_reply_to: 'user@example.com')
+
+        expect(issue).to be_valid
+      end
+
+      it 'does not add a ticket error when the new type does not exist' do
+        issue = create(:work_item, :issue, project: reusable_project)
+        issue.work_item_type_id = non_existing_record_id
+
+        expect(issue).not_to be_valid
+        expect(issue.errors[:work_item_type_id]).not_to include(
+          'can only be changed to ticket with the /convert_to_ticket quick action.'
+        )
+      end
+    end
+  end
+
+  describe '#hierarchy_errors_for_move_to' do
+    it 'checks the existing parent without changing the source', :aggregate_failures do
+      parent = create(:work_item, :issue, project: reusable_project)
+      child = create(:work_item, :task, project: reusable_project)
+      create(:parent_link, work_item_parent: parent, work_item: child)
+
+      errors = child.hierarchy_errors_for_move_to(
+        target_namespace: reusable_project.project_namespace,
+        target_type: build(:work_item_system_defined_type, :issue)
+      )
+
+      validation_message = format(
+        _('cannot be changed to %{new_type} when linked to a parent %{parent_type}.'),
+        new_type: 'issue', parent_type: 'issue'
+      )
+
+      expect(errors).to include("#{described_class.human_attribute_name(:work_item_type_id)} #{validation_message}")
+      expect(child.reload.work_item_type_id).to eq(build(:work_item_system_defined_type, :task).id)
     end
   end
 
@@ -916,11 +999,13 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     let_it_be(:work_item, freeze: false) { create(:work_item, :issue) }
 
     context 'when work_item have no dates_source fallbacks to work_item due_date' do
+      let(:due_date) { 1.day.from_now.to_date }
+
       before do
-        work_item.update!(due_date: 1.day.from_now)
+        work_item.reload.update!(due_date: due_date)
       end
 
-      specify { expect(work_item.due_date).to eq(work_item.due_date) }
+      specify { expect(work_item.due_date).to eq(due_date) }
     end
 
     context 'when work_item have dates_source use it instead of work_item due_date value' do
@@ -937,11 +1022,13 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
     let_it_be(:work_item, freeze: false) { create(:work_item, :issue) }
 
     context 'when work_item have no dates_source fallbacks to work_item start_date' do
+      let(:start_date) { 1.day.ago.to_date }
+
       before do
-        work_item.update!(start_date: 1.day.ago)
+        work_item.reload.update!(start_date: start_date)
       end
 
-      specify { expect(work_item.start_date).to eq(work_item.start_date) }
+      specify { expect(work_item.start_date).to eq(start_date) }
     end
 
     context 'when work_item have dates_source use it instead of work_item start_date value' do
@@ -959,16 +1046,14 @@ RSpec.describe WorkItem, feature_category: :portfolio_management do
       let_it_be(:issue_work_item) { create(:work_item, :issue) }
 
       it 'returns false' do
-        expect(issue_work_item).not_to receive(:hierarchy_supports_parent?)
         expect(issue_work_item.supports_parent?).to be false
       end
     end
 
-    context 'when the work item type is not an issue' do
+    context 'when the work item type is a task' do
       let_it_be(:task_work_item) { create(:work_item, :task) }
 
-      it 'defers to hierarchy_supports_parent?' do
-        expect(task_work_item).to receive(:hierarchy_supports_parent?).and_call_original
+      it 'returns true' do
         expect(task_work_item.supports_parent?).to be true
       end
     end

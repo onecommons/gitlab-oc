@@ -141,6 +141,19 @@ RSpec.shared_context "with diff file component tests" do
       expect(web_component).to have_css("[data-virtual='no_preview']")
       expect(web_component).to have_css("[style*='--virtual-paragraphs-count: 2']")
     end
+
+    context "when file is an image" do
+      before do
+        allow(diff_file).to receive_messages(
+          stored_externally?: true, image_diff?: true, collapsed_without_preview?: false
+        )
+      end
+
+      it "renders image viewer" do
+        render_component
+        expect(file_data['viewer']).to eq('image')
+      end
+    end
   end
 
   context "when is rendered diff" do

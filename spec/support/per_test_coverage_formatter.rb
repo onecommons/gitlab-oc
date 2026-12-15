@@ -6,10 +6,10 @@
 #
 # Activation lives in spec/support/rspec.rb and requires both `ENV['CI']`
 # and `ENV['GLCI_PER_TEST_COVERAGE'] == 'true'`. With either unset, the
-# formatter does not attach and `Coverage.start` is not deferred.
+# formatter does not attach.
 #
-# Capture strategy: defer `Coverage.start` to `before(:suite)` so only
-# files autoloaded during examples get instrumented, then call
+# Capture strategy: SimpleCov starts `Coverage` (lines only) in `spec_helper`,
+# so the `before(:suite)` start in spec/support/rspec.rb is skipped. Call
 # `Coverage.result(stop: false, clear: true)` after each example to read
 # (and reset) the delta for that example. Each example's data is streamed
 # to disk as a single NDJSON line, which bounds memory to one example's
@@ -22,7 +22,7 @@ require 'securerandom'
 
 module Support
   class PerTestCoverageFormatter < RSpec::Core::Formatters::BaseFormatter
-    RSpec::Core::Formatters.register self, :example_finished, :stop
+    RSpec::Core::Formatters.register self, :example_group_started, :example_started, :example_finished, :stop
 
     PROJECT_DIR_PREFIX_RE = %r{\A#{Regexp.escape(ENV.fetch('CI_PROJECT_DIR', '/builds/gitlab-org/gitlab'))}/}
 
@@ -31,9 +31,21 @@ module Support
       @file = nil
     end
 
+    # Discard coverage from loading spec files. Nested groups keep their parent's setup.
+    def example_group_started(notification)
+      Coverage.result(stop: false, clear: true) if notification.group.top_level?
+    end
+
+    # Keep before(:all) and let_it_be coverage. It belongs to this group's examples.
+    def example_started(_notification)
+      @setup_delta = Coverage.result(stop: false, clear: true)
+    end
+
     def example_finished(notification)
       delta = Coverage.result(stop: false, clear: true)
-      per_file = extract_per_file(delta)
+      per_file = extract_per_file(@setup_delta || {}).merge(extract_per_file(delta)) do |_path, setup, own|
+        setup.zip(own).map { |a, b| a || b ? a.to_i + b.to_i : nil }
+      end
       return if per_file.empty?
 
       ensure_file_open
@@ -60,12 +72,13 @@ module Support
     # with at least one positive line hit, strip the project-dir prefix,
     # keep only the line-hit array.
     def extract_per_file(raw)
+      @zero_lines ||= {}
       raw.each_with_object({}) do |(path, data), out|
         next unless PROJECT_DIR_PREFIX_RE.match?(path)
 
         lines = data.is_a?(Hash) ? data[:lines] : data
         next unless lines.is_a?(Array)
-        next unless lines.any? { |v| v && v.positive? }
+        next if lines == (@zero_lines[path] ||= lines.map { |v| v && 0 })
 
         out[path.sub(PROJECT_DIR_PREFIX_RE, '')] = lines
       end

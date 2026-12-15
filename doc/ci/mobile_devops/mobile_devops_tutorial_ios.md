@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Mobile DevOps
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: 'Tutorial: Build iOS apps with GitLab Mobile DevOps'
 ---
 
@@ -26,7 +26,7 @@ Before you start this tutorial, make sure you have:
 ## Set up your build environment
 
 Use [GitLab-hosted runners](../runners/_index.md),
-or set up [self-managed runners](https://docs.gitlab.com/runner/#use-self-managed-runners)
+or set up [self-managed runners](https://docs.gitlab.com/runner/#self-managed-runners)
 for complete control over the build environment.
 
 1. Create a `.gitlab-ci.yml` file in your repository root.
@@ -120,7 +120,7 @@ Prerequisites:
 
 To create an iOS distribution with the Apple Store integration and fastlane:
 
-1. Generate an API Key for App Store Connect API. In the Apple App Store Connect portal, [generate a new private key for your project](https://developer.apple.com/documentation/appstoreconnectapi/creating_api_keys_for_app_store_connect_api).
+1. Generate an API Key for App Store Connect API. In the Apple App Store Connect portal, [generate a new private key for your project](https://developer.apple.com/documentation/appstoreconnectapi/creating-api-keys-for-app-store-connect-api).
 1. Enable the Apple App Store Connect integration:
    1. In the top bar, select **Search or go to** and find your project.
    1. Select **Settings** > **Integrations**.

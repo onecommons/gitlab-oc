@@ -16,7 +16,7 @@ describe('FileBrowser', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(FileBrowser, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
     });
   };
@@ -92,12 +92,11 @@ describe('FileBrowser', () => {
       ];
     });
 
-    it('reflects the clicked file when not in single-file mode', async () => {
+    it('highlights no file in multi-file mode', async () => {
       useDiffsView().singleFileMode = false;
       createComponent();
-      expect(findTree().props('currentDiffFileId')).toBe('');
       await findTree().vm.$emit('click-file', { fileHash: 'second' });
-      expect(findTree().props('currentDiffFileId')).toBe('second');
+      expect(findTree().props('currentDiffFileId')).toBe(null);
     });
 
     describe('in single-file mode', () => {
@@ -122,10 +121,10 @@ describe('FileBrowser', () => {
         expect(findTree().props('currentDiffFileId')).toBe('second');
       });
 
-      it('falls back to empty string for an out-of-range index', () => {
+      it('falls back to null for an out-of-range index', () => {
         useDiffsView().currentFileIndex = 5;
         createComponent();
-        expect(findTree().props('currentDiffFileId')).toBe('');
+        expect(findTree().props('currentDiffFileId')).toBe(null);
       });
     });
   });

@@ -4,11 +4,11 @@ import { nextTick } from 'vue';
 import { GlDisclosureDropdown, GlTooltip } from '@gitlab/ui';
 import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
-import DisclosureHierarchy from '~/work_items/components/work_item_ancestors//disclosure_hierarchy.vue';
+import DisclosureHierarchy from '~/work_items/components/work_item_ancestors/disclosure_hierarchy.vue';
 import DisclosureHierarchyItem from '~/work_items/components/work_item_ancestors/disclosure_hierarchy_item.vue';
 import { mockDisclosureHierarchyItems } from './mock_data';
 
-describe('DisclosurePath', () => {
+describe('DisclosureHierarchy', () => {
   let wrapper;
 
   const createComponent = (props = {}, options = {}) => {

@@ -2,16 +2,19 @@
 
 require 'spec_helper'
 
-RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_analytics do
-  let_it_be(:group) { create(:group) }
-  let_it_be(:subgroup) { create(:group, parent: group) }
-  let_it_be(:project) { create(:project, group: group) }
-  let_it_be(:subproject) { create(:project, group: subgroup) }
-  let_it_be(:issue) { create(:issue, project: project) }
-  let_it_be(:merge_request) { create(:merge_request, source_project: project) }
-  let_it_be(:organization) { create(:organization) }
+RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :application_instrumentation do
+  using RSpec::Parameterized::TableSyntax
 
-  let(:subject) { helper.masked_page_url(group: group, project: project) }
+  let_it_be(:group) { create(:group) }
+  let_it_be(:project) { create(:project, group: group) }
+
+  let(:subgroup) { build_stubbed(:group) }
+  let(:subproject) { build_stubbed(:project, group: subgroup) }
+  let(:issue) { build_stubbed(:issue, project: project) }
+  let(:merge_request) { build_stubbed(:merge_request, source_project: project) }
+  let(:organization) { build_stubbed(:organization) }
+
+  subject { helper.masked_page_url(group: group, project: project) }
 
   before do
     stub_feature_flags(mask_page_urls: true)
@@ -521,6 +524,68 @@ RSpec.describe ::Routing::PseudonymizationHelper, feature_category: :product_ana
 organization_path: organization.path })
 
         expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+      end
+    end
+
+    context 'when the instance host is in a different case' do
+      let(:original_url) { "http://LOCALHOST/#{project.full_path}" }
+      let(:masked_url) { 'http://localhost/namespace/project' }
+
+      it 'still route-masks the URL' do
+        expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+      end
+    end
+
+    context 'with an external referrer' do
+      before do
+        stub_config_setting(host: 'gitlab.com')
+        stub_application_setting(snowplow_enabled: true, snowplow_cookie_domain: '.gitlab.com')
+      end
+
+      it 'does not route-match the external URL' do
+        expect(Rails.application.routes).not_to receive(:recognize_path)
+
+        helper.masked_referrer_url('https://about.gitlab.com/')
+      end
+
+      where(:original_url, :masked_url) do
+        'https://about.gitlab.com/'                               | 'https://about.gitlab.com/'
+        'https://about.gitlab.com/pricing/?utm_campaign=q4#plans' | 'https://about.gitlab.com/'
+        'HTTPS://ABOUT.GitLab.com/free-trial/'                    | 'https://about.gitlab.com/'
+        'https://about.gitlab.com:8443/pricing/'                  | 'https://about.gitlab.com/'
+        'https://www.google.com/'                                 | nil
+        'https://notgitlab.com/'                                  | nil
+        'https://gitlab.com.example.com/'                         | nil
+        'ftp://about.gitlab.com/x'                                | nil
+        '//about.gitlab.com/pricing/'                             | nil
+        'not a url'                                               | nil
+        'http://[invalid'                                         | nil
+      end
+
+      with_them do
+        it 'keeps only the origin of hosts under the Snowplow cookie domain' do
+          expect(helper.masked_referrer_url(original_url)).to eq(masked_url)
+        end
+      end
+
+      context 'when Snowplow is disabled' do
+        before do
+          stub_application_setting(snowplow_enabled: false)
+        end
+
+        it 'drops the referrer' do
+          expect(helper.masked_referrer_url('https://about.gitlab.com/')).to be_nil
+        end
+      end
+
+      context 'when the Snowplow cookie domain is blank' do
+        before do
+          stub_application_setting(snowplow_cookie_domain: '')
+        end
+
+        it 'drops the referrer' do
+          expect(helper.masked_referrer_url('https://about.gitlab.com/')).to be_nil
+        end
       end
     end
   end

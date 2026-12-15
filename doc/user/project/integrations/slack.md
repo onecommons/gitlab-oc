@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Work Items
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Slack notifications (deprecated)
 ---
 
@@ -20,6 +20,94 @@ The Slack notifications integration enables your GitLab project to send events
 (such as issue creation) to your existing Slack team as notifications. Setting up
 Slack notifications requires configuration changes for both Slack and GitLab.
 
+## Comparison with the GitLab for Slack app
+
+Both integrations send the same events with the same notification settings. For
+each event, you enter up to 10 Slack channel names, separated by commas. In both
+integrations, you can limit notifications to:
+
+- Broken pipelines only
+- Pipeline status changes only
+- Selected branches
+- Events with selected labels
+
+You can configure both integrations for the project, group, or instance.
+
+You install the GitLab for Slack app from the integration settings of your project,
+group, or instance.
+On GitLab Self-Managed and GitLab Dedicated, the app appears there only after an
+administrator configures it for the instance.
+For more information, see
+[GitLab for Slack app administration](../../../administration/settings/slack_app.md).
+
+They differ in the following ways:
+
+| Feature | Slack notifications | GitLab for Slack app |
+| ------- | ------------------- | -------------------- |
+| Status | Deprecated in GitLab 15.9. | Current and recommended. |
+| Setup | Paste a Slack incoming webhook URL into GitLab. | Install a native Slack app from GitLab. |
+| Capabilities | Notifications only. | Notifications, slash commands, and the [GitLab Duo integration](gitlab_slack_application.md#gitlab-duo). |
+| Credentials | A webhook URL stored in GitLab. Anyone with the URL can post to the channel. | An OAuth bot token stored in GitLab. |
+| Availability | No administrator setup required. | On GitLab Self-Managed and GitLab Dedicated, an administrator must configure the app before it appears. |
+
+## Migrate to the GitLab for Slack app
+
+Migrate to the GitLab for Slack app to keep receiving Slack notifications and to
+use slash commands and the GitLab Duo integration.
+
+Settings do not transfer automatically, so you must repeat your configuration in
+the new integration. You can run both integrations at the same time during the
+migration. Until you turn off Slack notifications, each event is delivered twice.
+
+Prerequisites:
+
+- The GitLab for Slack app must be available on your instance.
+  On GitLab Self-Managed and GitLab Dedicated, an administrator must configure
+  the app first.
+- You must have at least the Maintainer role for the project, the Owner role for
+  the group, or administrator access for the instance where Slack notifications
+  is configured.
+- You must have
+  [permission to add apps to your Slack workspace](https://slack.com/help/articles/202035138-Add-apps-to-your-Slack-workspace).
+
+These steps describe migrating a project-level integration. If Slack
+notifications is configured at the group or instance level, follow the same steps
+at that level instead:
+
+- For a group, in the top bar, select **Search or go to** and find your group.
+- For the instance, in the upper-right corner, select **Admin**.
+
+Then, in the left sidebar, select **Settings** > **Integrations**.
+
+To migrate to the GitLab for Slack app:
+
+1. Note your current configuration. In the top bar, select **Search or go to**
+   and find your project. In the left sidebar, select **Settings** >
+   **Integrations**, then select **Slack notifications**. Record the events
+   you have selected, the channel names for each event, and your notification
+   settings.
+1. [Install the GitLab for Slack app](gitlab_slack_application.md#install-the-gitlab-for-slack-app).
+1. In the GitLab for Slack app, re-enter the event selections, channel names,
+   and notification settings you recorded. For more information, see
+   [configure notifications](gitlab_slack_application.md#configure-notifications).
+1. If a target channel is private,
+   [add the app to the channel](gitlab_slack_application.md#receive-notifications-to-a-private-channel).
+1. Select **Test settings** and confirm the notification arrives in Slack.
+1. Turn off the Slack notifications integration. Return to the
+   **Slack notifications** settings from the first step. Under
+   **Enable integration**, clear the **Active** checkbox, then select
+   **Save changes**. Your configuration is retained, so you can turn it back on
+   if you need to.
+1. Confirm that notifications continue to arrive from the GitLab for Slack app.
+1. In Slack, remove the incoming webhook integration you created in
+   [Configure Slack](#configure-slack) so it stops being a live credential.
+   This step cannot be undone. After you remove the webhook, you can no longer
+   roll back by turning Slack notifications back on, because the stored webhook
+   URL stops working.
+
+After you turn off Slack notifications, the integration remains in the
+project's list of integrations.
+
 ## Configure Slack
 
 1. Sign in to your Slack team and [start a new Incoming WebHooks configuration](https://my.slack.com/services/new/incoming-webhook).
@@ -32,8 +120,14 @@ Slack notifications requires configuration changes for both Slack and GitLab.
 {{< history >}}
 
 - [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/106760) in GitLab 15.9 to limit Slack channels to 10 per event.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/254341) in GitLab 19.5 to hide the integration for projects that have never used it.
 
 {{< /history >}}
+
+If **Slack notifications** is not in your project's list of integrations, see
+[effect on the Slack notifications integration](gitlab_slack_application.md#effect-on-the-slack-notifications-integration).
+
+To configure Slack notifications:
 
 1. In the top bar, select **Search or go to** and find your project.
 1. In the left sidebar, select **Settings** > **Integrations**.
@@ -54,7 +148,7 @@ Slack notifications requires configuration changes for both Slack and GitLab.
 1. Optional. In **Username**, enter the username of the Slack bot that sends
    the notifications.
 1. Select the **Notify only broken pipelines** checkbox to notify only on failures.
-1. Select the **Notify only when status changes** checkbox to send notifications only when the pipeline status for the ref changes.
+1. Select the **Notify only when pipeline status changes** checkbox to send notifications only when the pipeline status for the ref changes.
 1. In the **Branches for which notifications are to be sent** dropdown list, select which types of branches
    to send notifications for.
 1. Leave the **Labels to be notified** field blank to get all notifications, or
@@ -75,7 +169,7 @@ The following triggers are available for Slack notifications:
 | **Issue**                                                                 | A work item is created, closed, or reopened. |
 | **Incident**                                                              | An incident is created, closed, or reopened. |
 | **Confidential issue**                                                    | A confidential work item is created, closed, or reopened. |
-| **Merge request**                                                         | A merge request is created, merged, approved, closed, or reopened. |
+| **Merge request**                                                         | A merge request is created, merged, approved, closed, or reopened, or its [reviewers change](#trigger-notifications-for-reviewer-changes). |
 | **Note**                                                                  | A comment is added. |
 | **Confidential note**                                                     | An internal note or comment on a confidential work item is added. |
 | **Tag push**                                                              | A new tag is pushed to the repository or removed. |
@@ -86,13 +180,14 @@ The following triggers are available for Slack notifications:
 | **[Group mention](#trigger-notifications-for-group-mentions) in public**  | A group is mentioned in a public context. |
 | **[Group mention](#trigger-notifications-for-group-mentions) in private** | A group is mentioned in a confidential context. |
 | [**Vulnerability**](../../application_security/vulnerabilities/_index.md) | A new, unique vulnerability is recorded. |
+{.sortable}
 
 ## Trigger notifications for group mentions
 
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/417751) in GitLab 16.4.
-- Restrictions on notification triggers [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/134677) in GitLab 18.3 [with a feature flag](../../../administration/feature_flags/_index.md) named `group_mention_access_check`. Disabled by default.
+- Restrictions on notification triggers [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/134677) in GitLab 18.3.
 
 {{< /history >}}
 
@@ -103,6 +198,26 @@ To trigger a [notification event](#triggers-for-slack-notifications) for a group
 
 Notifications are triggered only if all direct group members have permission to view the resource
 (for example, merge request) where the mention is made. A notification will only be sent to at most 3 groups per event.
+
+## Trigger notifications for reviewer changes
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/517047) in GitLab 19.5 [with a feature flag](../../../administration/feature_flags/_index.md) named `chat_notify_reviewer_change`. Disabled by default.
+- [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/605434) in GitLab 19.7. Feature flag `chat_notify_reviewer_change` removed.
+
+{{< /history >}}
+
+To receive these notifications, turn on the **Merge request** [trigger](#triggers-for-slack-notifications).
+GitLab sends a notification when someone:
+
+- Requests a review from a user, or requests a review again.
+- Removes a reviewer.
+- Removes all reviewers.
+
+Except when someone removes all reviewers, the notification names the affected reviewers.
+Adding yourself as a reviewer, including when you approve or submit a review, does not send a notification.
+Other changes to a merge request, like a new title or description, do not send a notification.
 
 ## Troubleshooting
 

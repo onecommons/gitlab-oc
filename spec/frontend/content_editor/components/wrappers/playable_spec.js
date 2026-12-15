@@ -41,6 +41,16 @@ describe('content/components/wrappers/playable_spec', () => {
       expect(findMedia(type).attributes('data-title')).toEqual(alt);
     });
 
+    it('renders controlslist when provided', () => {
+      createWrapper({ type: { name: type }, attrs: { src, alt, controlsList: 'nodownload' } });
+
+      expect(findMedia(type).attributes('controlslist')).toBe('nodownload');
+    });
+
+    it('does not render controlslist when not provided', () => {
+      expect(findMedia(type).attributes('controlslist')).toBeUndefined();
+    });
+
     it(`marks the ${type} element as draggable`, () => {
       expect(findMedia(type).attributes()).toMatchObject({
         draggable: 'true',

@@ -6,6 +6,7 @@ module Types
       graphql_name 'ClusterAgentToken'
 
       authorize :read_cluster_agent
+      authorize_granular_token permissions: :read_cluster_agent_token, boundary: :project, boundary_type: :project
 
       connection_type_class Types::CountableConnectionType
 

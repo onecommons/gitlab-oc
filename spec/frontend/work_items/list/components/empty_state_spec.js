@@ -1,0 +1,212 @@
+import { GlEmptyState } from '@gitlab/ui';
+import { mountExtended } from 'helpers/vue_test_utils_helper';
+import EmptyState from '~/work_items/list/components/empty_state.vue';
+import { isLoggedIn } from '~/lib/utils/common_utils';
+
+jest.mock('~/lib/utils/common_utils');
+
+describe('EmptyState component', () => {
+  let wrapper;
+
+  const defaultProvide = {
+    canCreateProjects: false,
+    newProjectPath: 'new/project/path',
+    signInPath: 'sign/in/path',
+    isGroup: true,
+  };
+
+  const findGlEmptyState = () => wrapper.findComponent(GlEmptyState);
+  const findJiraDocsLink = () => wrapper.findByRole('link', { name: 'See integration options' });
+  const findNewProjectLink = () => wrapper.findByRole('link', { name: 'New project' });
+
+  const mountComponent = ({
+    props = {},
+    provide = {},
+    slots = {},
+    isLoggedInValue = true,
+  } = {}) => {
+    isLoggedIn.mockReturnValue(isLoggedInValue);
+    wrapper = mountExtended(EmptyState, {
+      propsData: {
+        ...props,
+      },
+      provide: {
+        ...defaultProvide,
+        ...provide,
+      },
+      slots: {
+        ...slots,
+      },
+    });
+  };
+
+  describe('when signed in', () => {
+    describe('empty state', () => {
+      it('renders empty state with work items terminology', () => {
+        mountComponent();
+
+        expect(findGlEmptyState().props('title')).toBe(
+          'Track bugs, plan features, and organize your efforts with work items',
+        );
+        expect(findGlEmptyState().props('description')).toBe(
+          'Use work items (also known as tickets or stories on other platforms) to collaborate on ideas, solve problems, and plan your project.',
+        );
+      });
+
+      describe('when the group has no epics and no projects', () => {
+        describe('when the user can create projects', () => {
+          beforeEach(() => {
+            mountComponent({
+              props: { hasProjects: false, hasEpicsFeature: false },
+              provide: { canCreateProjects: true },
+            });
+          });
+
+          it('renders a title explaining a project is needed first', () => {
+            expect(findGlEmptyState().props('title')).toBe(
+              'To create a work item, first create a project',
+            );
+            expect(findGlEmptyState().props('description')).toBe(
+              'Use work items (also known as tickets or stories on other platforms) to collaborate on ideas, solve problems, and plan your project.',
+            );
+          });
+        });
+
+        describe('when the user cannot create projects', () => {
+          beforeEach(() => {
+            mountComponent({
+              props: { hasProjects: false, hasEpicsFeature: false },
+              provide: { canCreateProjects: false },
+            });
+          });
+
+          it('renders the default title', () => {
+            expect(findGlEmptyState().props('title')).toBe(
+              'Track bugs, plan features, and organize your efforts with work items',
+            );
+          });
+        });
+      });
+
+      describe('when the group has epics and no projects', () => {
+        beforeEach(() => {
+          mountComponent({
+            props: { hasProjects: false, hasEpicsFeature: true },
+            provide: { canCreateProjects: true },
+          });
+        });
+
+        it('renders the default title', () => {
+          expect(findGlEmptyState().props('title')).toBe(
+            'Track bugs, plan features, and organize your efforts with work items',
+          );
+        });
+
+        it('renders a description about epics', () => {
+          expect(findGlEmptyState().props('description')).toBe(
+            'Use epics to collaborate on ideas, solve problems, and plan work across this group. To track other work items, create a project.',
+          );
+        });
+      });
+
+      describe('actions', () => {
+        describe('"New project" link', () => {
+          describe('when can create projects, not in project context and has no projects', () => {
+            it('renders', () => {
+              mountComponent({
+                props: { hasProjects: false },
+                provide: { canCreateProjects: true },
+              });
+
+              expect(findNewProjectLink().attributes('href')).toBe(defaultProvide.newProjectPath);
+            });
+
+            describe('when the group has epics', () => {
+              it('renders as a secondary button', () => {
+                mountComponent({
+                  props: { hasProjects: false, hasEpicsFeature: true },
+                  provide: { canCreateProjects: true },
+                });
+
+                expect(findNewProjectLink().classes()).toContain('btn-default');
+              });
+            });
+
+            describe('when the group does not have epics', () => {
+              it('renders as a confirm button', () => {
+                mountComponent({
+                  props: { hasProjects: false, hasEpicsFeature: false },
+                  provide: { canCreateProjects: true },
+                });
+
+                expect(findNewProjectLink().classes()).toContain('btn-confirm');
+              });
+            });
+
+            describe('when the new-issue-button slot is filled', () => {
+              it('renders slot content and the new project link', () => {
+                mountComponent({
+                  props: { hasProjects: false },
+                  provide: { canCreateProjects: true },
+                  slots: { 'new-issue-button': '<button>New item</button>' },
+                });
+
+                expect(findNewProjectLink().exists()).toBe(true);
+                expect(wrapper.findByRole('button', { name: 'New item' }).exists()).toBe(true);
+              });
+            });
+          });
+
+          describe('when can create projects but in project context', () => {
+            it('does not render', () => {
+              mountComponent({
+                props: { hasProjects: false },
+                provide: { canCreateProjects: true, isGroup: false },
+              });
+
+              expect(findNewProjectLink().exists()).toBe(false);
+            });
+          });
+
+          describe('when cannot create projects', () => {
+            it('does not render', () => {
+              mountComponent({ provide: { canCreateProjects: false } });
+
+              expect(findNewProjectLink().exists()).toBe(false);
+            });
+          });
+        });
+      });
+    });
+
+    // OC Change - the fork removed the Jira promotion; assert it stays gone so a
+    // rebase that reinstates it fails here rather than in someone's browser.
+    describe('Jira section', () => {
+      beforeEach(() => {
+        mountComponent();
+      });
+
+      it('does not show Jira integration information', () => {
+        expect(wrapper.text()).not.toContain('Using Jira for issue tracking?');
+      });
+
+      it('does not render a Jira integration docs link', () => {
+        expect(findJiraDocsLink().exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when signed out', () => {
+    beforeEach(() => {
+      mountComponent({ isLoggedInValue: false });
+    });
+
+    it('renders empty state', () => {
+      expect(findGlEmptyState().props()).toMatchObject({
+        title: 'Track bugs, plan features, and organize your efforts with work items',
+        primaryButtonText: 'Register / Sign In',
+        primaryButtonLink: defaultProvide.signInPath,
+      });
+    });
+  });
+});

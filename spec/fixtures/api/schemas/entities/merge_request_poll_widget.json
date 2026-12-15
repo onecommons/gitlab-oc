@@ -61,9 +61,6 @@
         "null"
       ]
     },
-    "mergeable": {
-      "type": "boolean"
-    },
     "default_merge_commit_message_with_description": {
       "type": "string"
     },
@@ -83,6 +80,16 @@
       "type": [
         "string",
         "null"
+      ]
+    },
+    "pipeline_unavailable_reason": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "enum": [
+        "missing",
+        null
       ]
     },
     "builds_with_coverage": {
@@ -105,12 +112,6 @@
       ]
     },
     "test_reports_path": {
-      "type": [
-        "string",
-        "null"
-      ]
-    },
-    "create_issue_to_resolve_discussions_path": {
       "type": [
         "string",
         "null"

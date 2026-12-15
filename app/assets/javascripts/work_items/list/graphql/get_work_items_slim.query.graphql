@@ -27,7 +27,6 @@ query getWorkItemsSlim(
   $milestoneWildcardId: MilestoneWildcardId
   $myReactionEmoji: String
   $subscribed: SubscriptionStatus
-  $types: [IssueType!]
   $updatedAfter: Time
   $updatedBefore: Time
   $workItemTypeIds: [WorkItemsTypeID!]
@@ -39,16 +38,17 @@ query getWorkItemsSlim(
   $in: [IssuableSearchableField!]
   $not: NegatedWorkItemFilterInput
   $or: UnionedWorkItemFilterInput
+  $ids: [WorkItemID!]
   $afterCursor: String
   $beforeCursor: String
   $firstPageSize: Int
   $lastPageSize: Int
-  $useWorkItemFeatures: Boolean = false
 ) {
   namespace(fullPath: $fullPath) {
     id
     name
     workItems(
+      ids: $ids
       iid: $iid
       excludeProjects: $excludeProjects
       excludeGroupWorkItems: $excludeGroupWorkItems
@@ -71,7 +71,6 @@ query getWorkItemsSlim(
       milestoneWildcardId: $milestoneWildcardId
       myReactionEmoji: $myReactionEmoji
       subscribed: $subscribed
-      types: $types
       updatedAfter: $updatedAfter
       updatedBefore: $updatedBefore
       workItemTypeIds: $workItemTypeIds
@@ -110,18 +109,8 @@ query getWorkItemsSlim(
         webUrl
         webPath
         state
-        widgets(onlyTypes: [LABELS]) @skip(if: $useWorkItemFeatures) {
-          type
-          ... on WorkItemWidgetLabels {
-            allowsScopedLabels
-            labels {
-              nodes {
-                ...Label
-              }
-            }
-          }
-        }
-        features @include(if: $useWorkItemFeatures) {
+
+        features {
           labels {
             allowsScopedLabels
             labels {

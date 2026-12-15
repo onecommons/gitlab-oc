@@ -1,5 +1,5 @@
 <script>
-import { GlButton, GlTooltipDirective } from '@gitlab/ui';
+import { GlButton } from '@gitlab/ui';
 import Vue, { defineAsyncComponent } from 'vue';
 import Sortable from 'sortablejs';
 import { renderGFM } from '~/behaviors/markdown/render_gfm';
@@ -15,14 +15,13 @@ import {
   enableTaskListItem,
   extractTaskTitleAndDescription,
   insertNextToTaskListItemText,
-  taskListSortableOptions,
+  listSortableOptions,
 } from '~/issues/show/utils';
 import { getSortableDefaultOptions, isDragging } from '~/sortable/utils';
 import { installRevertOnEscapePlugin } from '~/sortable/plugins/revert_on_escape';
 import { handleLocationHash } from '~/lib/utils/common_utils';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import SafeHtml from '~/vue_shared/directives/safe_html';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
   WORK_ITEM_TYPE_NAME_EPIC,
@@ -41,7 +40,6 @@ export default {
   CREATION_CONTEXT_DESCRIPTION_CHECKLIST,
   directives: {
     SafeHtml,
-    GlTooltip: GlTooltipDirective,
   },
   components: {
     CreateWorkItemModal: defineAsyncComponent(
@@ -49,7 +47,7 @@ export default {
     ),
     GlButton,
   },
-  mixins: [trackingMixin, glFeatureFlagsMixin()],
+  mixins: [trackingMixin],
   props: {
     enableTruncation: {
       type: Boolean,
@@ -87,13 +85,8 @@ export default {
       type: Boolean,
       required: true,
     },
-    withoutHeadingAnchors: {
-      type: Boolean,
-      required: false,
-      default: false,
-    },
   },
-  emits: ['descriptionUpdated'],
+  emits: ['description-updated', 'task-item-toggled'],
   data() {
     return {
       childDescription: '',
@@ -114,9 +107,6 @@ export default {
       return this.workItemDescription?.description;
     },
     descriptionHtml() {
-      if (this.withoutHeadingAnchors) {
-        return this.stripHeadingAnchors(this.workItemDescription?.descriptionHtml);
-      }
       return this.workItemDescription?.descriptionHtml;
     },
     isDescriptionEmpty() {
@@ -157,7 +147,7 @@ export default {
     await this.$nextTick();
     this.truncateOrScrollToAnchor();
   },
-  beforeDestroy() {
+  beforeUnmount() {
     eventHub.$off('convert-task-list-item', this.convertTaskListItem);
     eventHub.$off('delete-task-list-item', this.deleteTaskListItem);
     eventHub.$off('disable-task-list-item', this.disableTaskListItem);
@@ -217,14 +207,15 @@ export default {
       }
     },
     renderSortableLists() {
-      // We exclude GLFM table of contents which have a `section-nav` class on the root `ul`.
-      // We also exclude footnotes, which are in an `ol` inside a `section.footnotes`.
+      // We exclude GLFM table of contents, including nested lists within their `section-nav` root.
+      // We also exclude footnotes, which are in an `ol` inside a `section.footnotes`,
+      // and lists inside tables: there is no guarantee they're cleanly reorderable in the source text.
       const lists = this.$el.querySelectorAll?.(
-        '.description ul:not(.section-nav), .description ul:not(.section-nav) ul, .description :not(section.footnotes) > ol',
+        '.description ul, .description :not(section.footnotes) > ol',
       );
 
       lists?.forEach((list) => {
-        if (list.children.length <= 1) {
+        if (list.closest('.section-nav') || list.closest('table') || list.children.length <= 1) {
           return;
         }
 
@@ -240,10 +231,10 @@ export default {
               forceFallback: true,
               revertOnEscape: true,
               handle: '.drag-icon',
-              ...taskListSortableOptions,
+              ...listSortableOptions,
               onUpdate: (event) => {
                 const description = convertDescriptionWithNewSort(this.descriptionText, event.to);
-                this.$emit('descriptionUpdated', description);
+                this.$emit('description-updated', description);
               },
             }),
           ),
@@ -354,39 +345,48 @@ export default {
         return;
       }
       const { newDescription } = deleteTaskListItem(this.descriptionText, sourcepos);
-      this.$emit('descriptionUpdated', newDescription);
+      this.$emit('description-updated', newDescription);
     },
     disableTaskListItem({ id, sourcepos }) {
       if (this.workItemId !== id) {
         return;
       }
       const { newDescription } = disableTaskListItem(this.descriptionText, sourcepos);
-      this.$emit('descriptionUpdated', newDescription);
+      this.$emit('description-updated', newDescription);
     },
     enableTaskListItem({ id, sourcepos }) {
       if (this.workItemId !== id) {
         return;
       }
       const { newDescription } = enableTaskListItem(this.descriptionText, sourcepos);
-      this.$emit('descriptionUpdated', newDescription);
+      this.$emit('description-updated', newDescription);
     },
     handleWorkItemCreated() {
-      this.$emit('descriptionUpdated', this.newDescription);
+      this.$emit('description-updated', this.newDescription);
     },
     toggleCheckboxes(event) {
       const { target } = event;
 
       if (isCheckbox(target)) {
+        const { checked } = target;
+
         target.disabled = true;
 
         const replacement = toggleCheckbox({
           rawMarkdown: this.descriptionText,
-          checkboxChecked: target.checked,
+          checkboxChecked: checked,
           target,
         });
         if (!replacement) return;
 
-        this.$emit('descriptionUpdated', replacement.newMarkdown);
+        this.$emit('task-item-toggled', {
+          checked,
+          lineSource: replacement.oldLine,
+          lineSourcepos: replacement.sourcepos,
+          revert: () => {
+            target.checked = !checked;
+          },
+        });
       }
     },
     truncateLongDescription() {
@@ -399,10 +399,6 @@ export default {
       this.trackEvent('expand_description_on_workitem', {
         label: this.workItemType,
       });
-    },
-    stripHeadingAnchors(htmlString) {
-      const regex = /(<a[^>]+?aria-hidden="true" class="anchor)(")/g;
-      return htmlString?.replace(regex, '$1 after:!gl-hidden$2');
     },
   },
 };
@@ -421,7 +417,10 @@ export default {
         ref="gfm-content"
         v-safe-html="descriptionHtml"
         data-testid="work-item-description"
-        :class="{ truncated: isTruncated, 'has-task-list-item-actions': hasTaskListItemActions }"
+        :class="{
+          truncated: isTruncated,
+          'has-task-list-item-actions': hasTaskListItemActions,
+        }"
         @change="toggleCheckboxes"
       ></div>
       <div v-if="isTruncated" class="description-more gl-z-1 -gl-ml-6 gl-block gl-w-full gl-pl-6">
@@ -443,9 +442,10 @@ export default {
       :description="childDescription"
       :full-path="fullPath"
       hide-button
+      :hide-namespace-selector="!isGroup"
+      :hide-type-selector="!isGroup"
       :is-group="isGroup"
       :parent-id="workItemId"
-      :show-project-selector="isGroup"
       :title="childTitle"
       :visible="visible"
       :preselected-work-item-type="childItemType"

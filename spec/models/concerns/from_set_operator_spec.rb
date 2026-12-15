@@ -44,7 +44,7 @@ RSpec.describe FromSetOperator do
     end
 
     shared_examples 'set operator called with correct members' do
-      it do
+      it 'passes the members to Gitlab::SQL::Union as an array' do
         expect(Gitlab::SQL::Union).to receive(:new).with(groups, anything).and_call_original
         subject
       end

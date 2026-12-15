@@ -1,7 +1,7 @@
 ---
-stage: Application Security Testing
+stage: Security Factory
 group: Composition Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Access the Dependencies API to retrieve project dependency information, including package details, versions, vulnerabilities, and licenses for supported package managers.
 title: Dependencies API
 ---
@@ -74,6 +74,19 @@ Example response:
       {
         "name": "MIT",
         "url": "https://opensource.org/licenses/MIT"
+      }
+    ]
+  },
+  {
+    "name": "pako",
+    "version": "2.2.0",
+    "package_manager": "yarn",
+    "dependency_file_path": "yarn.lock",
+    "vulnerabilities": [],
+    "licenses": [
+      {
+        "name": "MIT AND Zlib",
+        "url": null
       }
     ]
   }

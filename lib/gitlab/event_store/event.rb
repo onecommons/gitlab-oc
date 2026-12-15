@@ -28,6 +28,9 @@ module Gitlab
   module EventStore
     class Event
       attr_reader :data
+      # Uniform payload accessor across Event and CloudEvent, so subscribers that
+      # handle both generations of an event don't need to branch on the class.
+      alias_method :event_data, :data
 
       class << self
         attr_accessor :json_schema_valid
@@ -41,6 +44,12 @@ module Gitlab
 
       def schema
         raise NotImplementedError, 'must specify schema to validate the event'
+      end
+
+      # Plain Hash for Sidekiq job arguments. Unlike `#to_h`, `#to_hash` also converts
+      # nested HashWithIndifferentAccess values, which Sidekiq's strict_args rejects.
+      def data_hash
+        data.to_hash
       end
 
       private

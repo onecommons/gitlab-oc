@@ -1,7 +1,7 @@
 ---
-stage: Create
+stage: AI Coding
 group: Code Review
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: GitLabプロジェクトへのコミットに必要なすべての情報が含まれ、正しくフォーマットされるように、コミットメッセージテンプレートを使用します。
 title: コミットメッセージテンプレート
 ---
@@ -30,7 +30,7 @@ GitLab Duoは、テンプレートを設定しなくても[マージコミット
 これを行うには、次の手順を実行します:
 
 1. 上部のバーで、**検索または移動先**を選択して、プロジェクトを見つけます。
-1. **設定** > **マージリクエスト**を選択します。
+1. 左側のサイドバーで、**設定** > **マージリクエスト**を選択します。
 1. 作成したいテンプレートのタイプに応じて、[**マージコミットのメッセージテンプレート**](#default-template-for-merge-commits)または[**スカッシュコミットのメッセージテンプレート**](#default-template-for-squash-commits)のいずれかにスクロールしてください。
 1. 希望するコミットタイプに、デフォルトメッセージを入力します。静的テキストと[変数](#supported-variables-in-commit-templates)の両方を使用できます。各テンプレートは500文字に制限されていますが、データでテンプレートを置き換えた後、最終的なメッセージは長くなる可能性があります。
 1. **変更を保存**を選択します。
@@ -61,9 +61,8 @@ See merge request %{reference}
 
 {{< history >}}
 
-- GitLab 16.1で`local_reference`変数が[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/199823)されました。
-- GitLab 16.3で`source_project_id`変数が[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/128553)されました。
 - GitLab 17.1で`merge_request_author`変数が[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/152510)されました。
+- `commits_count`変数はGitLab 19.5で[導入されました](https://gitlab.com/gitlab-org/gitlab/-/issues/383062)。
 
 {{< /history >}}
 
@@ -80,8 +79,8 @@ See merge request %{reference}
 | `%{local_reference}`                    | マージリクエストへのローカル参照。                                                                                                                                                                                                         | `!72359`                                                                                                                                                                                         |
 | `%{source_project_id}`                  | マージリクエストのソースプロジェクトのID。                                                                                                                                                                                                     | `123`                                                                                                                                                                                            |
 | `%{first_commit}`                       | マージリクエストの差分の、最初のコミットのメッセージ全体。                                                                                                                                                                                       | `Update README.md`                                                                                                                                                                               |
-| `%{first_multiline_commit}`             | マージコミットではなく、メッセージ本文に複数の行が含まれる最初のコミットのメッセージ全体。すべてのコミットが複数行でない場合のマージリクエストのタイトル。                                                                                   | `Update README.md`<br><br>`Improved project description in readme file.`                                                                                                                         |
-| `%{first_multiline_commit_description}` | マージコミットではなく、メッセージ本文に複数行がある最初のコミットの説明（最初の行/タイトルなし）。                                                                                                          | `Improved project description in readme file.`                                                                                                                                                   |
+| `%{first_multiline_commit}`             | マージコミットではなく、メッセージ本文が2行以上ある最初のコミットの完全なメッセージです。すべてのコミットが複数行でない場合のマージリクエストのタイトル。                                                                                   | `Update README.md`<br><br>`Improved project description in readme file.`                                                                                                                         |
+| `%{first_multiline_commit_description}` | マージコミットではなく、メッセージ本文が2行以上ある最初のコミットの説明（最初の行/タイトルを除く）です。                                                                                                          | `Improved project description in readme file.`                                                                                                                                                   |
 | `%{url}`                                | マージリクエストへの完全なURL。                                                                                                                                                                                                                | `https://gitlab.com/gitlab-org/gitlab/-/merge_requests/1`                                                                                                                                        |
 | `%{reviewed_by}`                        | バッチコメントを使用してレビューを提出したユーザーに基づいた、マージリクエストのレビュアーの行区切りリスト。`Reviewed-by` Gitコミットトレーラー形式。                                                                                 | `Reviewed-by: Sidney Jones <sjones@example.com>`<br> `Reviewed-by: Zhang Wei <zwei@example.com>`                                                                                                |
 | `%{approved_by}`                        | `Approved-by` Gitコミットトレーラー形式のマージリクエスト承認者の行区切りリスト。                                                                                                                                              | `Approved-by: Sidney Jones <sjones@example.com>`<br> `Approved-by: Zhang Wei <zwei@example.com>`                                                                                                |
@@ -89,6 +88,7 @@ See merge request %{reference}
 | `%{merge_request_author}`               | マージリクエスト作成者の名前とメールアドレス。                                                                                                                                                                                                   | `Zane Doe <zdoe@example.com>`                                                                                                                                                                    |
 | `%{co_authored_by}`                     | `Co-authored-by` Gitコミットトレーラー形式のコミット作成者の名前とメール。マージリクエストの最新の100件のコミットの作成者に制限されています。                                                                                           | `Co-authored-by: Zane Doe <zdoe@example.com>`<br> `Co-authored-by: Blake Smith <bsmith@example.com>`                                                                                            |
 | `%{all_commits}`                        | マージリクエスト内のすべてのコミットからのメッセージ。最新の100件のコミットに制限されています。100 KiBを超えるコミット本文とマージコミットメッセージはスキップされます。                                                                                          | `* Feature introduced`<br><br> `This commit implements feature`<br> `Changelog:added`<br><br> `* Bug fixed`<br><br> `* Documentation improved`<br><br>`This commit introduced better docs.` |
+| `%{commits_count}`                      | マージリクエスト内のコミット数。                                                                                                                                                                                                       | `3`                                                                                                                                                                                              |
 
 空の変数のみを含む行は削除されます。削除された行の前後に空行がある場合、先行する空行も削除されます。
 
@@ -96,4 +96,5 @@ See merge request %{reference}
 
 ## 関連トピック {#related-topics}
 
-- [スカッシュしてマージ](squash_and_merge.md)。
+- [マージリクエストタイトルテンプレート](title_templates.md)
+- [スカッシュとマージ](squash_and_merge.md)

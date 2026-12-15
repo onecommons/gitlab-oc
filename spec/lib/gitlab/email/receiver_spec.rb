@@ -398,7 +398,8 @@ RSpec.describe Gitlab::Email::Receiver, feature_category: :service_desk do
           Gitlab::Email::NoteableNotFoundError,
           Gitlab::Email::InvalidAttachment,
           Gitlab::Email::InvalidRecordError,
-          Gitlab::Email::EmailTooLarge
+          Gitlab::Email::EmailTooLarge,
+          Gitlab::Email::RateLimitedError
         ]
       end
 

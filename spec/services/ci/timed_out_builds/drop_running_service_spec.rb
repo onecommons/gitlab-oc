@@ -3,6 +3,11 @@
 require 'spec_helper'
 
 RSpec.describe Ci::TimedOutBuilds::DropRunningService, :freeze_time, feature_category: :continuous_integration, factory_default: :keep do
+  # Runs before the let_it_be below, so the partition gets id 100, where builds are created by default.
+  before_all do
+    FactoryBot::Internal.sequences[:ci_partition_id].rewind
+  end
+
   let_it_be(:ci_partition) { create(:ci_partition) }
   let_it_be(:namespace) { create_default(:namespace) }
   let_it_be(:project) { create_default(:project) }
@@ -18,10 +23,6 @@ RSpec.describe Ci::TimedOutBuilds::DropRunningService, :freeze_time, feature_cat
   let!(:running_build) { create(:ci_running_build, runner: runner, build: job, created_at: running_created_at) }
 
   subject(:service) { described_class.new }
-
-  before_all do
-    FactoryBot::Internal.sequences[:ci_partition_id].rewind
-  end
 
   context 'when job timeout has been exceeded' do
     it_behaves_like 'job is dropped with failure reason', 'server_timeout_running'
@@ -95,5 +96,40 @@ RSpec.describe Ci::TimedOutBuilds::DropRunningService, :freeze_time, feature_cat
     let(:running_created_at) { timeout.seconds.ago - described_class::MINUTE_BUFFER + 1.second }
 
     it_behaves_like 'job is unchanged'
+  end
+
+  context 'when the run stays within its time budget' do
+    it 'drops the timed-out build and reports that it did not run over time', :aggregate_failures do
+      expect(service.execute).to be(false)
+
+      expect(job.reload).to be_failed
+    end
+  end
+
+  context 'when the run spends its time budget' do
+    let!(:other_job) { create(:ci_build, :running, runner: runner, timeout: timeout, created_at: build_created_at) }
+    let!(:other_running_build) do
+      create(:ci_running_build, runner: runner, build: other_job, created_at: running_created_at)
+    end
+
+    # A later partition, so the run has a partition left to skip once the budget is spent.
+    let_it_be(:later_partition) { create(:ci_partition, id: ci_partition.id + 1) }
+
+    before do
+      # Over time as soon as the first build has been dropped, whatever order the batch comes back in.
+      allow_next_instance_of(Gitlab::Metrics::RuntimeLimiter) do |limiter|
+        allow(limiter).to receive(:over_time?) { Ci::Build.failed.exists? }
+        allow(limiter).to receive(:was_over_time?) { Ci::Build.failed.exists? }
+      end
+    end
+
+    it 'stops after the current build, skips the remaining partitions and reports it ran over time',
+      :aggregate_failures do
+      expect(service).to receive(:timed_out_builds).once.and_call_original
+
+      expect(service.execute).to be(true)
+
+      expect([job, other_job].map { |build| build.reload.status }).to contain_exactly('failed', 'running')
+    end
   end
 end

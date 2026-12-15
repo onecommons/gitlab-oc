@@ -29,7 +29,7 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
     context 'when merge request does not exist' do
       it 'returns a new object' do
         expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(false)
+        expect(subject.second).to be(false)
       end
 
       it 'does load all existing objects' do
@@ -42,7 +42,7 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
         expect(MergeRequest).to receive(:allocate).once.and_call_original
 
         expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(false)
+        expect(subject.second).to be(false)
       end
     end
 
@@ -53,7 +53,7 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
 
       it 'returns an existing object' do
         expect(subject.first).not_to be_nil
-        expect(subject.second).to eq(true)
+        expect(subject.second).to be(true)
       end
     end
 
@@ -188,7 +188,12 @@ RSpec.describe Gitlab::Import::MergeRequestHelpers, type: :helper, feature_categ
     end
 
     it 'returns a metric with the provided attributes' do
-      expect(metric).to have_attributes(attributes)
+      expect(metric).to have_attributes(
+        attributes.merge(
+          merged_at: be_like_time(attributes[:merged_at]),
+          latest_closed_at: be_like_time(attributes[:latest_closed_at])
+        )
+      )
     end
 
     it 'creates a metric if none currently exists' do

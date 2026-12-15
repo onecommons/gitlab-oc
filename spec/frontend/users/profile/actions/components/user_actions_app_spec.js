@@ -29,6 +29,11 @@ describe('User Actions App', () => {
     expect(findDropdown().exists()).toBe(true);
   });
 
+  it('renders a small dropdown toggle with a horizontal ellipsis', () => {
+    createWrapper();
+    expect(findDropdown().props()).toMatchObject({ icon: 'ellipsis_h', size: 'small' });
+  });
+
   describe('shows user action items', () => {
     it('should show items without RSS subscriptions', () => {
       createWrapper();

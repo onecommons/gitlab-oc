@@ -68,7 +68,7 @@ export default {
   <gl-disclosure-dropdown
     v-if="stack && stack.length"
     :items="dropdownItems"
-    class="gl-ml-2"
+    class="gl-ml-2 gl-self-center"
     fluid-width
   >
     <template #header>
@@ -85,7 +85,6 @@ export default {
         size="small"
         :aria-label="toggleLabel"
         :title="__('Stacked merge requests')"
-        class="merge-request-stack-toggle"
       >
         <gl-icon name="container-image" />
         <span>{{ toggleText }}</span>
@@ -115,11 +114,19 @@ export default {
               <gl-icon name="doc-new" :size="12" />
               <span>{{ item.diffStatsSummary.fileCount }}</span>
             </div>
-            <div class="gl-flex gl-items-center gl-text-success">
+            <div
+              v-if="item.diffStatsSummary.additions"
+              class="gl-flex gl-items-center gl-text-success"
+              data-testid="diff-stats-additions"
+            >
               <span>+</span>
               <span>{{ item.diffStatsSummary.additions }}</span>
             </div>
-            <div class="gl-flex gl-items-center gl-text-danger">
+            <div
+              v-if="item.diffStatsSummary.deletions"
+              class="gl-flex gl-items-center gl-text-danger"
+              data-testid="diff-stats-deletions"
+            >
               <span>−</span>
               <span>{{ item.diffStatsSummary.deletions }}</span>
             </div>

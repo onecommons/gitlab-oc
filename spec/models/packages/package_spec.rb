@@ -197,6 +197,49 @@ RSpec.describe Packages::Package, feature_category: :package_registry do
     it { is_expected.to eq([package1]) }
   end
 
+  describe '.not_downloaded_since' do
+    let_it_be(:never_downloaded_old) { create(:generic_package, created_at: 10.days.ago) }
+    let_it_be(:never_downloaded_new) { create(:generic_package, created_at: 1.day.ago) }
+    let_it_be(:downloaded_old) { create(:generic_package, created_at: 10.days.ago, last_downloaded_at: 8.days.ago) }
+    let_it_be(:downloaded_new) { create(:generic_package, created_at: 10.days.ago, last_downloaded_at: 1.day.ago) }
+    let_it_be(:uploaded_new) { create(:generic_package, created_at: 10.days.ago) }
+
+    subject { described_class.not_downloaded_since(5.days.ago) }
+
+    before_all do
+      create(:package_file, package: never_downloaded_old, created_at: 10.days.ago)
+      create(:package_file, package: uploaded_new, created_at: 10.days.ago)
+      create(:package_file, package: uploaded_new, created_at: 1.day.ago)
+    end
+
+    it { is_expected.to contain_exactly(never_downloaded_old, downloaded_old) }
+  end
+
+  describe '.without_delete_protection_rules' do
+    let_it_be(:project) { create(:project) }
+    let_it_be(:protected_package) { create(:generic_package, project: project, name: 'protected-cache') }
+    let_it_be(:unprotected_package) { create(:generic_package, project: project, name: 'other') }
+    let_it_be(:other_type_package) { create(:npm_package, project: project, name: '@scope/protected-cache') }
+    let_it_be(:other_project_package) { create(:generic_package, name: 'protected-cache') }
+
+    subject { described_class.for_projects([project, other_project_package.project]).without_delete_protection_rules }
+
+    before_all do
+      create(:package_protection_rule, project: project, package_type: :generic,
+        package_name_pattern: 'protected-*', minimum_access_level_for_delete: :owner)
+    end
+
+    it { is_expected.to contain_exactly(unprotected_package, other_type_package, other_project_package) }
+
+    context 'when the rule only protects push' do
+      before do
+        ::Packages::Protection::Rule.update_all(minimum_access_level_for_delete: nil)
+      end
+
+      it { is_expected.to include(protected_package) }
+    end
+  end
+
   context 'for version scopes' do
     let_it_be(:package1) { create(:npm_package, version: '1.0.0') }
     let_it_be(:package2) { create(:npm_package, version: '1.0.1') }

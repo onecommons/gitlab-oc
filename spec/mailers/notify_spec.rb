@@ -516,7 +516,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
     describe 'for design notes' do
       let_it_be(:design) { create(:design, :with_file) }
-      let_it_be(:recipient, freeze: false) { create(:user) }
+      let_it_be_with_reload(:recipient) { create(:user) }
       let_it_be(:note) do
         create(:diff_note_on_design, noteable: design, note: "Hello #{recipient.to_reference}")
       end
@@ -597,7 +597,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       let_it_be(:note) { create(:note, project: project, author: note_author) }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       describe 'on a commit' do
@@ -660,11 +660,67 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
     end
 
+    context 'when the note is deleted before the email is sent' do
+      where(:mailer_method) do
+        %i[
+          note_commit_email
+          note_issue_email
+          note_merge_request_email
+          note_snippet_email
+          note_design_email
+          note_wiki_page_email
+        ]
+      end
+
+      with_them do
+        subject { described_class.public_send(mailer_method, recipient.id, non_existing_record_id) }
+
+        it_behaves_like 'a note email for a deleted note'
+      end
+    end
+
+    context 'when the recipient is deleted before the email is sent' do
+      let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project) }
+
+      where(:mailer_method) do
+        %i[
+          note_commit_email
+          note_issue_email
+          note_merge_request_email
+          note_snippet_email
+          note_design_email
+          note_wiki_page_email
+        ]
+      end
+
+      with_them do
+        subject { described_class.public_send(mailer_method, non_existing_record_id, note.id) }
+
+        it_behaves_like 'a note email for a deleted note'
+
+        it 'does not record a sent notification' do
+          expect { subject.deliver_now }.not_to change { SentNotification.count }
+        end
+      end
+    end
+
+    context 'when given a note instead of a note ID' do
+      let_it_be(:note) { create(:note_on_issue, noteable: issue, project: project) }
+
+      subject { described_class.note_issue_email(recipient.id, note) }
+
+      it 'uses the given note without looking it up', :aggregate_failures do
+        expect(Note).not_to receive(:find_by_id)
+
+        is_expected.to have_body_text(note.note)
+      end
+    end
+
     context 'items that are noteable, the email for a discussion note' do
       let_it_be(:note_author) { create(:user, name: 'author_name') }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       shared_examples 'a discussion note email' do |model|
@@ -672,12 +728,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it_behaves_like 'it should have Gmail Actions links'
 
-        # Two tests with flakiness:1 are coming from this test:
-        #
-        # 1. https://gitlab.com/gitlab-org/gitlab/-/issues/464578
-        # 2. https://gitlab.com/gitlab-org/gitlab/-/issues/464577
-        it 'is sent to the given recipient as the author',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/464578' do
+        it 'is sent to the given recipient as the author', :clean_gitlab_redis_rate_limiting do
           aggregate_failures do
             expect_sender(note_author)
             expect(subject).to deliver_to(recipient.notification_email_or_default)
@@ -713,11 +764,12 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a commit' do
+        let_it_be_with_reload(:note) { create_note }
+
         let(:commit) { project.commit }
-        let(:note) { create_note }
 
         def create_note
-          create(:discussion_note_on_commit, commit_id: commit.id, project: project, author: note_author)
+          create(:discussion_note_on_commit, commit_id: project.commit.id, project: project, author: note_author)
         end
 
         before do
@@ -746,7 +798,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on a merge request' do
-        let(:note) { create_note }
+        let_it_be_with_reload(:note) { create_note }
+
         let(:note_on_merge_request_path) { project_merge_request_path(project, merge_request, anchor: "note_#{note.id}") }
 
         def create_note
@@ -784,7 +837,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
 
       describe 'on an issue' do
-        let(:note) { create_note }
+        let_it_be_with_reload(:note) { create_note }
+
         let(:note_on_issue_path) { "#{::Gitlab::UrlBuilder.instance.issue_path(issue)}#note_#{note.id}" }
 
         def create_note
@@ -902,11 +956,79 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       end
     end
 
+    context 'items that are noteable, the email for a note holding a blob permalink' do
+      let_it_be(:embed_project) { create(:project, :repository, :public) }
+
+      let(:embed_issue) { create(:issue, project: embed_project) }
+      let(:permalink) do
+        "#{Gitlab.config.gitlab.url}/#{embed_project.full_path}" \
+          "/-/blob/#{embed_project.commit.sha}/files/ruby/popen.rb#L3-6"
+      end
+
+      let(:note) { create(:note_on_issue, noteable: embed_issue, project: embed_project, note: permalink) }
+
+      subject { described_class.note_issue_email(recipient.id, note.id) }
+
+      def email_body
+        Nokogiri::HTML5.fragment(subject.html_part.body.to_s)
+      end
+
+      def stylesheet_links
+        email_body.css("link[rel='stylesheet']").filter_map { |link| link[:href] }
+      end
+
+      it 'embeds the referenced lines as a table', :aggregate_failures do
+        fragment = email_body
+
+        expect(fragment.at_css('table.blob-embed')).to be_present
+        expect(fragment.css('td.blob-embed-line').size).to eq(4)
+      end
+
+      it 'links the stylesheet premailer needs to style the embed' do
+        expect(stylesheet_links).to include(a_string_matching(%r{/mailers/blob_embed[.-]}))
+      end
+
+      context 'when the project does not show diffs in emails' do
+        let_it_be(:embed_project) do
+          create(:project, :repository, :public, show_diff_preview_in_email: false)
+        end
+
+        it 'leaves the permalink as a plain link', :aggregate_failures do
+          fragment = email_body
+
+          expect(fragment.at_css('.blob-embed')).to be_nil
+          expect(fragment.at_css("a[href='#{permalink}']")).to be_present
+        end
+
+        it 'does not link the stylesheet' do
+          expect(stylesheet_links).not_to include(a_string_matching(%r{/mailers/blob_embed[.-]}))
+        end
+      end
+    end
+
+    context 'items that are noteable, the email for a note holding a custom emoji' do
+      let_it_be(:emoji_group) { create(:group) }
+      let_it_be(:emoji_project) { create(:project, group: emoji_group) }
+      let_it_be(:custom_emoji) { create(:custom_emoji, name: 'tanuki', group: emoji_group) }
+
+      let(:emoji_issue) { create(:issue, project: emoji_project) }
+      let(:note) { create(:note_on_issue, noteable: emoji_issue, project: emoji_project, note: 'Hello :tanuki:') }
+
+      subject { described_class.note_issue_email(recipient.id, note.id) }
+
+      it 'renders the emoji as an image with its name as the text fallback', :aggregate_failures do
+        img = Nokogiri::HTML5.fragment(subject.html_part.body.to_s).at_css('gl-emoji > img')
+
+        expect(img['src']).to eq(custom_emoji.file)
+        expect(img['alt']).to eq(':tanuki:')
+      end
+    end
+
     context 'items that are noteable, the email for a diff discussion note' do
       let_it_be(:note_author) { create(:user, name: 'author_name') }
 
       before do
-        allow(Note).to receive(:find).with(note.id).and_return(note)
+        allow(Note).to receive(:find_by_id).with(note.id).and_return(note)
       end
 
       shared_examples 'an email for a note on a diff discussion' do |model|
@@ -941,12 +1063,7 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it_behaves_like 'it should have Gmail Actions links'
 
-        # Two tests with flakiness:1 are coming from this test:
-        #
-        # 1. https://gitlab.com/gitlab-org/gitlab/-/issues/464579
-        # 2. https://gitlab.com/gitlab-org/gitlab/-/issues/464580
-        it 'is sent to the given recipient as the author',
-          quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/464579' do
+        it 'is sent to the given recipient as the author', :clean_gitlab_redis_rate_limiting do
           aggregate_failures do
             expect_sender(note_author)
             expect(subject).to deliver_to(recipient.notification_email_or_default)
@@ -1079,9 +1196,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         context 'when custom email is enabled' do
           let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1093,6 +1210,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and service bot name in "from" header' do
@@ -1199,9 +1320,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         context 'when custom email is enabled' do
           let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1213,6 +1334,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and author\'s name in "from" header' do
@@ -1303,9 +1428,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         context 'when custom email is enabled' do
           let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1317,6 +1442,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and service bot name in "from" header' do
@@ -1368,9 +1497,9 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         context 'when custom email is enabled' do
           let_it_be(:credentials) { build(:service_desk_custom_email_credential, project: project).save!(validate: false) }
-          let_it_be(:verification, freeze: false) { create(:service_desk_custom_email_verification, project: project) }
+          let_it_be_with_reload(:verification) { create(:service_desk_custom_email_verification, project: project) }
 
-          let_it_be(:settings, freeze: false) do
+          let_it_be_with_reload(:settings) do
             create(
               :service_desk_setting,
               project: project,
@@ -1382,6 +1511,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
             verification.mark_as_finished!
             project.reset
             settings.update!(custom_email_enabled: true)
+          end
+
+          after(:context) do
+            project.reset
           end
 
           it 'uses custom email and author\'s name in "from" header' do
@@ -1488,6 +1621,31 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
         it 'contains a link to the issue' do
           is_expected.to have_body_text(issue.to_reference(full: false))
+        end
+      end
+
+      describe 'that are mentioned' do
+        subject { described_class.new_mention_in_issue_email(recipient.id, issue.id, current_user.id) }
+
+        it_behaves_like 'an answer to an existing thread with reply-by-email enabled', group_level do
+          let(:model) { issue }
+        end
+
+        it_behaves_like 'it should show Gmail Actions View Issue link'
+        it_behaves_like 'an unsubscribeable thread'
+
+        it 'is sent as the user who added the mention' do
+          expect_sender(current_user)
+        end
+
+        it 'links to the issue in both parts' do
+          aggregate_failures do
+            is_expected.to have_referable_subject(issue, reply: true)
+            is_expected.to have_link(issue.to_reference, href: Gitlab::UrlBuilder.build(issue))
+            is_expected.to have_plain_text_content(
+              "#{issue.work_item_type.name.capitalize} #{issue.iid}: #{Gitlab::UrlBuilder.build(issue)}"
+            )
+          end
         end
       end
 
@@ -1780,6 +1938,30 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
         end
       end
 
+      describe 'cloned to another project' do
+        let_it_be(:new_issue) { create(:issue) }
+
+        subject { described_class.issue_cloned_email(recipient, issue, new_issue, current_user) }
+
+        context 'when a user has permissions to access the new issue' do
+          before do
+            new_issue.project.add_developer(recipient)
+          end
+
+          it 'references the new issue', :aggregate_failures do
+            is_expected.to have_referable_subject(issue, reply: true)
+            is_expected.to have_body_text(new_issue.to_reference(full: true))
+          end
+        end
+
+        context 'when a user does not have permissions to access the new issue' do
+          it 'says the user cannot access the new project', :aggregate_failures do
+            is_expected.not_to have_body_text(new_issue.to_reference(full: true))
+            is_expected.to have_body_text 'access to the new project'
+          end
+        end
+      end
+
       describe 'for issue notes' do
         let(:host) { Gitlab.config.gitlab.host }
 
@@ -1909,6 +2091,43 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
       it_behaves_like 'mailer for an issue'
     end
 
+    describe 'project visibility indicator in note emails' do
+      let_it_be(:note) { create(:note, noteable: issue, project: project) }
+
+      subject { described_class.note_issue_email(recipient.id, note.id) }
+
+      context 'when the project is private' do
+        it 'includes a private project indicator', :aggregate_failures do
+          expect(subject.html_part.body.decoded).to include('Private project')
+          expect(subject.text_part.body.decoded).to include('[Private project]')
+        end
+      end
+
+      context 'when the project is internal' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::INTERNAL)
+        end
+
+        it 'includes an internal project indicator', :aggregate_failures do
+          expect(subject.html_part.body.decoded).to include('Internal project')
+          expect(subject.text_part.body.decoded).to include('[Internal project]')
+        end
+      end
+
+      context 'when the project is public' do
+        before do
+          project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+        end
+
+        it 'does not include a project visibility indicator', :aggregate_failures do
+          expect(subject.html_part.body.decoded).not_to include('Private project')
+          expect(subject.html_part.body.decoded).not_to include('Internal project')
+          expect(subject.text_part.body.decoded).not_to include('[Private project]')
+          expect(subject.text_part.body.decoded).not_to include('[Internal project]')
+        end
+      end
+    end
+
     context 'when issue belongs to a group' do
       let_it_be_with_reload(:issue) do
         create(
@@ -1940,6 +2159,14 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
 
       it 'uses the work item type name in the email body' do
         is_expected.to have_body_text 'Task created by'
+      end
+
+      context 'when the user is mentioned' do
+        subject { described_class.new_mention_in_issue_email(recipient.id, issue.id, current_user.id) }
+
+        it 'uses the work item type name in the text part' do
+          is_expected.to have_plain_text_content("Task #{issue.iid}: #{Gitlab::UrlBuilder.build(issue)}")
+        end
       end
     end
   end
@@ -2319,7 +2546,8 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
   end
 
   describe 'merge request reviews' do
-    let!(:review) { create(:review, project: project, merge_request: merge_request) }
+    let_it_be_with_reload(:review) { create(:review, project: project, merge_request: merge_request) }
+
     let!(:notes) { create_list(:note, 3, review: review, project: project, author: review.author, noteable: merge_request) }
 
     subject { described_class.new_review_email(recipient.id, review.id) }
@@ -2340,6 +2568,59 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     it 'contains the message from the notes of the review' do
       review.notes.each do |note|
         is_expected.to have_body_text note.note
+      end
+    end
+
+    it 'shows the project visibility indicator once', :aggregate_failures do
+      expect(subject.html_part.body.decoded.scan('Private project').size).to eq(1)
+      expect(subject.text_part.body.decoded.scan('[Private project]').size).to eq(1)
+    end
+
+    context 'with a summary note' do
+      let!(:summary_note) do
+        create(:note, review: review, project: project, author: review.author, noteable: merge_request, note: 'Review summary')
+      end
+
+      subject { described_class.new_review_email(recipient.id, review.id, summary_note.id) }
+
+      it 'shows the summary note first, without a header' do
+        text = subject.text_part.body.to_s
+        html = subject.html_part.body.to_s
+
+        expect(text.index('Review summary')).to be < text.index(notes.first.note)
+        expect(text.scan("#{review.author.name} commented").size).to eq(notes.size)
+        expect(html.index('Review summary')).to be < html.index(notes.first.note)
+        expect(html.scan('>commented</a>').size).to eq(notes.size)
+      end
+    end
+
+    context 'when every note holds a blob permalink' do
+      let(:permalink) do
+        "#{Gitlab.config.gitlab.url}/#{project.full_path}" \
+          "/-/blob/#{project.commit.sha}/files/ruby/popen.rb#L3-6"
+      end
+
+      let!(:notes) do
+        create_list(:note, 3, review: review, project: project, author: review.author,
+          noteable: merge_request, note: permalink)
+      end
+
+      before do
+        project.add_developer(recipient)
+      end
+
+      it 'embeds every one of them' do
+        fragment = Nokogiri::HTML5.fragment(subject.html_part.body.to_s)
+
+        expect(fragment.css('table.blob-embed').size).to eq(3)
+      end
+
+      it 'includes only one link to the blob_embed stylesheet' do
+        links = Nokogiri::HTML5.fragment(subject.html_part.body.to_s)
+          .css("link[rel='stylesheet']")
+          .filter_map { |link| link[:href] }
+
+        expect(links.grep(%r{/mailers/blob_embed[.-]}).size).to eq(1)
       end
     end
 
@@ -2405,7 +2686,6 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     end
 
     context 'with internal notes' do
-      let!(:review) { create(:review, project: project, merge_request: merge_request) }
       let!(:notes) { nil } # This was done to avoid the creation of notes defined in the parent context
 
       before do
@@ -2461,13 +2741,13 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
     before do
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
         :notification_emails,
-        scope: contain_exactly(issue.project, recipient),
+        scope: { project: issue.project, user: recipient },
         peek: true
       ).and_return(false, false, true)
 
       allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).with(
         :notification_emails,
-        scope: contain_exactly(issue.project, recipient),
+        scope: { project: issue.project, user: recipient },
         peek: false
       ).and_return(false, true, true)
     end
@@ -2508,11 +2788,10 @@ RSpec.describe Notify, feature_category: :code_review_workflow do
           expect(instance).to receive(:deliver!).and_raise(error_class, 'Error!')
         end
 
-        expect do
-          perform_enqueued_jobs do
-            described_class.new_issue_email(assignee.id, issue.id).deliver_later
-          end
-        end.to raise_error(ApplicationMailer::SMTPConnectionError)
+        perform_enqueued_jobs do
+          expect { described_class.new_issue_email(assignee.id, issue.id).deliver_later }
+            .to raise_error(ApplicationMailer::SMTPConnectionError)
+        end
       end
     end
   end

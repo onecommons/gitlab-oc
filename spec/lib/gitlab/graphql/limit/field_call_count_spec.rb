@@ -5,7 +5,6 @@ require 'spec_helper'
 RSpec.describe Gitlab::Graphql::Limit::FieldCallCount do
   include GraphqlHelpers
 
-  let(:field_args) { {} }
   let(:owner) { fresh_object_type }
   let(:field) do
     ::Types::BaseField.new(name: 'value', type: GraphQL::Types::String, null: true, owner: owner) do
@@ -13,7 +12,8 @@ RSpec.describe Gitlab::Graphql::Limit::FieldCallCount do
     end
   end
 
-  let(:query) do
+  # Eager so loading GitlabSchema, whose fields also use this extension, happens before any `receive(:new)`
+  let!(:query) do
     GraphQL::Query.new(GitlabSchema)
   end
 
@@ -55,6 +55,56 @@ RSpec.describe Gitlab::Graphql::Limit::FieldCallCount do
 
     it 'returns an error' do
       expect(resolve_value).to be_an_instance_of(Gitlab::Graphql::Errors::ArgumentError)
+    end
+  end
+
+  context 'with an enabled option' do
+    let(:field) do
+      enabled_option = enabled
+
+      ::Types::BaseField.new(name: 'value', type: GraphQL::Types::String, null: true, owner: owner) do
+        extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: 1, enabled: enabled_option)
+      end
+    end
+
+    context 'when it returns true' do
+      let(:enabled) { ->(_object) { true } }
+
+      it 'returns an error when the field is called multiple times' do
+        resolve_value
+
+        expect(resolve_value).to be_an_instance_of(Gitlab::Graphql::Errors::LimitError)
+      end
+    end
+
+    context 'when it returns false' do
+      let(:enabled) { ->(_object) { false } }
+
+      it 'does not count calls' do
+        resolve_value
+
+        expect(resolve_value).to eq('foo')
+      end
+    end
+
+    context 'when it depends on the resolved object' do
+      let(:enabled) { ->(object) { object[:value] == 'foo' } }
+
+      it 'counts calls only for objects it enables' do
+        resolve_field(field, { value: 'bar' }, object_type: owner, query: query)
+        resolve_value
+
+        expect(resolve_field(field, { value: 'bar' }, object_type: owner, query: query)).to eq('bar')
+        expect(resolve_value).to be_an_instance_of(Gitlab::Graphql::Errors::LimitError)
+      end
+    end
+
+    context 'when it is not callable' do
+      let(:enabled) { false }
+
+      it 'returns an error' do
+        expect(resolve_value).to be_an_instance_of(Gitlab::Graphql::Errors::ArgumentError)
+      end
     end
   end
 

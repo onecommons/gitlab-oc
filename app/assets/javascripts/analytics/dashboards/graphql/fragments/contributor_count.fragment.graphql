@@ -1,5 +1,0 @@
-fragment ContributorCountFragment on ValueStreamDashboardCount {
-  identifier
-  count
-  recordedAt
-}

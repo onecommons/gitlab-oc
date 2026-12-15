@@ -7,8 +7,9 @@ module API
       include PaginationParams
 
       desc 'List all events' do
-        detail 'Lists all events for a specified webhook.'
-        success code: 200
+        detail 'Lists all events from the past seven days for a specified webhook. ' \
+          'This feature was introduced in GitLab 17.3.'
+        success code: 200, model: Entities::WebHookLog, is_array: true
         failure [
           { code: 400, message: 'Bad request' },
           { code: 404, message: 'Not found' },
@@ -21,14 +22,20 @@ module API
           type: Array[String],
           coerce_with: Validations::Types::CommaSeparatedToArray.coerce,
           values: Rack::Utils::HTTP_STATUS_CODES.keys.map(&:to_s) + %w[successful client_failure server_failure],
-          desc: 'HTTP status code of the event'
+          desc: 'Response status code of the events, for example `200` or `500`. You can search by status category: ' \
+            '`successful` (200-299), `client_failure` (400-499), and `server_failure` (500-599).'
         optional :per_page, type: Integer, default: 20,
-          desc: 'Number of items per page', documentation: { example: 20 },
+          desc: 'Number of items to list per page.', documentation: { example: 20 },
           values: 1..20
         use :pagination
       end
+      given configuration[:tier] do
+        route_setting :tier, configuration[:tier]
+      end
       route_setting :authorization, permissions: :read_webhook_event, boundary_type: configuration[:boundary_type]
       get "events" do
+        authorize! :read_webhook_event, hook_authorization_subject
+
         search_params = declared_params(include_missing: false)
         hook = find_hook
 

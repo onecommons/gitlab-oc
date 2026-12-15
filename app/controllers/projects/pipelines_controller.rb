@@ -8,12 +8,13 @@ class Projects::PipelinesController < Projects::ApplicationController
   urgency :low, [
     :index, :new, :builds, :show, :failures, :create,
     :stage, :retry, :cancel, :test_report,
-    :charts, :destroy, :status, :manual_variables
+    :charts, :destroy, :manual_variables
   ]
 
   before_action :disable_query_limiting, only: [:create, :retry]
   before_action :pipeline, except: [:index, :new, :create, :charts]
   before_action :set_pipeline_path, only: [:show]
+
   before_action :authorize_read_pipeline!
   before_action :authorize_read_build!, only: [:index]
   before_action :authorize_read_build_on_pipeline!, only: [:show]
@@ -23,6 +24,7 @@ class Projects::PipelinesController < Projects::ApplicationController
   before_action :authorize_cancel_pipeline!, only: [:cancel]
   before_action :ensure_pipeline, only: [:show, :downloadable_artifacts]
   before_action :reject_if_build_artifacts_size_refreshing!, only: [:destroy]
+  before_action :push_pipeline_name_filter_feature_flag, only: [:index]
 
   # Will be removed with https://gitlab.com/gitlab-org/gitlab/-/issues/225596
   before_action :redirect_for_legacy_scope_filter, only: [:index], if: -> { request.format.html? }
@@ -43,38 +45,17 @@ class Projects::PipelinesController < Projects::ApplicationController
 
   feature_category :continuous_integration, [
     :charts, :show, :stage, :cancel, :retry,
-    :builds, :failures, :status,
+    :builds, :failures,
     :index, :new, :destroy, :manual_variables
   ]
   feature_category :pipeline_composition, [:create]
   feature_category :code_testing, [:test_report]
   feature_category :job_artifacts, [:downloadable_artifacts]
 
-  def index
-    @pipelines = Ci::PipelinesFinder
-      .new(project, current_user, index_params)
-      .execute
-      .page(params[:page])
-
-    @pipelines_count = limited_pipelines_count(project)
-
-    respond_to do |format|
-      format.html
-      format.json do
-        Gitlab::PollingInterval.set_header(response, interval: POLLING_INTERVAL)
-
-        render json: {
-          pipelines: serialize_pipelines,
-          count: {
-            all: @pipelines_count
-          }
-        }
-      end
-    end
-  end
+  def index; end
 
   def new
-    @pipeline = project.all_pipelines.new(ref: @project.default_branch)
+    @pipeline = ::Ci::Pipeline.new(project: project, ref: @project.default_branch)
   end
 
   def create
@@ -124,9 +105,12 @@ class Projects::PipelinesController < Projects::ApplicationController
   end
 
   def destroy
-    ::Ci::DestroyPipelineService.new(project, current_user).execute(pipeline)
+    service_response = ::Ci::DestroyPipelineService.new(project, current_user).execute(pipeline)
 
-    redirect_to project_pipelines_path(project), status: :see_other
+    # Surfaced rather than ignored: a throttled delete leaves the pipeline in place, so
+    # redirecting without a message would report success for work that never happened.
+    redirect_to project_pipelines_path(project), status: :see_other,
+      alert: (service_response.message if service_response.error?)
   end
 
   def builds
@@ -141,19 +125,13 @@ class Projects::PipelinesController < Projects::ApplicationController
     end
   end
 
-  def status
-    render json: PipelineSerializer
-      .new(project: @project, current_user: @current_user)
-      .represent_status(@pipeline)
-  end
-
   def stage
-    @stage = pipeline.stage(params[:stage])
+    @stage = pipeline.stage(stage_params[:stage])
     return not_found unless @stage
 
     render json: StageSerializer
       .new(project: @project, current_user: @current_user)
-      .represent(@stage, details: true, retried: params[:retried])
+      .represent(@stage, details: true, retried: stage_params[:retried])
   end
 
   def retry
@@ -175,14 +153,23 @@ class Projects::PipelinesController < Projects::ApplicationController
   end
 
   def cancel
-    ::Ci::CancelPipelineService.new(pipeline: pipeline, current_user: @current_user).execute
+    result = ::Ci::CancelPipelineService.new(pipeline: pipeline, current_user: @current_user).execute
+    rate_limited = result.error? && result.reason == :rate_limited
 
     respond_to do |format|
       format.html do
-        redirect_back_or_default default: project_pipelines_path(project)
+        flash[:alert] = result.message if rate_limited
+        redirect_back_or_default(default: project_pipelines_path(project))
       end
 
-      format.json { head :no_content }
+      format.json do
+        if rate_limited
+          response.set_header('Retry-After', ::Gitlab::ApplicationRateLimiter.period_for(:pipeline_cancel).to_s)
+          render json: { message: result.message }, status: :too_many_requests
+        else
+          head :no_content
+        end
+      end
     end
   end
 
@@ -214,20 +201,8 @@ class Projects::PipelinesController < Projects::ApplicationController
 
   private
 
-  def serialize_pipelines
-    PipelineSerializer
-      .new(project: @project, current_user: @current_user)
-      .with_pagination(request, response)
-      .represent(
-        @pipelines,
-        disable_coverage: true,
-        disable_failed_builds: true,
-        disable_manual_and_scheduled_actions: true,
-        disable_stage_actions: true,
-        preload: true,
-        preload_statuses: false,
-        preload_downstream_statuses: false
-      )
+  def push_pipeline_name_filter_feature_flag
+    push_frontend_feature_flag(:pipeline_name_filter, project)
   end
 
   def render_show
@@ -248,7 +223,7 @@ class Projects::PipelinesController < Projects::ApplicationController
   end
 
   def show_represent_params
-    { grouped: true, expanded: params[:expanded].to_a.map(&:to_i) }
+    { grouped: true, expanded: params.permit(expanded: [])[:expanded].to_a.map(&:to_i) }
   end
 
   def create_params
@@ -264,7 +239,7 @@ class Projects::PipelinesController < Projects::ApplicationController
   end
 
   def redirect_for_legacy_scope_filter
-    return unless %w[running pending].include?(params[:scope])
+    return unless %w[running pending].include?(index_params[:scope])
 
     redirect_to url_for(safe_params.except(:scope).merge(status: safe_params[:scope])), status: :moved_permanently
   end
@@ -275,13 +250,13 @@ class Projects::PipelinesController < Projects::ApplicationController
 
     pipelines =
       if find_latest_pipeline?
-        project.latest_pipelines(ref: params['ref'], limit: 100)
+        project.latest_pipelines(ref: find_pipeline_params[:ref], limit: 100)
       else
-        project.all_pipelines.id_in(params[:id])
+        ::Ci::ProjectPipelines.new(project).all_pipelines.id_in(find_pipeline_params[:id])
       end
 
     @pipeline = pipelines
-      .includes(builds: :job_definition, user: :status)
+      .includes(:project, builds: :job_definition, user: :status)
       .take
       &.present(current_user: current_user)
 
@@ -291,14 +266,18 @@ class Projects::PipelinesController < Projects::ApplicationController
 
   def set_pipeline_path
     @pipeline_path ||= if find_latest_pipeline?
-                         latest_project_pipelines_path(@project, params['ref'])
+                         latest_project_pipelines_path(@project, find_pipeline_params[:ref])
                        else
                          project_pipeline_path(@project, @pipeline)
                        end
   end
 
   def find_latest_pipeline?
-    params[:id].blank? && params[:latest]
+    find_pipeline_params[:id].blank? && find_pipeline_params[:latest]
+  end
+
+  def find_pipeline_params
+    params.permit(:id, :latest, :ref)
   end
 
   def disable_query_limiting
@@ -318,26 +297,32 @@ class Projects::PipelinesController < Projects::ApplicationController
     access_denied! unless can?(current_user, :read_build, @pipeline)
   end
 
-  def limited_pipelines_count(project, scope = nil)
-    finder = Ci::PipelinesFinder.new(project, current_user, index_params.merge(scope: scope))
-
-    view_context.limited_counter_with_delimiter(finder.execute)
-  end
-
   def pipeline_test_report
-    strong_memoize(:pipeline_test_report) do
-      @pipeline.accessible_test_reports(current_user).tap do |reports|
-        reports.with_attachment! if params[:scope] == 'with_attachment'
-      end
+    @pipeline.accessible_test_reports(current_user).tap do |reports|
+      reports.with_attachment! if test_report_params[:scope] == 'with_attachment'
     end
   end
+  strong_memoize_attr :pipeline_test_report
 
   def index_params
     params.permit(:scope, :username, :ref, :status, :source)
   end
 
+  def test_report_params
+    params.permit(:scope)
+  end
+
+  def stage_params
+    params.permit(:stage, :retried)
+  end
+
+  def chart_params
+    params.permit(:chart)
+  end
+
   def should_track_ci_cd_pipelines?
-    params[:chart].blank? || params[:chart] == 'pipelines'
+    chart = chart_params[:chart]
+    chart.blank? || chart == 'pipelines'
   end
 
   def tracking_namespace_source

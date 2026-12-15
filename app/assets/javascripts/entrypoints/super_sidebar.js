@@ -1,4 +1,3 @@
-import '~/webpack';
 import '~/commons';
 // Configure the JS path helpers with the relative URL root before any sidebar
 // component renders. Otherwise helpers like `destroyUserSessionPath()` emit
@@ -11,10 +10,12 @@ import {
   initPageBreadcrumbs,
   getSuperSidebarData,
   initSuperTopbar,
+  initSettingsSideNav,
 } from '~/super_sidebar/super_sidebar_bundle';
 
 const superSidebarData = getSuperSidebarData();
 
 initSuperSidebar(superSidebarData);
 initSuperTopbar(superSidebarData);
+initSettingsSideNav(superSidebarData);
 initPageBreadcrumbs();

@@ -46,11 +46,11 @@ module Integrations
       private
 
       def message
-        "#{strip_markup(user_combined_name)} #{action} #{wiki_page_link} (#{diff_link}) in #{project_link}: *#{strip_markup(title)}*"
+        "#{strip_markup(user_combined_name)} #{action} #{wiki_page_link} (#{diff_link}) in #{project_link}: #{bold(title)}"
       end
 
       def description_message
-        [{ text: format(@description), color: attachment_color }]
+        [{ text: format_user_text(@description), color: attachment_color }]
       end
 
       def diff_link

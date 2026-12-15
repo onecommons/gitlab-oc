@@ -17,6 +17,7 @@ import {
   HTTP_STATUS_UNAUTHORIZED,
 } from '~/lib/utils/http_status';
 import MRWidgetPipelineComponent from '~/vue_merge_request_widget/components/mr_widget_pipeline.vue';
+import eventHub from '~/vue_merge_request_widget/event_hub';
 import PipelineMiniGraph from '~/ci/pipeline_mini_graph/pipeline_mini_graph.vue';
 import HelpPopover from '~/vue_shared/components/help_popover.vue';
 import {
@@ -35,6 +36,13 @@ import mockData, {
   mockPipelineSucceededSubscription,
   mockPipelineFailedSubscription,
 } from '../mock_data';
+
+const mockCoverageDelta = '15.25';
+const mockBuildsWithCoverage = [
+  { name: 'karma', coverage: '40.2' },
+  { name: 'rspec', coverage: '80.4' },
+];
+const mockSourceBranchLink = 'daaaa';
 
 jest.mock('~/alert');
 jest.mock('~/api');
@@ -88,6 +96,8 @@ describe('MRWidgetPipeline', () => {
 
   const mockArtifactsRequest = () => new MockAdapter(axios).onGet().reply(HTTP_STATUS_OK, []);
 
+  const findMissingPipelineMessage = () => wrapper.findByTestId('missing-pipeline-message');
+
   const createWrapper = (props = {}, mountFn = shallowMount) => {
     const apolloProvider = createMockApollo([
       [mergeRequestEventTypeQuery, mergeRequestEventTypeQueryMock],
@@ -130,14 +140,50 @@ describe('MRWidgetPipeline', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
+  describe('when no pipeline exists for the latest commit', () => {
+    const createMissingWrapper = () =>
+      createWrapper({ pipeline: {}, pipelineUnavailableReason: 'missing' }, mount);
+
+    it('shows the missing pipeline message instead of the loading state', () => {
+      createMissingWrapper();
+
+      expect(findMissingPipelineMessage().text()).toBe('No pipeline ran for the latest commit.');
+      expect(findMonitoringPipelineMessage().exists()).toBe(false);
+      expect(findLoadingIcon().exists()).toBe(false);
+    });
+
+    it('shows the creating message once a pipeline creation starts', async () => {
+      createMissingWrapper();
+
+      mockSubscription.next(mockPipelineInProgressSubscription);
+      await waitForPromises();
+
+      expect(findPipelineCreationMessage().exists()).toBe(true);
+      expect(findMissingPipelineMessage().exists()).toBe(false);
+    });
+
+    it('shows the missing pipeline message again when the creation failed without a pipeline', async () => {
+      createMissingWrapper();
+
+      mockSubscription.next(mockPipelineInProgressSubscription);
+      await waitForPromises();
+
+      mockSubscription.next(mockPipelineFailedSubscription);
+      await waitForPromises();
+
+      expect(findPipelineCreationMessage().exists()).toBe(false);
+      expect(findMissingPipelineMessage().exists()).toBe(true);
+    });
+  });
+
   describe('with a pipeline', () => {
     beforeEach(() => {
       mockArtifactsRequest();
 
       createWrapper(
         {
-          pipelineCoverageDelta: mockData.pipelineCoverageDelta,
-          buildsWithCoverage: mockData.buildsWithCoverage,
+          pipelineCoverageDelta: mockCoverageDelta,
+          buildsWithCoverage: mockBuildsWithCoverage,
         },
         mount,
       );
@@ -185,17 +231,17 @@ describe('MRWidgetPipeline', () => {
 
       it('should render coverage delta', () => {
         expect(findPipelineCoverageDelta().exists()).toBe(true);
-        expect(findPipelineCoverageDelta().text()).toBe(`(${mockData.pipelineCoverageDelta}%)`);
+        expect(findPipelineCoverageDelta().text()).toBe(`(${mockCoverageDelta}%)`);
       });
 
       it('should render tooltip for jobs contributing to code coverage', () => {
         const tooltipText = findPipelineCoverageTooltipText();
-        const expectedDescription = `Test coverage value for this pipeline was calculated by averaging the resulting coverage values of ${mockData.buildsWithCoverage.length} jobs.`;
+        const expectedDescription = `Test coverage value for this pipeline was calculated by averaging the resulting coverage values of ${mockBuildsWithCoverage.length} jobs.`;
 
         expect(tooltipText).toContain(expectedDescription);
       });
 
-      it.each(mockData.buildsWithCoverage)(
+      it.each(mockBuildsWithCoverage)(
         'should have name and coverage for build %s listed in tooltip',
         (build) => {
           const tooltipText = findPipelineCoverageTooltipText();
@@ -297,7 +343,7 @@ describe('MRWidgetPipeline', () => {
     const factory = () => {
       createWrapper({
         pipeline,
-        sourceBranchLink: mockData.source_branch_link,
+        sourceBranchLink: mockSourceBranchLink,
       });
     };
 
@@ -318,7 +364,7 @@ describe('MRWidgetPipeline', () => {
 
         factory();
 
-        const expected = `Pipeline ${pipeline.details.status.label} for ${pipeline.commit.short_id} on ${mockData.source_branch_link}`;
+        const expected = `Pipeline ${pipeline.details.status.label} for ${pipeline.commit.short_id} on ${mockSourceBranchLink}`;
         const actual = trimText(findPipelineDetailsContainer().text());
 
         expect(actual).toBe(expected);
@@ -579,26 +625,70 @@ describe('MRWidgetPipeline', () => {
       expect(findPipelineMiniGraph().exists()).toBe(true);
     });
 
-    it.each`
-      status         | response
-      ${'SUCCEEDED'} | ${mockPipelineSucceededSubscription}
-      ${'FAILED'}    | ${mockPipelineFailedSubscription}
-    `(
-      'holds creating message when $status event arrives but pipeline ID has not changed',
-      async ({ response }) => {
+    it('holds creating message when SUCCEEDED event arrives but pipeline ID has not changed', async () => {
+      mockSubscription.next(mockPipelineInProgressSubscription);
+      await waitForPromises();
+
+      expect(findPipelineCreationMessage().exists()).toBe(true);
+
+      mockSubscription.next(mockPipelineSucceededSubscription);
+
+      await waitForPromises();
+
+      // Message holds because pipeline prop hasn't changed yet
+      expect(findPipelineCreationMessage().exists()).toBe(true);
+    });
+
+    describe('requesting a widget refresh', () => {
+      beforeEach(() => {
+        jest.spyOn(eventHub, '$emit');
+      });
+
+      it('requests a refresh when a succeeded request has a newer pipeline', async () => {
         mockSubscription.next(mockPipelineInProgressSubscription);
         await waitForPromises();
 
-        expect(findPipelineCreationMessage().exists()).toBe(true);
-
-        mockSubscription.next(response);
-
+        mockSubscription.next(mockPipelineSucceededSubscription);
         await waitForPromises();
 
-        // Message holds because pipeline prop hasn't changed yet
-        expect(findPipelineCreationMessage().exists()).toBe(true);
-      },
-    );
+        expect(eventHub.$emit).toHaveBeenCalledTimes(1);
+        expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-check-status');
+      });
+
+      it('requests a refresh when the request failed without a pipeline', async () => {
+        mockSubscription.next(mockPipelineInProgressSubscription);
+        await waitForPromises();
+
+        mockSubscription.next(mockPipelineFailedSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).toHaveBeenCalledTimes(1);
+        expect(eventHub.$emit).toHaveBeenCalledWith('mr-widget-check-status');
+      });
+
+      it('does not request a refresh when a failed request arrives outside a creation', async () => {
+        mockSubscription.next(mockPipelineFailedSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+
+      it('does not request a refresh while the pipeline is still being created', async () => {
+        mockSubscription.next(mockPipelineInProgressSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+
+      it('does not request a refresh when the request pipeline is already displayed', async () => {
+        await wrapper.setProps({ pipeline: { ...mockData.pipeline, id: 1055 } });
+
+        mockSubscription.next(mockPipelineSucceededSubscription);
+        await waitForPromises();
+
+        expect(eventHub.$emit).not.toHaveBeenCalled();
+      });
+    });
 
     it('hides creation message if an error occurs', async () => {
       mockSubscription.next(mockPipelineInProgressSubscription);

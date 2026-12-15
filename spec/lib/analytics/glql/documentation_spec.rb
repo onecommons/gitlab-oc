@@ -6,7 +6,7 @@ require 'fast_spec_helper'
 # adds one leaves them quietly wrong. Each table is introduced by
 # ``Response attributes for `<path>`:``; the path is read from the markdown and
 # resolved against the real document, so a new table is covered automatically.
-RSpec.describe 'doc/api/glql.md', feature_category: :custom_dashboards_foundation do
+RSpec.describe 'doc/api/glql.md', feature_category: :glql do
   let(:markdown) do
     File.read(File.expand_path('../../../../doc/api/glql.md', __dir__))
   end

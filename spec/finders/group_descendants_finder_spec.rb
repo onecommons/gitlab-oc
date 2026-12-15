@@ -72,6 +72,71 @@ RSpec.describe GroupDescendantsFinder, feature_category: :groups_and_projects do
 
         expect(finder.execute).to contain_exactly(matching_project)
       end
+
+      # descendant_groups now routes through Namespaces::GroupsFinder when the flag is on.
+      # The two paths must agree, and the flag must be what gates the difference.
+      describe 'subgroup results across both backends' do
+        let_it_be(:matching_subgroup) { create(:group, parent: group, name: 'test-subgroup') }
+        let_it_be(:nested_matching) { create(:group, parent: matching_subgroup, name: 'test-nested') }
+        let_it_be(:unmatching_subgroup) { create(:group, parent: group, name: 'unrelated') }
+
+        it 'returns the same subgroups with the flag on and off' do
+          stub_feature_flags(namespaces_advanced_groups_finder: true)
+          with_flag_on = finder.execute
+
+          stub_feature_flags(namespaces_advanced_groups_finder: false)
+          with_flag_off = described_class.new(
+            current_user: user, parent_group: group, params: params
+          ).execute
+
+          expect(with_flag_on).to match_array(with_flag_off)
+        end
+
+        # An allowed filter the finder does not map is silently ignored by Elasticsearch,
+        # so pin the exact param set this caller sends rather than an idealised one.
+        it 'sends a param set the advanced finder can serve' do
+          expect(::Namespaces::GroupsFinder).to receive(:new).with(
+            user,
+            hash_including(
+              parent: group,
+              include_parent_descendants: true,
+              all_available: true,
+              search: 'test',
+              search_include_parents: false
+            )
+          ).and_call_original
+
+          finder.execute
+        end
+
+        %w[on off].each do |flag_state|
+          context "with the advanced finder flag #{flag_state}" do
+            before do
+              stub_feature_flags(namespaces_advanced_groups_finder: flag_state == 'on')
+            end
+
+            it 'matches descendants at any depth but not by full path' do
+              expect(finder.execute).to include(matching_subgroup, nested_matching)
+              expect(finder.execute).not_to include(unmatching_subgroup)
+            end
+          end
+        end
+
+        # namespaces_advanced_groups_finder is already fully enabled, so this flag is the
+        # one that actually gates the rollout of the changed PostgreSQL fallback query.
+        context 'when group_children_advanced_finder is disabled' do
+          before do
+            stub_feature_flags(group_children_advanced_finder: false)
+          end
+
+          it 'keeps the legacy query and returns the same subgroups' do
+            expect(::Namespaces::GroupsFinder).not_to receive(:new)
+
+            expect(finder.execute).to include(matching_subgroup, nested_matching)
+            expect(finder.execute).not_to include(unmatching_subgroup)
+          end
+        end
+      end
     end
 
     context 'with active parameter' do
@@ -97,6 +162,17 @@ RSpec.describe GroupDescendantsFinder, feature_category: :groups_and_projects do
         it 'returns inactive children' do
           is_expected.to include(inactive_subgroup, inactive_project)
           is_expected.not_to include(active_subgroup, active_project)
+        end
+
+        context 'when group_children_advanced_finder is disabled' do
+          before do
+            stub_feature_flags(group_children_advanced_finder: false)
+          end
+
+          it 'returns inactive children' do
+            is_expected.to include(inactive_subgroup, inactive_project)
+            is_expected.not_to include(active_subgroup, active_project)
+          end
         end
 
         context 'when subgroup is inactive' do
@@ -230,6 +306,119 @@ RSpec.describe GroupDescendantsFinder, feature_category: :groups_and_projects do
         it 'contains shared subgroups' do
           expect(finder.execute).to contain_exactly(group, other_group)
         end
+      end
+    end
+  end
+
+  describe 'visibility of searched subgroups' do
+    let_it_be(:root) { create(:group, :public) }
+    let_it_be_with_reload(:parent) { create(:group, :public, parent: root) }
+    let_it_be(:public_match) { create(:group, :public, parent: parent, name: 'match-public') }
+    let_it_be(:private_match) { create(:group, :private, parent: parent, name: 'match-private') }
+    let_it_be(:current_user) { create(:user) }
+
+    let(:finder) { described_class.new(current_user: current_user, parent_group: parent, params: { filter: 'match' }) }
+
+    before do
+      stub_feature_flags(group_children_advanced_finder: false)
+    end
+
+    context 'when the user is a member of the parent group' do
+      let_it_be(:current_user) { create(:user, guest_of: parent) }
+
+      it 'returns private descendants without loading the authorized groups' do
+        expect(GroupsFinder).not_to receive(:new)
+
+        expect(finder.execute).to contain_exactly(public_match, private_match)
+      end
+
+      context 'when groups_finder_parent_member_fast_path is disabled' do
+        before do
+          stub_feature_flags(groups_finder_parent_member_fast_path: false)
+        end
+
+        it 'returns private descendants through the authorized groups' do
+          expect(GroupsFinder).to receive(:new).and_call_original
+
+          expect(finder.execute).to contain_exactly(public_match, private_match)
+        end
+      end
+    end
+
+    context 'when a descendant below the direct children matches' do
+      let_it_be(:current_user) { create(:user, guest_of: parent) }
+      let_it_be(:nested_match) { create(:group, :public, parent: public_match, name: 'match-nested') }
+
+      it 'returns the nested match' do
+        expect(finder.execute).to include(nested_match)
+      end
+
+      context 'when the filter is not a String' do
+        where(:filter) do
+          [[['match']], [{ 'match' => 'match' }], [1]]
+        end
+
+        with_them do
+          let(:finder) do
+            described_class.new(current_user: current_user, parent_group: parent, params: { filter: filter })
+          end
+
+          it 'lists only the direct children' do
+            expect(finder.execute).to contain_exactly(public_match, private_match)
+          end
+        end
+      end
+    end
+
+    context 'when the user inherits membership from an ancestor' do
+      let_it_be(:current_user) { create(:user, guest_of: root) }
+
+      it 'returns private descendants without loading the authorized groups' do
+        expect(GroupsFinder).not_to receive(:new)
+
+        expect(finder.execute).to contain_exactly(public_match, private_match)
+      end
+    end
+
+    context 'when the user is not a member' do
+      it 'excludes private descendants' do
+        expect(finder.execute).to contain_exactly(public_match)
+      end
+    end
+
+    context 'when the user only requested access to the parent group' do
+      before_all do
+        create(:group_member, :guest, :access_request, source: parent, user: current_user)
+      end
+
+      it 'excludes private descendants' do
+        expect(finder.execute).to contain_exactly(public_match)
+      end
+    end
+
+    context 'when the user is invited to the parent group' do
+      before_all do
+        create(:group_member, :guest, :invited, source: parent, invite_email: current_user.email)
+      end
+
+      it 'excludes private descendants' do
+        expect(finder.execute).to contain_exactly(public_match)
+      end
+    end
+
+    context 'when the user owns the organization without being a member' do
+      let_it_be(:current_user) { create(:user, owner_of: parent.organization) }
+
+      it 'excludes private descendants' do
+        expect(finder.execute).to contain_exactly(public_match)
+      end
+    end
+
+    context 'when there is no user' do
+      let(:current_user) { nil }
+
+      it 'excludes private descendants' do
+        expect(finder.execute).to contain_exactly(public_match)
       end
     end
   end

@@ -39,11 +39,10 @@ describe('SnoozeTodoModal', () => {
     return nextTick();
   };
 
-  const createComponent = ({ mountFn = shallowMountExtended, props = {} } = {}) => {
+  const createComponent = ({ mountFn = shallowMountExtended } = {}) => {
     wrapper = mountFn(SnoozeTodoModal, {
       propsData: {
         todo: mockTodo,
-        ...props,
       },
       stubs: {
         GlModal: stubComponent(GlModal, {

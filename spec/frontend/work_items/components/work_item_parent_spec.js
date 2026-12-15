@@ -1,4 +1,4 @@
-import { GlLink } from '@gitlab/ui';
+import { GlIcon, GlLink } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -23,9 +23,7 @@ import {
   updateWorkItemMutationErrorResponse,
   mockWorkItemReferenceQueryResponse,
   allowedParentTypesResponse,
-  groupEpicsWithMilestonesQueryResponse,
   groupEpicsWithMilestonesQueryResponseWithFeatures,
-  mockMilestone,
   mockFeaturesMilestone,
   availableObjectivesResponseWithoutParent,
 } from '../mock_data';
@@ -43,11 +41,12 @@ describe('WorkItemParent component', () => {
   const workItemId = 'gid://gitlab/WorkItem/1';
   const mockFullPath = 'full-path';
 
-  const firstParentOption = groupEpicsWithMilestonesQueryResponse.data.namespace.workItems.nodes[0];
+  const firstParentOption =
+    groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.workItems.nodes[0];
 
   const groupWorkItemsSuccessHandler = jest
     .fn()
-    .mockResolvedValue(groupEpicsWithMilestonesQueryResponse);
+    .mockResolvedValue(groupEpicsWithMilestonesQueryResponseWithFeatures);
   const availableWorkItemsSuccessHandler = jest.fn().mockResolvedValue(availableObjectivesResponse);
   const failedQueryHandler = jest.fn().mockRejectedValue(new Error());
   const allowedParentTypesHandler = jest.fn().mockResolvedValue({
@@ -108,7 +107,7 @@ describe('WorkItemParent component', () => {
     mutationHandler = successUpdateWorkItemMutationHandler,
     allowedParentTypesQueryHandler = allowedParentTypesHandler,
     hasParent = true,
-    provide = {},
+    stubs = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemParent, {
       apolloProvider: createMockApollo([
@@ -140,10 +139,10 @@ describe('WorkItemParent component', () => {
           { id: 'gid://gitlab/WorkItems::Type/8', name: 'Epic', isGroupWorkItemType: true },
           { id: 'gid://gitlab/WorkItems::Type/9', name: 'Ticket', isGroupWorkItemType: false },
         ],
-        ...provide,
       },
       stubs: {
         WorkItemPopover,
+        ...stubs,
       },
     });
   };
@@ -230,7 +229,7 @@ describe('WorkItemParent component', () => {
       createComponent({ parent: mockEmptyAncestorWidgetResponse });
 
       showDropdown();
-      findSidebarDropdownWidget().vm.$emit('reset');
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
       await nextTick();
 
       expect(findSidebarDropdownWidget().props('updateInProgress')).toBe(true);
@@ -286,7 +285,6 @@ describe('WorkItemParent component', () => {
         headerText: 'Select parent',
         loading: false,
         searchable: true,
-        infiniteScroll: false,
         resetButtonLabel: 'Clear',
       });
     });
@@ -492,7 +490,6 @@ describe('WorkItemParent component', () => {
             parentId: 'gid://gitlab/WorkItem/716',
           },
         },
-        useWorkItemFeatures: false,
       });
       expect(updateParent).toHaveBeenCalledWith({
         cache: expect.anything(Object),
@@ -514,7 +511,7 @@ describe('WorkItemParent component', () => {
       });
 
       showDropdown();
-      findSidebarDropdownWidget().vm.$emit('reset');
+      findSidebarDropdownWidget().vm.$emit('update-value', null);
       await waitForPromises();
 
       expect(unAssignParentWorkItemMutationHandler).toHaveBeenCalledWith({
@@ -524,7 +521,6 @@ describe('WorkItemParent component', () => {
             parentId: null,
           },
         },
-        useWorkItemFeatures: false,
       });
       expect(updateParent).toHaveBeenCalledWith({
         cache: expect.anything(Object),
@@ -544,6 +540,7 @@ describe('WorkItemParent component', () => {
       await waitForPromises();
 
       expect(wrapper.emitted('error')).toEqual([['Error!']]);
+      expect(findSidebarDropdownWidget().props('itemValue')).toBeNull();
     });
 
     it('emits error and captures exception in sentry when network request fails', async () => {
@@ -607,7 +604,7 @@ describe('WorkItemParent component', () => {
       expect(wrapper.emitted('parent-milestone')).toBeDefined();
     });
 
-    describe('when workItemFeaturesField feature flag is enabled', () => {
+    describe('when the group search is successful', () => {
       it('emits `parent-milestone` with data from features.milestone', async () => {
         const featuresHandler = jest
           .fn()
@@ -618,17 +615,10 @@ describe('WorkItemParent component', () => {
           workItemType: 'Epic',
           groupSearchQueryHandler: featuresHandler,
           allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
-          provide: {
-            glFeatures: { workItemFeaturesField: true },
-          },
         });
 
         showDropdown();
         await waitForPromises();
-
-        expect(featuresHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ useWorkItemFeatures: true }),
-        );
 
         selectWorkItem(
           groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.workItems.nodes[0].id,
@@ -722,8 +712,8 @@ describe('WorkItemParent component', () => {
             expect(wrapper.emitted('parent-milestone')).toEqual([
               [
                 expect.objectContaining({
-                  id: mockMilestone.id,
-                  title: mockMilestone.title,
+                  id: mockFeaturesMilestone.id,
+                  title: mockFeaturesMilestone.title,
                 }),
               ],
             ]);
@@ -732,6 +722,106 @@ describe('WorkItemParent component', () => {
           }
         },
       );
+    });
+
+    describe('when candidate parent epics have a parent', () => {
+      it('includes parentTitle on list items that have a hierarchy parent and omits it otherwise', async () => {
+        const subEpicNode = {
+          ...firstParentOption,
+          id: 'gid://gitlab/WorkItem/901',
+          title: 'Sub Epic',
+          titleHtml: 'Sub Epic',
+          features: {
+            ...firstParentOption.features,
+            hierarchy: {
+              parent: {
+                id: 'gid://gitlab/WorkItem/900',
+                title: 'Top Level Epic',
+                titleHtml: 'Top <code>Level</code> Epic',
+              },
+            },
+          },
+        };
+        const topLevelEpicNode = {
+          ...firstParentOption,
+          id: 'gid://gitlab/WorkItem/900',
+          title: 'Top Level Epic',
+          titleHtml: 'Top Level Epic',
+          features: {
+            ...firstParentOption.features,
+            hierarchy: {
+              parent: null,
+            },
+          },
+        };
+
+        mockWorkItemConfigGetter.mockImplementation(() => ({
+          isGroupWorkItemType: true,
+          widgetDefinitions: [],
+        }));
+
+        createComponent({
+          workItemType: 'Issue',
+          allowedParentTypesQueryHandler: jest.fn().mockResolvedValue(allowedParentTypesResponse),
+          groupSearchQueryHandler: jest.fn().mockResolvedValue({
+            data: {
+              namespace: {
+                id: groupEpicsWithMilestonesQueryResponseWithFeatures.data.namespace.id,
+                workItems: {
+                  nodes: [subEpicNode, topLevelEpicNode],
+                },
+              },
+            },
+          }),
+          stubs: {
+            WorkItemSidebarDropdownWidget: {
+              props: WorkItemSidebarDropdownWidget.props,
+              template: `
+                <div>
+                  <div v-for="item in listItems" :key="item.value" data-testid="dropdown-list-item">
+                    <slot name="list-item" :item="item"></slot>
+                  </div>
+                </div>
+              `,
+            },
+          },
+        });
+
+        showDropdown();
+        await waitForPromises();
+
+        expect(findSidebarDropdownWidget().props('listItems')).toStrictEqual([
+          {
+            text: 'Sub Epic',
+            textHtml: 'Sub Epic',
+            value: 'gid://gitlab/WorkItem/901',
+            parentTitle: 'Top Level Epic',
+            parentTitleHtml: 'Top <code>Level</code> Epic',
+          },
+          {
+            text: 'Top Level Epic',
+            textHtml: 'Top Level Epic',
+            value: 'gid://gitlab/WorkItem/900',
+          },
+        ]);
+
+        const renderedItems = wrapper.findAllByTestId('dropdown-list-item');
+        expect(renderedItems).toHaveLength(2);
+        expect(renderedItems.at(0).text()).toContain('Sub Epic');
+        expect(renderedItems.at(1).text()).toBe('Top Level Epic');
+
+        const subEpicContext = renderedItems
+          .at(0)
+          .find('[data-testid="work-item-parent-item-context"]');
+        expect(subEpicContext.exists()).toBe(true);
+        expect(subEpicContext.text()).toBe('Parent Top Level Epic');
+        expect(subEpicContext.find('code').text()).toBe('Level');
+        expect(subEpicContext.findComponent(GlIcon).props('name')).toBe('work-item-parent');
+
+        expect(
+          renderedItems.at(1).find('[data-testid="work-item-parent-item-context"]').exists(),
+        ).toBe(false);
+      });
     });
   });
 });

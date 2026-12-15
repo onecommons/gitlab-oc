@@ -1,35 +1,160 @@
-import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { GlFormGroup } from '@gitlab/ui';
+import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import DashboardFilters from '~/explore/analytics_dashboards/components/dashboard_filters.vue';
+import FilteredSearchFilter from '~/explore/analytics_dashboards/components/filtered_search_filter.vue';
+import {
+  CHART_STYLER_INJECTION_KEY,
+  CHART_STYLE_MODERN,
+  createStyler,
+} from '~/explore/analytics_dashboards/components/visualizations/chart_styles';
+
+// Only resolved by the test that does not stub the filter, to simulate a failed chunk load.
+jest.mock('ee_component/explore/analytics_dashboards/components/workforce_unit_filter.vue', () => {
+  throw new Error('chunk failed');
+});
 
 describe('DashboardFilters', () => {
   let wrapper;
 
-  const GroupsFilterStub = { name: 'GroupsFilter', template: '<div />' };
-  const ProjectsFilterStub = {
-    name: 'ProjectsFilter',
-    props: ['groupNamespace', 'disabled'],
+  const ScopePickerStub = {
+    name: 'ScopePicker',
+    props: {
+      initialPaths: Array,
+      multiSelect: Boolean,
+      requirePermissions: Array,
+      requireDuoAgentPlatform: Boolean,
+      showOrganization: Boolean,
+    },
     template: '<div />',
   };
   const DateRangeFilterStub = {
     name: 'DateRangeFilter',
-    props: ['defaultOption', 'options', 'dateRangeLimit'],
+    props: ['defaultOption', 'options', 'dateRangeLimit', 'startDate', 'endDate'],
     template: '<div />',
   };
 
-  const createComponent = ({ props = {} } = {}) => {
-    wrapper = shallowMountExtended(DashboardFilters, {
-      propsData: { groupNamespace: 'gitlab-org', ...props },
+  const WorkforceUnitFilterStub = {
+    name: 'WorkforceUnitFilter',
+    props: ['value', 'preloaded'],
+    template: '<div />',
+  };
+
+  const createComponent = ({
+    props = {},
+    provide = {},
+    stubs = { WorkforceUnitFilter: WorkforceUnitFilterStub },
+    mountFn = shallowMountExtended,
+  } = {}) => {
+    wrapper = mountFn(DashboardFilters, {
+      propsData: { ...props },
+      provide,
       stubs: {
-        GroupsFilter: GroupsFilterStub,
-        ProjectsFilter: ProjectsFilterStub,
+        GlFormGroup,
+        ScopePicker: ScopePickerStub,
         DateRangeFilter: DateRangeFilterStub,
+        ...stubs,
       },
     });
   };
 
-  const findGroupsFilter = () => wrapper.findComponent(GroupsFilterStub);
-  const findProjectsFilter = () => wrapper.findComponent(ProjectsFilterStub);
+  const findScopePicker = () => wrapper.findComponent(ScopePickerStub);
+  const findWorkforceUnitFilter = () => wrapper.findComponent(WorkforceUnitFilterStub);
   const findDateRangeFilter = () => wrapper.findComponent(DateRangeFilterStub);
+  const findFilteredSearch = () => wrapper.findComponent(FilteredSearchFilter);
+  const findFiltersRow = () => wrapper.findByTestId('dashboard-filters-row');
+
+  describe('workforce unit filter', () => {
+    it('is hidden unless the dashboard enables it', () => {
+      createComponent();
+
+      expect(findWorkforceUnitFilter().exists()).toBe(false);
+    });
+
+    it('is hidden when the dashboard disables it', () => {
+      createComponent({ props: { dashboardFilters: { workforceUnit: { enabled: false } } } });
+
+      expect(findWorkforceUnitFilter().exists()).toBe(false);
+    });
+
+    describe('when the dashboard enables it', () => {
+      const workforceUnits = ['gid://gitlab/Workforce::Unit/1'];
+
+      beforeEach(() => {
+        createComponent({
+          props: { dashboardFilters: { workforceUnit: { enabled: true } }, workforceUnits },
+        });
+      });
+
+      it('renders it with the current selection', () => {
+        expect(findWorkforceUnitFilter().props('value')).toEqual(workforceUnits);
+      });
+
+      it('gives the filter the units a previous load listed', () => {
+        const workforceUnitsLoaded = [{ id: 'gid://gitlab/Workforce::Unit/1' }];
+        createComponent({
+          props: {
+            dashboardFilters: { workforceUnit: { enabled: true } },
+            workforceUnitsLoaded,
+          },
+        });
+
+        expect(findWorkforceUnitFilter().props('preloaded')).toEqual(workforceUnitsLoaded);
+      });
+
+      it('forwards a change as set-workforce-units', () => {
+        const picked = ['gid://gitlab/Workforce::Unit/2'];
+        findWorkforceUnitFilter().vm.$emit('input', picked);
+
+        expect(wrapper.emitted('set-workforce-units')).toEqual([[picked]]);
+      });
+
+      it('forwards its availability as workforce-units-ready', () => {
+        const units = [{ id: 'gid://gitlab/Workforce::Unit/1' }];
+        findWorkforceUnitFilter().vm.$emit('ready', true, units);
+
+        expect(wrapper.emitted('workforce-units-ready')).toEqual([
+          [true, [{ id: 'gid://gitlab/Workforce::Unit/1' }]],
+        ]);
+        expect(wrapper.emitted('ready')).toBeUndefined();
+      });
+
+      it('forwards the units it listed as workforce-units-loaded', () => {
+        const units = [{ id: 'gid://gitlab/Workforce::Unit/1' }];
+        findWorkforceUnitFilter().vm.$emit('loaded', units);
+
+        expect(wrapper.emitted('workforce-units-loaded')).toEqual([[units]]);
+      });
+
+      it('remounts it for a new key, so that it checks the selection again', async () => {
+        const mounted = findWorkforceUnitFilter().vm;
+
+        await wrapper.setProps({ workforceUnitFilterKey: 1 });
+
+        expect(findWorkforceUnitFilter().vm).not.toBe(mounted);
+      });
+
+      it('forwards a load failure as workforce-units-error', () => {
+        const error = new Error('boom');
+        findWorkforceUnitFilter().vm.$emit('error', error, true);
+
+        expect(wrapper.emitted('workforce-units-error')).toEqual([[error, true]]);
+        expect(wrapper.emitted('error')).toBeUndefined();
+      });
+    });
+
+    it('reports a failed chunk load as workforce-units-error', async () => {
+      createComponent({
+        props: { dashboardFilters: { workforceUnit: { enabled: true } } },
+        stubs: {},
+        mountFn: mountExtended,
+      });
+      await waitForPromises();
+
+      expect(wrapper.emitted('workforce-units-error')).toEqual([[new Error('chunk failed')]]);
+      expect(wrapper.emitted('workforce-units-ready')).toBeUndefined();
+    });
+  });
 
   describe('rendering', () => {
     beforeEach(() => createComponent());
@@ -42,14 +167,13 @@ describe('DashboardFilters', () => {
       expect(region.attributes('aria-label')).toBe('Dashboard filters');
     });
 
-    it('passes the groupNamespace prop to the projects filter', () => {
-      expect(findProjectsFilter().exists()).toBe(true);
-      expect(findProjectsFilter().props('groupNamespace')).toBe('gitlab-org');
+    it('renders a single-select scope picker', () => {
+      expect(findScopePicker().exists()).toBe(true);
+      expect(findScopePicker().props('multiSelect')).toBe(false);
     });
 
-    it('enables the projects filter when a group is selected', () => {
-      expect(findProjectsFilter().exists()).toBe(true);
-      expect(findProjectsFilter().props('disabled')).toBe(false);
+    it('starts the scope picker with no selection when the page passes no scope paths', () => {
+      expect(findScopePicker().props('initialPaths')).toEqual([]);
     });
 
     it('defaults the date range filter to the last 30 days', () => {
@@ -84,40 +208,198 @@ describe('DashboardFilters', () => {
       expect(findDateRangeFilter().exists()).toBe(false);
     });
 
+    it('hides the scope picker when the YAML disables it', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { enabled: false } } },
+      });
+
+      expect(findScopePicker().exists()).toBe(false);
+    });
+
+    it('emits ready on mount when the YAML disables the scope picker', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { enabled: false } } },
+      });
+
+      expect(wrapper.emitted('ready')).toEqual([[]]);
+    });
+
+    it('leaves ready to the scope picker when it is shown', () => {
+      createComponent();
+
+      expect(wrapper.emitted('ready')).toBeUndefined();
+    });
+
+    it('makes the scope picker multi-select when the YAML enables multiSelect', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { enabled: true, multiSelect: true } } },
+      });
+
+      expect(findScopePicker().props('multiSelect')).toBe(true);
+    });
+
+    it('hands the YAML requirePermissions to the scope picker', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { requirePermissions: ['readProAiAnalytics'] } } },
+      });
+
+      expect(findScopePicker().props('requirePermissions')).toEqual(['readProAiAnalytics']);
+    });
+
+    it('hands the YAML requireDuoAgentPlatform to the scope picker', () => {
+      createComponent({
+        props: { dashboardFilters: { scope: { requireDuoAgentPlatform: true } } },
+      });
+
+      expect(findScopePicker().props('requireDuoAgentPlatform')).toBe(true);
+    });
+
     it('falls back to the built-in defaults when the YAML omits the filters section', () => {
       createComponent({ props: { dashboardFilters: {} } });
 
       expect(findDateRangeFilter().props('defaultOption')).toBe('30d');
       expect(findDateRangeFilter().props('options')).toBeUndefined();
       expect(findDateRangeFilter().props('dateRangeLimit')).toBe(0);
+      expect(findScopePicker().exists()).toBe(true);
+      expect(findScopePicker().props('multiSelect')).toBe(false);
+      expect(findScopePicker().props('requirePermissions')).toEqual([]);
+      expect(findScopePicker().props('requireDuoAgentPlatform')).toBe(false);
     });
   });
 
-  describe('when no group is selected', () => {
-    beforeEach(() => createComponent({ props: { groupNamespace: '' } }));
+  describe('filtered search', () => {
+    const options = [{ token: 'target_branch' }, { token: 'author', operator: 'is' }];
+    const searchFilters = { 'target-branch': [{ value: 'main', operator: '=' }] };
 
-    it('disables the projects filter', () => {
-      expect(findProjectsFilter().props('disabled')).toBe(true);
+    it.each`
+      filteredSearch
+      ${undefined}
+      ${{ options }}
+      ${{ enabled: false, options }}
+    `('is hidden when the YAML has $filteredSearch', ({ filteredSearch }) => {
+      createComponent({ props: { dashboardFilters: { filteredSearch }, hasNamespace: true } });
+
+      expect(findFilteredSearch().exists()).toBe(false);
+    });
+
+    it('is hidden until a namespace is selected', () => {
+      createComponent({
+        props: { dashboardFilters: { filteredSearch: { enabled: true, options } } },
+      });
+
+      expect(findFilteredSearch().exists()).toBe(false);
+    });
+
+    describe('when the YAML enables it and a namespace is selected', () => {
+      beforeEach(() => {
+        createComponent({
+          props: {
+            dashboardFilters: { filteredSearch: { enabled: true, options } },
+            searchFilters,
+            hasNamespace: true,
+          },
+        });
+      });
+
+      it('renders it with the YAML token options and the tokens the page passes', () => {
+        expect(findFilteredSearch().props()).toEqual({
+          options,
+          initialFilterValue: searchFilters,
+          branchesFromMergeRequests: true,
+        });
+      });
+
+      it('re-emits its change as set-search-filters', () => {
+        findFilteredSearch().vm.$emit('change', searchFilters);
+
+        expect(wrapper.emitted('set-search-filters')).toEqual([[searchFilters]]);
+      });
+    });
+  });
+
+  describe('when the page passes a date range, as it does from the URL params', () => {
+    const dashboardFilters = { dateRange: { enabled: true, defaultOption: '30d' } };
+
+    it('starts the filter on the option the page resolved, not the configured default', () => {
+      createComponent({
+        props: { dashboardFilters, dateRangeFilter: { dateRangeOption: '90d' } },
+      });
+
+      expect(findDateRangeFilter().props('defaultOption')).toBe('90d');
+    });
+
+    it('hands the filter both bounds of a custom range', () => {
+      const startDate = new Date('2026-01-05T00:00:00.000Z');
+      const endDate = new Date('2026-03-31T00:00:00.000Z');
+
+      createComponent({
+        props: {
+          dashboardFilters,
+          dateRangeFilter: { dateRangeOption: 'custom', startDate, endDate },
+        },
+      });
+
+      expect(findDateRangeFilter().props()).toMatchObject({
+        defaultOption: 'custom',
+        startDate,
+        endDate,
+      });
+    });
+
+    it('falls back to the configured default when the page resolved no option', () => {
+      createComponent({ props: { dashboardFilters, dateRangeFilter: {} } });
+
+      expect(findDateRangeFilter().props()).toMatchObject({
+        defaultOption: '30d',
+        startDate: null,
+        endDate: null,
+      });
+    });
+  });
+
+  describe('when the page passes scope paths, as it does from the URL param', () => {
+    const scopePaths = ['gitlab-org', 'gitlab-org/gitlab'];
+
+    beforeEach(() => createComponent({ props: { scopePaths } }));
+
+    // Handed over whole: the picker is what caps the list, so the bar does not trim it here.
+    it('hands them to the picker to start selected', () => {
+      expect(findScopePicker().props('initialPaths')).toEqual(scopePaths);
     });
   });
 
   describe('event re-emission', () => {
     beforeEach(() => createComponent());
 
-    it('re-emits group-selected as set-groups', () => {
-      const payload = [{ id: 1, fullPath: 'gitlab-org' }];
+    it('re-emits the picker change as set-scope', () => {
+      const payload = [
+        { id: 1, fullPath: 'gitlab-org', type: 'Group' },
+        { id: 2, fullPath: 'gitlab-org/gitlab', type: 'Project' },
+      ];
 
-      findGroupsFilter().vm.$emit('group-selected', payload);
+      findScopePicker().vm.$emit('change', payload);
 
-      expect(wrapper.emitted('set-groups')).toEqual([[payload]]);
+      expect(wrapper.emitted('set-scope')).toEqual([[payload]]);
     });
 
-    it('re-emits project-selected as set-projects', () => {
-      const payload = [{ id: 9, fullPath: 'gitlab-org/gitlab-test' }];
+    it('re-emits a picker error, so the page can surface it', () => {
+      const error = new Error('oh no');
 
-      findProjectsFilter().vm.$emit('project-selected', payload);
+      findScopePicker().vm.$emit('error', error);
 
-      expect(wrapper.emitted('set-projects')).toEqual([[payload]]);
+      expect(wrapper.emitted('error')).toEqual([[error]]);
+    });
+
+    it('re-emits the scope picker ready event', () => {
+      findScopePicker().vm.$emit('ready');
+
+      expect(wrapper.emitted('ready')).toEqual([[]]);
+    });
+
+    it('re-emits the scope picker no-qualifying-groups event', () => {
+      findScopePicker().vm.$emit('no-qualifying-groups');
+
+      expect(wrapper.emitted('no-qualifying-groups')).toEqual([[]]);
     });
 
     it('re-emits date-range filter change as set-date-range', () => {
@@ -130,6 +412,48 @@ describe('DashboardFilters', () => {
       findDateRangeFilter().vm.$emit('change', payload);
 
       expect(wrapper.emitted('set-date-range')).toEqual([[payload]]);
+    });
+  });
+
+  describe('the Organization option', () => {
+    it('is not offered by default', () => {
+      createComponent();
+
+      expect(findScopePicker().props('showOrganization')).toBe(false);
+    });
+
+    it('is offered when the page offers it', () => {
+      createComponent({ props: { showOrganization: true } });
+
+      expect(findScopePicker().props('showOrganization')).toBe(true);
+    });
+  });
+
+  describe('theme', () => {
+    it('labels the scope picker above it in the classic theme', () => {
+      createComponent();
+
+      expect(wrapper.findComponent(GlFormGroup).text()).toContain('Scope');
+      expect(wrapper.findComponent(GlFormGroup).findComponent(ScopePickerStub).exists()).toBe(true);
+      expect(findFiltersRow().classes()).not.toContain('dashboard-filter-group');
+    });
+
+    describe('in the modern theme', () => {
+      beforeEach(() =>
+        createComponent({
+          provide: { [CHART_STYLER_INJECTION_KEY]: createStyler(CHART_STYLE_MODERN) },
+        }),
+      );
+
+      it('drops the Scope label but keeps the picker', () => {
+        expect(wrapper.findComponent(GlFormGroup).exists()).toBe(false);
+        expect(wrapper.text()).not.toContain('Scope');
+        expect(findScopePicker().exists()).toBe(true);
+      });
+
+      it('lays the filters out as one group, so touching borders join', () => {
+        expect(findFiltersRow().classes()).toContain('dashboard-filter-group');
+      });
     });
   });
 });

@@ -278,8 +278,9 @@ RSpec.describe Tooling::Mappings::ViewToJsMappings, feature_category: :tooling d
   end
 
   describe '#find_pattern_in_file' do
-    let(:subject) { instance.find_pattern_in_file(file.path, /pattern/) }
-    let(:file)    { Tempfile.new('find_pattern_in_file') }
+    subject { instance.find_pattern_in_file(file.path, /pattern/) }
+
+    let(:file) { Tempfile.new('find_pattern_in_file') }
 
     before do
       file.write(file_content)

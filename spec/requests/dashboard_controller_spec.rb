@@ -95,6 +95,32 @@ RSpec.describe DashboardController, feature_category: :system_access do
         get merge_requests_search_dashboard_path, params: { scope: 'issues', search: 'test' }
       end
     end
+
+    describe 'rendering' do
+      let_it_be(:current_user) { create(:user) }
+
+      before do
+        sign_in current_user
+      end
+
+      it 'mounts the Vue app without building the finder query' do
+        expect(MergeRequestsFinder).not_to receive(:new)
+
+        get merge_requests_search_dashboard_path, params: { assignee_username: current_user.username }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('js-merge-request-dashboard')
+      end
+
+      it 'mounts the Vue app when no filters are set' do
+        expect(MergeRequestsFinder).not_to receive(:new)
+
+        get merge_requests_search_dashboard_path
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.body).to include('js-merge-request-dashboard')
+      end
+    end
   end
 
   shared_examples 'load project events' do

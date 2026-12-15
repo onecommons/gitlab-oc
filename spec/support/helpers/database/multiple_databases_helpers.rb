@@ -109,7 +109,10 @@ module Database
               pg_namespace.nspname AS schema,
               pg_class.relname AS name,
               (((parent_namespace.nspname)::text || '.'::text) || (parent_class.relname)::text) AS parent_identifier,
-              pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition
+              pg_get_expr(pg_class.relpartbound, pg_inherits.inhrelid) AS condition,
+              pg_inherits.inhdetachpending AS pending_detach,
+              parent_namespace.nspname AS parent_schema,
+              parent_class.relname AS parent_name
              FROM ((((pg_class
                JOIN pg_namespace ON ((pg_namespace.oid = pg_class.relnamespace)))
                JOIN pg_inherits ON ((pg_class.oid = pg_inherits.inhrelid)))
@@ -210,7 +213,7 @@ module Database
 
     def ensure_schema_and_empty_tables
       # Ensure all schemas for both databases are migrated back
-      Gitlab::Database.database_base_models.each do |_, base_model|
+      Gitlab::Database.database_base_models.each_value do |base_model|
         with_reestablished_active_record_base do
           reconfigure_db_connection(
             model: ActiveRecord::Base,

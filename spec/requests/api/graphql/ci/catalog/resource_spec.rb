@@ -189,6 +189,46 @@ RSpec.describe 'Query.ciCatalogResource', feature_category: :pipeline_compositio
     end
   end
 
+  describe 'component ordering' do
+    let_it_be(:version, freeze: false) do
+      create(:release, :with_catalog_resource_version, project: project).catalog_resource_version
+    end
+
+    let_it_be(:components, freeze: false) do
+      %w[zap-api-scan renovate credential-scan].map do |name|
+        create(:ci_catalog_resource_component, version: version, name: name)
+      end
+    end
+
+    let(:query) do
+      <<~GQL
+        query {
+          ciCatalogResource(id: "#{resource.to_global_id}") {
+            versions {
+              nodes {
+                components {
+                  nodes {
+                    name
+                  }
+                }
+              }
+            }
+          }
+        }
+      GQL
+    end
+
+    it 'returns the components in ascending alphabetical order' do
+      post_query
+
+      names = graphql_data_at(:ciCatalogResource, :versions, :nodes)
+        .flat_map { |version_node| version_node.dig('components', 'nodes') }
+        .pluck('name')
+
+      expect(names).to eq(%w[credential-scan renovate zap-api-scan])
+    end
+  end
+
   describe 'querying component inputs with rules' do
     let_it_be(:version, freeze: false) do
       create(:release, :with_catalog_resource_version, project: project).catalog_resource_version
@@ -268,6 +308,55 @@ RSpec.describe 'Query.ciCatalogResource', feature_category: :pipeline_compositio
           'options' => %w[m5.large m5.xlarge],
           'default' => 'm5.large'
         )
+      )
+    end
+  end
+
+  describe 'querying the order of component inputs' do
+    let_it_be(:version, freeze: false) do
+      create(:release, :with_catalog_resource_version, project: project).catalog_resource_version
+    end
+
+    let_it_be(:component, freeze: false) do
+      # `jsonb` reorders object keys by length, so this order only survives through `inputs_order`.
+      input_names = %w[thisisaverylonginput stage environment n]
+
+      create(:ci_catalog_resource_component,
+        version: version,
+        spec: { inputs: input_names.index_with(nil), inputs_order: input_names }
+      )
+    end
+
+    let(:query) do
+      <<~GQL
+        query {
+          ciCatalogResource(id: "#{resource.to_global_id}") {
+            versions {
+              nodes {
+                components {
+                  nodes {
+                    id
+                    inputs {
+                      name
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      GQL
+    end
+
+    it 'returns the inputs in the recorded order' do
+      post_query
+
+      queried_component = graphql_data_at(:ciCatalogResource, :versions, :nodes)
+        .flat_map { |version_node| version_node.dig('components', 'nodes') }
+        .find { |node| node['id'] == component.to_global_id.to_s }
+
+      expect(queried_component['inputs'].pluck('name')).to eq(
+        %w[thisisaverylonginput stage environment n]
       )
     end
   end
@@ -375,6 +464,42 @@ RSpec.describe 'Query.ciCatalogResource', feature_category: :pipeline_compositio
       end
     end
 
+    context 'when the readmeHtml field is requested' do
+      let(:first) { 1 }
+
+      let(:query) do
+        <<~GQL
+          query {
+            ciCatalogResource(fullPath: "#{resource.project.full_path}") {
+              versions(first: #{first}) {
+                nodes {
+                  readmeHtml
+                }
+              }
+            }
+          }
+        GQL
+      end
+
+      it 'resolves the field for 1 version' do
+        post_query
+
+        expect_graphql_errors_to_be_empty
+        expect(graphql_data_at(:ciCatalogResource, :versions, :nodes, :readmeHtml)).to contain_exactly(be_present)
+      end
+
+      context 'when requested on more than one version' do
+        let(:first) { 2 }
+
+        it 'limits the request to 1 version at a time' do
+          post_query
+
+          expect_graphql_errors_to_include \
+            [/"readmeHtml" field can be requested only for 1 CiCatalogResourceVersion\(s\) at a time./]
+        end
+      end
+    end
+
     context 'when the name argument is provided' do
       let(:name) { '1.0.0' }
 
@@ -408,7 +533,8 @@ RSpec.describe 'Query.ciCatalogResource', feature_category: :pipeline_compositio
             releasedAt: version1.released_at,
             readme: version1.readme,
             readmeHtml: "<p data-sourcepos=\"1:1-1:17\" dir=\"auto\"><a data-sourcepos=\"1:1-1:17\" " \
-              "href=\"/#{project.full_path}/-/blob/#{project.default_branch}/README.md\" class=\"gfm\">link</a></p>"
+              "href=\"/#{project.full_path}/-/blob/#{project.default_branch}/README.md\" " \
+              "data-canonical-src=\"README.md\" class=\"gfm\">link</a></p>"
           )
         )
       end
@@ -431,6 +557,50 @@ RSpec.describe 'Query.ciCatalogResource', feature_category: :pipeline_compositio
         post_query
 
         expect(graphql_data_at(:ciCatalogResource, :versions, :nodes)).to eq([])
+      end
+    end
+  end
+
+  describe 'granular token authorization' do
+    let_it_be(:version, freeze: false) do
+      create(:ci_catalog_resource_version, catalog_resource: resource, semver: '1.2.3')
+    end
+
+    let_it_be(:component) do
+      create(:ci_catalog_resource_component, catalog_resource: resource, version: version,
+        spec: { inputs: { website: { default: 'example.com' } } })
+    end
+
+    let(:boundary_object) { project }
+    let(:fields) { 'name' }
+    let(:query) { graphql_query_for(:ci_catalog_resource, { full_path: project.full_path }, fields) }
+    let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL', :read_catalog_resource
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_catalog_resource do
+      let(:fields) { 'versions { nodes { name } }' }
+      let(:skipped_data_path) { [:ciCatalogResource, :versions, :nodes, 0, :name] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_catalog_resource do
+      let(:fields) { 'versions { nodes { semver { major } } }' }
+      let(:skipped_data_path) { [:ciCatalogResource, :versions, :nodes, 0, :semver, :major] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_catalog_resource do
+      let(:fields) { 'versions { nodes { components { nodes { name } } } }' }
+      let(:skipped_data_path) { [:ciCatalogResource, :versions, :nodes, 0, :components, :nodes, 0, :name] }
+    end
+
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+      :read_catalog_resource do
+      let(:fields) { 'versions { nodes { components { nodes { inputs { name } } } } }' }
+      let(:skipped_data_path) do
+        [:ciCatalogResource, :versions, :nodes, 0, :components, :nodes, 0, :inputs, 0, :name]
       end
     end
   end

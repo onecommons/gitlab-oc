@@ -17,6 +17,12 @@ RSpec.describe MergeRequestDiffFile, feature_category: :code_review_workflow do
   let(:packed) { [unpacked].pack('m0') }
   let(:unpacked) { 'unpacked' }
 
+  describe 'partitioning' do
+    it 'derives partition bounds from the merge_request_diffs ID sequence' do
+      expect(described_class.partitioning_strategy.sequence_name).to eq('merge_request_diffs_id_seq')
+    end
+  end
+
   shared_examples 'external diff size guard' do |method_name:, storage_method:|
     before do
       allow(file.merge_request_diff).to receive(:stored_externally?).and_return(true)
@@ -35,158 +41,26 @@ RSpec.describe MergeRequestDiffFile, feature_category: :code_review_workflow do
     end
   end
 
-  # rubocop:disable Database/MultipleDatabases -- This is a test for a partitioned table, which doesn't have an ActiveRecord model
-  def load_partitioned_mrdf(mrd_id)
-    ActiveRecord::Base.connection.execute(
-      "SELECT * FROM merge_request_diff_files_99208b8fac WHERE merge_request_diff_id = #{mrd_id}"
-    )
-  end
-  # rubocop:enable Database/MultipleDatabases
-
-  describe 'data migration to partitioned table' do
-    let(:mrd) { create(:merge_request_diff) }
-    let(:partitioned_mrdf) { load_partitioned_mrdf(mrd.id) }
-
-    context 'when record is created' do
-      it 'creates a new record in the partitioned table' do
-        # rubocop:disable Database/MultipleDatabases -- This is a test for a partitioned table, which doesn't have an ActiveRecord model
-        expect do
-          mrd.tap do |diff|
-            create(:merge_request_diff_file, :new_file, merge_request_diff: diff)
-          end
-        end.to change {
-                 ActiveRecord::Base.connection.execute(
-                   'SELECT COUNT(*) FROM merge_request_diff_files_99208b8fac'
-                 ).first["count"]
-               }.by(1)
-        # rubocop:enable Database/MultipleDatabases
-      end
-    end
-
-    context 'setting new_path values on create' do
-      context "when original record's old_path == new_path" do
-        before do
-          mrd.tap do |diff|
-            create(:merge_request_diff_file, :new_file, merge_request_diff: diff)
-          end
-        end
-
-        it 'nullifies new_path on the partitioned record' do
-          mrdf = mrd.reload.merge_request_diff_files.last
-
-          expect(mrd.merge_request_diff_files.count).to eq(1)
-          expect(mrdf.new_path).to eq(mrdf.old_path)
-          expect(partitioned_mrdf.first['new_path']).to be_nil
-        end
-      end
-
-      context "when original record's old_path != new_path" do
-        before do
-          mrd.tap do |diff|
-            # Renamed files have different old_path/new_path values
-            #
-            create(:merge_request_diff_file, :renamed_file, merge_request_diff: diff)
-          end
-        end
-
-        it 'does not nullify new_path on the partitioned record' do
-          mrdf = mrd.reload.merge_request_diff_files.last
-
-          expect(mrd.merge_request_diff_files.count).to eq(1)
-          expect(mrdf.new_path).not_to eq(mrdf.old_path)
-          expect(partitioned_mrdf.first['new_path']).not_to be_nil
-        end
-      end
-    end
-
-    context 'when record is destroyed' do
-      before do
-        mrd.tap do |diff|
-          create(:merge_request_diff_file, :new_file, merge_request_diff: diff)
-        end
-      end
-
-      it 'deletes the corresponding record in the partitioned table' do
-        expect(mrd.merge_request_diff_files.count).to eq(1)
-
-        # rubocop:disable Database/MultipleDatabases -- This is a test for a partitioned table, which doesn't have an ActiveRecord model
-        expect do
-          mrd.reload.merge_request_diff_files.first.destroy!
-        end.to change {
-                 ActiveRecord::Base.connection.execute(
-                   'SELECT COUNT(*) FROM merge_request_diff_files_99208b8fac'
-                 ).first["count"]
-               }.by(-1)
-      end
-      # rubocop:enable Database/MultipleDatabases
-    end
-
-    context 'when original record is modified' do
-      context "when original record is updated so that old_path != new_path" do
-        before do
-          mrd.tap do |diff|
-            create(:merge_request_diff_file, :new_file, merge_request_diff: diff)
-          end
-        end
-
-        it 'modifies the corresponding record in the partitioned table' do
-          mrdf = mrd.reload.merge_request_diff_files.last
-
-          expect(mrd.merge_request_diff_files.count).to eq(1)
-          expect(mrdf.new_path).to eq(mrdf.old_path)
-          expect(partitioned_mrdf.first['new_path']).to be_nil
-
-          mrdf.update!(new_path: 'new_path')
-
-          # Reload partitioned_mrdf result
-          #
-          partitioned_mrdf = load_partitioned_mrdf(mrd.id).first
-          expect(mrdf.new_path).not_to eq(mrdf.old_path)
-          expect(partitioned_mrdf['new_path']).to eq(mrdf.new_path)
-        end
-      end
-
-      context 'when original record is updated so that old_path == new_path' do
-        before do
-          mrd.tap do |diff|
-            # Renamed files have different old_path/new_path values
-            #
-            create(:merge_request_diff_file, :renamed_file, merge_request_diff: diff)
-          end
-        end
-
-        it 'updates the partitioned record to nullify new_path' do
-          mrdf = mrd.reload.merge_request_diff_files.last
-
-          expect(mrd.merge_request_diff_files.count).to eq(1)
-          expect(mrdf.new_path).not_to eq(mrdf.old_path)
-          expect(partitioned_mrdf.first['new_path']).to eq(mrdf.new_path)
-
-          mrdf.update!(new_path: mrdf.old_path)
-
-          # Reload partitioned_mrdf result
-          #
-          partitioned_mrdf = load_partitioned_mrdf(mrd.id).first
-          expect(mrdf.new_path).to eq(mrdf.old_path)
-          expect(partitioned_mrdf['new_path']).to be_nil
-        end
-      end
-    end
-  end
-
   describe '#update_project_id callback' do
     let_it_be(:merge_request) { create(:merge_request) }
 
-    it 'sets project_id when missing' do
-      mrdf = merge_request.merge_request_diff.merge_request_diff_files.first
-      mrdf.update_column(:project_id, nil)
+    it 'sets project_id from merge_request_diff' do
+      merge_request_diff = merge_request.merge_request_diff
+
+      # Build a new record in memory without saving, so project_id starts as nil
+      mrdf = described_class.new(
+        merge_request_diff: merge_request_diff,
+        relative_order: 999,
+        old_path: 'test.txt',
+        new_path: 'test.txt',
+        a_mode: '100644',
+        b_mode: '100644',
+        diff: ''
+      )
 
       expect(mrdf.project_id).to be_nil
 
-      # Normally, we would run a simple #save, then check that the validation
-      #   callbacks have fired, however here I want to invoke them manually to
-      #   isolate the behavior of #update_project_id
-      #
+      # Run validation callbacks which include update_project_id
       mrdf._run_validation_callbacks
 
       expect(mrdf.project_id).to eq(merge_request.project_id)
@@ -382,6 +256,114 @@ RSpec.describe MergeRequestDiffFile, feature_category: :code_review_workflow do
       it_behaves_like 'external diff size guard',
         method_name: :diff,
         storage_method: :opening_external_diff
+
+      context 'when the external diff file is shorter than the stored offset' do
+        before do
+          allow(file.merge_request_diff).to receive(:stored_externally?).and_return(true)
+          allow(file.merge_request_diff).to receive(:opening_external_diff).and_yield(StringIO.new('short'))
+          file.external_diff_offset = 100
+          file.external_diff_size = 10
+        end
+
+        it 'returns an empty diff and logs the truncation', :aggregate_failures do
+          expect(Gitlab::AppLogger).to receive(:warn).with({
+            Labkit::Fields::CLASS_NAME => described_class.name,
+            Labkit::Fields::LOG_MESSAGE => 'External merge request diff is shorter than its stored range',
+            Labkit::Fields::GL_PROJECT_ID => file.project_id,
+            'extra' => {
+              merge_request_diff_id: file.merge_request_diff_id,
+              relative_order: file.relative_order,
+              external_diff_offset: 100,
+              external_diff_size: 10,
+              bytes_read: 0
+            }
+          })
+
+          expect(file.diff).to eq('')
+        end
+
+        context 'when the diff is marked as binary' do
+          before do
+            file.binary = true
+          end
+
+          it 'returns an empty diff' do
+            expect(file.diff).to eq('')
+          end
+        end
+      end
+
+      context 'when the external diff file ends inside the stored range' do
+        before do
+          allow(file.merge_request_diff).to receive(:stored_externally?).and_return(true)
+          allow(file.merge_request_diff).to receive(:opening_external_diff).and_yield(StringIO.new('0123456789'))
+          file.external_diff_offset = 5
+          file.external_diff_size = 10
+        end
+
+        it 'returns an empty diff and logs the bytes read', :aggregate_failures do
+          expect(Gitlab::AppLogger).to receive(:warn).with(
+            a_hash_including(
+              Labkit::Fields::LOG_MESSAGE => 'External merge request diff is shorter than its stored range',
+              'extra' => a_hash_including(bytes_read: 5)
+            )
+          )
+
+          expect(file.diff).to eq('')
+        end
+      end
+    end
+  end
+
+  describe '#to_hash' do
+    let(:file) { build(:merge_request_diff_file) }
+
+    before do
+      allow(file.merge_request_diff).to receive(:stored_externally?).and_return(true)
+      allow(file.merge_request_diff).to receive(:opening_external_diff).and_yield(StringIO.new('0123456789'))
+      allow(Gitlab::AppLogger).to receive(:warn)
+    end
+
+    context 'when the external diff file is shorter than the stored offset' do
+      before do
+        file.external_diff_offset = 100
+        file.external_diff_size = 10
+      end
+
+      it 'marks the external diff as missing', :aggregate_failures do
+        hash = file.to_hash
+
+        expect(hash[:diff]).to eq('')
+        expect(hash[:external_diff_missing]).to be(true)
+      end
+    end
+
+    context 'when the external diff file ends inside the stored range' do
+      before do
+        file.external_diff_offset = 5
+        file.external_diff_size = 10
+      end
+
+      it 'marks the external diff as missing', :aggregate_failures do
+        hash = file.to_hash
+
+        expect(hash[:diff]).to eq('')
+        expect(hash[:external_diff_missing]).to be(true)
+      end
+    end
+
+    context 'when the external diff is read in full' do
+      before do
+        file.external_diff_offset = 0
+        file.external_diff_size = 10
+      end
+
+      it 'does not mark the external diff as missing', :aggregate_failures do
+        hash = file.to_hash
+
+        expect(hash[:diff]).to eq('0123456789')
+        expect(hash).not_to have_key(:external_diff_missing)
+      end
     end
   end
 
@@ -442,8 +424,7 @@ RSpec.describe MergeRequestDiffFile, feature_category: :code_review_workflow do
         let(:file) { build(:merge_request_diff_file) }
 
         before do
-          allow(file.merge_request_diff).to receive(:stored_externally?).and_return(true)
-          allow(file.merge_request_diff).to receive(:cached_external_diff).and_return(packed)
+          allow(file.merge_request_diff).to receive_messages(stored_externally?: true, cached_external_diff: packed)
         end
 
         context 'when the diff is marked as binary' do
@@ -482,6 +463,22 @@ RSpec.describe MergeRequestDiffFile, feature_category: :code_review_workflow do
           allow(file.merge_request_diff).to receive(:cached_external_diff).and_return(nil)
 
           expect(file.utf8_diff).to eq('')
+        end
+      end
+
+      context 'when the cached external diff file is shorter than the stored offset' do
+        before do
+          allow(file.merge_request_diff).to receive(:cached_external_diff).and_yield(StringIO.new('short'))
+          file.external_diff_offset = 100
+          file.external_diff_size = 10
+        end
+
+        # The cached copy can be a partial download, so only #diff may decide the stored diff is truncated.
+        it 'falls back to #diff', :aggregate_failures do
+          allow(Gitlab::AppLogger).to receive(:warn)
+          expect(file).to receive(:diff).and_return('diff from storage')
+
+          expect(file.utf8_diff).to eq('diff from storage')
         end
       end
 

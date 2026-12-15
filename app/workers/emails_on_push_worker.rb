@@ -60,7 +60,16 @@ class EmailsOnPushWorker # rubocop:disable Scalability/IdempotentWorker
       end
     end
 
-    Integrations::EmailsOnPush.valid_recipients(recipients).each do |recipient|
+    valid_recipients = Integrations::EmailsOnPush.valid_recipients(recipients)
+
+    # Charged per attempt, so a Sidekiq retry recharges the batch. That
+    # over-counts toward the cap, which is the safe direction for an abuse
+    # control (it can only suppress sooner, never later); exact accounting
+    # is a non-goal of a rate limit, so no idempotency key is used.
+    #
+    allowed_recipients = rate_limiter(project).allowed_recipients!(valid_recipients)
+
+    allowed_recipients.each do |recipient|
       send_email(
         recipient,
         project_id,
@@ -85,6 +94,16 @@ class EmailsOnPushWorker # rubocop:disable Scalability/IdempotentWorker
   end
 
   private
+
+  def rate_limiter(project)
+    ::Gitlab::Email::NamespaceRateLimiter.for_project(
+      project: project,
+      class_name: self.class.name,
+      hourly_bucket: :emails_on_push_outbound_emails_per_hour,
+      daily_bucket: :emails_on_push_outbound_emails_per_day,
+      log_message: 'Email on Push outbound email rate limit exceeded'
+    )
+  end
 
   def send_email(recipient, project_id, options)
     @email ||= Notify.repository_push_email(project_id, options).tap do |mail|

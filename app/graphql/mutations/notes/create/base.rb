@@ -62,14 +62,14 @@ module Mutations
         def verify_rate_limit!(current_user)
           return unless rate_limit_throttled?
 
-          raise_resource_not_available_error! 'This endpoint has been requested too many times. Try again later.'
+          raise_resource_not_available_error! Gitlab::ApplicationRateLimiter.throttled_error_message
         end
 
         def rate_limit_throttled?
           rate_limiter = ::Gitlab::ApplicationRateLimiter
           allowlist = Gitlab::CurrentSettings.current_application_settings.notes_create_limit_allowlist
 
-          rate_limiter.throttled?(:notes_create, scope: [current_user], users_allowlist: allowlist)
+          rate_limiter.throttled?(:notes_create, scope: { user: current_user }, users_allowlist: allowlist)
         end
       end
     end

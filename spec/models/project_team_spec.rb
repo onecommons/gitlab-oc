@@ -683,8 +683,85 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
     end
   end
 
+  describe '#max_member_access source' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+
+    before_all do
+      group.add_developer(user)
+      ProjectAuthorization.where(user: user).delete_all
+    end
+
+    it 'reads memberships, which see access not yet in project_authorizations' do
+      expect(project.team.max_member_access(user.id)).to eq(Gitlab::Access::DEVELOPER)
+    end
+
+    it 'has no access for a user that is not persisted' do
+      expect(project.team.max_member_access(nil)).to eq(Gitlab::Access::NO_ACCESS)
+    end
+
+    context 'with a request store', :request_store do
+      it 'reuses levels preloaded for many users without querying' do
+        project.team.max_member_access_for_user_ids([user.id, create(:user).id])
+
+        expect { project.team.max_member_access(user.id) }.not_to exceed_query_limit(0)
+      end
+    end
+  end
+
   describe '#max_member_access_for_user' do
     let_it_be_with_reload(:user) { create(:user) }
+
+    shared_examples 'resolves the highest role from memberships' do
+      it 'returns the highest of the project and group roles' do
+        group = create(:group)
+        project = create(:project, group: group)
+        group.add_reporter(user)
+        project.add_developer(user)
+
+        expect(project.team.max_member_access_for_user(user)).to eq(Gitlab::Access::DEVELOPER)
+      end
+    end
+
+    it_behaves_like 'resolves the highest role from memberships'
+
+    context 'when project_authorizations has not been refreshed yet' do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:lagging_project) { create(:project, group: group) }
+
+      before_all do
+        group.add_developer(user)
+        ProjectAuthorization.where(user: user).delete_all
+      end
+
+      it 'sees the membership' do
+        expect(lagging_project.team.max_member_access_for_user(user)).to eq(Gitlab::Access::DEVELOPER)
+      end
+    end
+
+    context 'with a request store', :request_store do
+      let_it_be(:group) { create(:group) }
+      let_it_be(:cached_project) { create(:project, group: group) }
+
+      it 'sees a membership added in the same request after the cache is purged' do
+        expect(cached_project.team.max_member_access_for_user(user)).to eq(Gitlab::Access::NO_ACCESS)
+
+        group.add_maintainer(user)
+        cached_project.team.purge_member_access_cache_for_user_id(user.id)
+
+        expect(cached_project.team.max_member_access_for_user(user)).to eq(Gitlab::Access::MAINTAINER)
+      end
+
+      it 'reuses a level written to the request cache without querying' do
+        cached_project.team.write_member_access_for_user_id(user.id, Gitlab::Access::REPORTER)
+        # The owners lookup is cached per request; this example only checks the access level cache.
+        Organizations::OrganizationUser.owner_user_ids(cached_project.organization)
+
+        expect { cached_project.team.max_member_access_for_user(user) }.not_to exceed_query_limit(0)
+        expect(cached_project.team.max_member_access_for_user(user)).to eq(Gitlab::Access::REPORTER)
+      end
+    end
 
     context 'when user is not persisted' do
       let(:non_persisted_user) { build(:user) }
@@ -770,21 +847,10 @@ RSpec.describe ProjectTeam, feature_category: :groups_and_projects do
     let(:project) { create(:project) }
     let(:user) { create(:user) }
 
-    context 'when security manager role is enabled' do
-      it 'adds the user as security manager' do
-        project.team.add_security_manager(user)
+    it 'adds the user as security manager' do
+      project.team.add_security_manager(user)
 
-        expect(project.team.member?(user, Gitlab::Access::SECURITY_MANAGER)).to be_truthy
-      end
-    end
-
-    context 'when security manager role is disabled', :disable_security_manager do
-      it 'returns nil and does not add the user' do
-        result = project.team.add_security_manager(user)
-
-        expect(result).to be_nil
-        expect(project.team.member?(user)).to be_falsey
-      end
+      expect(project.team.member?(user, Gitlab::Access::SECURITY_MANAGER)).to be_truthy
     end
   end
 end

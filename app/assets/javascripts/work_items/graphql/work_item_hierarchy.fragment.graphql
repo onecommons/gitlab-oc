@@ -29,12 +29,8 @@ fragment WorkItemHierarchy on WorkItem {
     adminParentLink
     setWorkItemMetadata
   }
-  widgets(onlyTypes: [HIERARCHY]) @skip(if: $useWorkItemFeatures) {
-    ... on WorkItemWidgetHierarchy {
-      ...WorkItemTreeHierarchy
-    }
-  }
-  features @include(if: $useWorkItemFeatures) {
+
+  features {
     hierarchy {
       ...WorkItemTreeHierarchy
     }

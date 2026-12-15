@@ -13,16 +13,21 @@ module Gitlab
           :stages, :jobs, :job_name_mappings,
           :workflow_rules, :workflow_name, :workflow_auto_cancel
 
-        def initialize(ci_config: nil, errors: [], warnings: [])
+        def initialize(ci_config: nil, errors: [], warnings: [], timed_out: false)
           @ci_config = ci_config
           @errors = errors || []
           @warnings = warnings || []
+          @timed_out = timed_out
 
           assign_valid_attributes if valid?
         end
 
         def valid?
           errors.empty?
+        end
+
+        def timed_out?
+          @timed_out
         end
 
         def only_no_visible_jobs_error?
@@ -169,31 +174,36 @@ module Gitlab
             scheduling_type: job[:scheduling_type],
             id_tokens: job[:id_tokens],
             execution_config: build_execution_config(job),
-            options: {
-              image: job[:image],
-              services: job[:services],
-              allow_failure_criteria: job[:allow_failure_criteria],
-              artifacts: job[:artifacts],
-              dependencies: job[:dependencies],
-              cross_dependencies: job.dig(:needs, :cross_dependency),
-              job_timeout: job[:timeout],
-              before_script: job[:before_script],
-              script: job[:script],
-              manual_confirmation: job[:manual_confirmation],
-              after_script: job[:after_script],
-              hooks: job[:hooks],
-              environment: job[:environment],
-              resource_group_key: job[:resource_group],
-              retry: job[:retry],
-              parallel: job[:parallel],
-              instance: job[:instance],
-              start_in: job[:start_in],
-              trigger: job[:trigger],
-              bridge_needs: job.dig(:needs, :bridge)&.first,
-              release: job[:release],
-              publish: job[:publish],
-              pages: job[:pages]
-            }.compact }.compact
+            options: build_options(job) }.compact
+        end
+
+        def build_options(job)
+          {
+            image: job[:image],
+            services: job[:services],
+            allow_failure_criteria: job[:allow_failure_criteria],
+            artifacts: job[:artifacts],
+            dependencies: job[:dependencies],
+            cross_dependencies: job.dig(:needs, :cross_dependency),
+            job_timeout: job[:timeout],
+            before_script: job[:before_script],
+            script: job[:script],
+            manual_confirmation: job[:manual_confirmation],
+            after_script: job[:after_script],
+            hooks: job[:hooks],
+            environment: job[:environment],
+            resource_group_key: job[:resource_group],
+            retry: job[:retry],
+            parallel: job[:parallel],
+            instance: job[:instance],
+            start_in: job[:start_in],
+            trigger: job[:trigger],
+            bridge_needs: job.dig(:needs, :bridge)&.first,
+            release: job[:release],
+            publish: job[:publish],
+            pages: job[:pages],
+            description: job[:description]
+          }.compact
         end
 
         def transform_to_array(variables)

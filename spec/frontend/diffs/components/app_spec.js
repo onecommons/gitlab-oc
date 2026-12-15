@@ -1,5 +1,5 @@
-import { GlLoadingIcon, GlKeysetPagination, GlAlert } from '@gitlab/ui';
-import { createWrapper, shallowMount } from '@vue/test-utils';
+import { GlLoadingIcon, GlKeysetPagination, GlAlert, hideGlTooltip } from '@gitlab/ui';
+import { shallowMount } from '@vue/test-utils';
 import MockAdapter from 'axios-mock-adapter';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
@@ -29,8 +29,7 @@ import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { Mousetrap } from '~/lib/mousetrap';
 import * as urlUtils from '~/lib/utils/url_utility';
 import * as commonUtils from '~/lib/utils/common_utils';
-import { BV_HIDE_TOOLTIP, DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
-import { stubPerformanceWebAPI } from 'helpers/performance';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { getDiffFileMock } from 'jest/diffs/mock_data/diff_file';
 import waitForPromises from 'helpers/wait_for_promises';
 import { removeCookie, setCookie } from '~/lib/utils/common_utils';
@@ -96,7 +95,7 @@ describe('diffs/components/app', () => {
         changesEmptyStateIllustration: '',
         ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -129,7 +128,6 @@ describe('diffs/components/app', () => {
     useBatchComments();
     useFindingsDrawer();
 
-    stubPerformanceWebAPI();
     // setup globals (needed for component to mount :/)
     window.mrTabs = {
       resetViewContainer: jest.fn(),
@@ -996,7 +994,7 @@ describe('diffs/components/app', () => {
     describe('when adding a new comment to an existing review', () => {
       it('sends the correct tracking event', () => {
         createComponent();
-        notesEventHub.$emit('noteFormAddToReview', { name: 'noteFormAddToReview' });
+        notesEventHub.$emit('note-form-add-to-review', { name: 'note-form-add-to-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -1009,7 +1007,7 @@ describe('diffs/components/app', () => {
     describe('when adding a comment to a new review', () => {
       it('sends the correct tracking event', () => {
         createComponent();
-        notesEventHub.$emit('noteFormStartReview', { name: 'noteFormStartReview' });
+        notesEventHub.$emit('note-form-start-review', { name: 'note-form-start-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -1029,16 +1027,15 @@ describe('diffs/components/app', () => {
 
     it('hides tooltips on scroll', () => {
       createComponent();
-      const rootWrapper = createWrapper(wrapper.vm.$root);
       scroll();
-      expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)).toStrictEqual([[]]);
+      expect(hideGlTooltip).toHaveBeenCalledTimes(1);
+      expect(hideGlTooltip).toHaveBeenCalledWith();
     });
 
     it('does not hide tooltips on scroll when invisible', () => {
       createComponent({ props: { shouldShow: false } });
-      const rootWrapper = createWrapper(wrapper.vm.$root);
       scroll();
-      expect(rootWrapper.emitted(BV_HIDE_TOOLTIP)).toStrictEqual(undefined);
+      expect(hideGlTooltip).not.toHaveBeenCalled();
     });
   });
 

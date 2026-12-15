@@ -10,7 +10,7 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
   subject { described_class.new(user, params) }
 
   shared_examples 'sends a notification' do
-    it do
+    it 'emails the user' do
       perform_enqueued_jobs do
         subject.execute
       end
@@ -19,7 +19,7 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
   end
 
   shared_examples 'uses notification service to send email to the user' do |notification_method|
-    it do
+    it "calls NotificationService##{notification_method} with the key's user and fingerprint" do
       expect_next_instance_of(NotificationService) do |notification_service|
         expect(notification_service).to receive(notification_method).with(key.user, [key.fingerprint])
       end
@@ -29,7 +29,7 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
   end
 
   shared_examples 'does not send notification' do
-    it do
+    it 'does not email the user' do
       perform_enqueued_jobs do
         subject.execute
       end
@@ -38,7 +38,7 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
   end
 
   shared_examples 'creates todo' do
-    it do
+    it 'creates one todo for the user' do
       perform_enqueued_jobs do
         expect { subject.execute }.to change { user.todos.count }.by(1)
       end
@@ -46,7 +46,7 @@ RSpec.describe Keys::ExpiryNotificationService, feature_category: :source_code_m
   end
 
   shared_examples 'does not create todo' do
-    it do
+    it 'does not create a todo for the user' do
       perform_enqueued_jobs do
         expect { subject.execute }.not_to change { user.todos.count }
       end

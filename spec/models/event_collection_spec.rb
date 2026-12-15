@@ -199,7 +199,8 @@ RSpec.describe EventCollection do
 
     context 'with group events' do
       let(:groups) { group.self_and_descendants.public_or_visible_to_user(user) }
-      let(:subject) { described_class.new(projects, groups: groups).to_a }
+
+      subject { described_class.new(projects, groups: groups).to_a }
 
       it 'includes also group events' do
         subgroup = create(:group, parent: group)
@@ -267,7 +268,7 @@ RSpec.describe EventCollection do
 
       context 'with pagination through events' do
         let_it_be(:project_events, freeze: false) { create_list(:event, 4, project: project) }
-        let_it_be(:group_events, freeze: false) { create_list(:event, 4, group: group, author: user) }
+        let_it_be(:group_events, freeze: false) { create_list(:event, 4, group: group, project: nil, author: user) }
 
         subject(:events) { described_class.new(projects, limit: 4, offset: 2, groups: groups).to_a }
 
@@ -290,7 +291,7 @@ RSpec.describe EventCollection do
         end
 
         with_them do
-          let(:subject) do
+          subject do
             described_class.new(projects, groups: Group.where(id: group.id), filter: EventFilter.new(filter))
           end
 

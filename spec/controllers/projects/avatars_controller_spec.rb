@@ -22,7 +22,7 @@ RSpec.describe Projects::AvatarsController do
 
     context 'when repository has an avatar' do
       before do
-        allow(project).to receive(:avatar_in_git).and_return(filepath)
+        allow(project.repository).to receive(:avatar).and_return(filepath)
       end
 
       context 'when the avatar is stored in the repository' do
@@ -60,7 +60,7 @@ RSpec.describe Projects::AvatarsController do
   end
 
   describe 'DELETE #destroy' do
-    let(:project) { create(:project, :repository, avatar: fixture_file_upload("spec/fixtures/dk.png", "image/png")) }
+    let(:project) { create(:project, avatar: fixture_file_upload("spec/fixtures/dk.png", "image/png")) }
 
     before do
       sign_in(project.first_owner)

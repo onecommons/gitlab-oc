@@ -116,7 +116,8 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     where(:current_pos) { range.select(&:even?) }
 
     with_them do
-      let(:subject) { subjects.find { |s| s.relative_position == current_pos } }
+      subject { subjects.find { |s| s.relative_position == current_pos } }
+
       let(:siblings) { subjects.reject { |s| s.relative_position == current_pos } }
 
       def covered_by_range(pos)
@@ -127,11 +128,11 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
         closest_gap_before = gaps
           .map { |gap| gap[:before] }
           .select { |gap| gap.start_pos <= subject.relative_position }
-          .max_by { |gap| gap.start_pos }
+          .max_by(&:start_pos)
         closest_gap_after = gaps
           .map { |gap| gap[:after] }
           .select { |gap| gap.start_pos >= subject.relative_position }
-          .min_by { |gap| gap.start_pos }
+          .min_by(&:start_pos)
 
         expect(subject).to have_attributes(
           find_next_gap_before: closest_gap_before,
@@ -201,7 +202,7 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     let_it_be(:issue) { create_issue(500) }
     let_it_be(:issue_2) { create_issue(510) }
 
-    let(:subject) { described_class.new(issue, range) }
+    subject { described_class.new(issue, range) }
 
     it 'finds the item at the specified position' do
       expect(subject.at_position(500)).to eq(described_class.new(issue, range))
@@ -232,46 +233,24 @@ RSpec.describe Gitlab::RelativePositioning::ItemContext, feature_category: :port
     end
   end
 
-  describe 'position column source (read_relative_positions_from_work_item_positions)' do
+  describe 'position column source' do
     let_it_be(:cutover_issue) { create_issue(500) }
     let_it_be(:cutover_issue_2) { create_issue(510) }
 
     let(:context) { described_class.new(cutover_issue.reset, range) }
 
-    context 'when the cutover flag is enabled' do
-      it 'orders and compares on the joined work_item_positions column' do
-        expect(context.position_column.relation.name).to eq('work_item_positions')
-      end
-
-      it 'joins work_item_positions in the move-flow scope' do
-        expect(context.scoped_items.to_sql).to include('INNER JOIN "work_item_positions"')
-      end
-
-      it 'reads positions through the joined column', :aggregate_failures do
-        expect(context.min_relative_position).to eq(500)
-        expect(context.max_relative_position).to eq(510)
-        expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
-      end
+    it 'orders and compares on the joined work_item_positions column' do
+      expect(context.position_column.relation.name).to eq('work_item_positions')
     end
 
-    context 'when the cutover flag is disabled' do
-      before do
-        stub_feature_flags(read_relative_positions_from_work_item_positions: false)
-      end
+    it 'joins work_item_positions in the move-flow scope' do
+      expect(context.scoped_items.to_sql).to include('INNER JOIN "work_item_positions"')
+    end
 
-      it 'orders and compares on issues.relative_position' do
-        expect(context.position_column.relation.name).to eq('issues')
-      end
-
-      it 'does not join work_item_positions in the move-flow scope' do
-        expect(context.scoped_items.to_sql).not_to include('work_item_positions')
-      end
-
-      it 'reads the same positions from the legacy column', :aggregate_failures do
-        expect(context.min_relative_position).to eq(500)
-        expect(context.max_relative_position).to eq(510)
-        expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
-      end
+    it 'reads positions through the joined column', :aggregate_failures do
+      expect(context.min_relative_position).to eq(500)
+      expect(context.max_relative_position).to eq(510)
+      expect(context.at_position(510)).to eq(described_class.new(cutover_issue_2, range))
     end
   end
 end

@@ -37,7 +37,7 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
   end
 
   it 'updates project permissions', :sidekiq_inline do
-    expect { subject }.to change { group_member_user.can?(:create_release, project) }.from(true).to(false)
+    expect { subject }.to change { Ability.allowed?(group_member_user, :create_release, project) }.from(true).to(false)
   end
 
   it 'schedules worker with medium priority' do
@@ -51,6 +51,11 @@ RSpec.describe Groups::GroupLinks::UpdateService, '#execute', feature_category: 
       ).and_call_original
 
     subject
+  end
+
+  it_behaves_like 'leaves the membership refresh to the refresh queue' do
+    let(:refresh_action) { subject }
+    let(:queued_refresh_event) { { target_type: :group_group_link, target_id: group.id, scope_id: shared_group.id } }
   end
 
   context 'with only param not requiring authorization refresh' do

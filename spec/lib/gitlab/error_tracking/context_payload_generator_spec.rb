@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::ErrorTracking::ContextPayloadGenerator do
+RSpec.describe Gitlab::ErrorTracking::ContextPayloadGenerator, feature_category: :scalability do
   subject(:generator) { described_class.new }
 
   let(:extra) do

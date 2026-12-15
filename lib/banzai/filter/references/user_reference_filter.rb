@@ -69,21 +69,21 @@ module Banzai
         # The keys of this Hash are the namespace paths, the values the
         # corresponding Namespace objects.
         def namespaces
-          Namespace.preload(:owner, :route)
-                   .where_full_path_in(usernames)
-                   .index_by(&:full_path)
-                   .transform_keys(&:downcase)
+          reference_resolver.namespaces
+                            .preload(:owner, :route)
+                            .where_full_path_in(usernames)
+                            .index_by(&:full_path)
+                            .transform_keys(&:downcase)
         end
         strong_memoize_attr :namespaces
 
         # check for users that have an aliased name within an organization,
         # for example the bot users created by Users::Internal
         def org_user_details
-          Organizations::OrganizationUserDetail.for_references
-                                               .in_organization(organization)
-                                               .with_usernames(usernames)
-                                               .index_by(&:username)
-                                               .transform_keys(&:downcase)
+          reference_resolver.organization_user_details
+                            .with_usernames(usernames)
+                            .index_by(&:username)
+                            .transform_keys(&:downcase)
         end
         strong_memoize_attr :org_user_details
 
@@ -158,13 +158,6 @@ module Banzai
             **data
           }) << link_content_html << "</a>"
         end
-
-        def organization
-          parent&.organization ||
-            author&.organizations&.first ||
-            Organizations::Organization.first
-        end
-        strong_memoize_attr :organization
 
         def parent
           project || group

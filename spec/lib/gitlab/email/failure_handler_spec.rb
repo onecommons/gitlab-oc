@@ -19,7 +19,8 @@ RSpec.describe Gitlab::Email::FailureHandler, feature_category: :service_desk do
         [Gitlab::Email::NoteableNotFoundError, "The thread you are replying to no longer exists", false],
         [Gitlab::Email::InvalidAttachment, "Could not deal with that", false],
         [Gitlab::Email::InvalidRecordError, "The note could not be created for the following reasons", true],
-        [Gitlab::Email::EmailTooLarge, "it is too large", false]
+        [Gitlab::Email::EmailTooLarge, "it is too large", false],
+        [Gitlab::Email::RateLimitedError, "sent too many in a short time", false]
       ]
     end
 
@@ -43,6 +44,51 @@ RSpec.describe Gitlab::Email::FailureHandler, feature_category: :service_desk do
         expect(EmailRejectionMailer).to receive(:rejection).with(match(message), mail.encoded, can_retry).and_call_original
 
         described_class.handle(receiver, error.new(message))
+      end
+    end
+  end
+
+  context 'when the same sender is rate limited repeatedly' do
+    let(:error) { Gitlab::Email::RateLimitedError.new }
+
+    def rejection_count_for(raw, raised_error = error)
+      count = 0
+      allow(EmailRejectionMailer).to receive(:rejection) do
+        count += 1
+        instance_double(ActionMailer::MessageDelivery, deliver_later: true)
+      end
+
+      described_class.handle(Gitlab::Email::Receiver.new(raw), raised_error)
+
+      count
+    end
+
+    it 'sends one rejection per sender per minute' do
+      expect(rejection_count_for(raw_message)).to eq(1)
+      expect(rejection_count_for(raw_message.gsub('jake@', 'JAKE@'))).to eq(0)
+      expect(rejection_count_for(raw_message.gsub('jake@', 'finn@'))).to eq(1)
+    end
+
+    it 'still returns the reason when the rejection is skipped' do
+      described_class.handle(receiver, error)
+
+      expect(described_class.handle(Gitlab::Email::Receiver.new(raw_message), error))
+        .to include('sent too many in a short time')
+    end
+
+    it 'does not limit rejections for other errors' do
+      2.times do
+        expect(rejection_count_for(raw_message, Gitlab::Email::UserNotFoundError.new)).to eq(1)
+      end
+    end
+
+    context 'when the email has no sender' do
+      let(:raw_message) { fixture_file('emails/valid_reply.eml').sub(/^From: .*\n/, '') }
+
+      it 'does not apply the rejection limit' do
+        expect(Gitlab::ExclusiveLease).not_to receive(:throttle)
+
+        described_class.handle(receiver, error)
       end
     end
   end

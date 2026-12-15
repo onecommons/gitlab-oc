@@ -23,7 +23,7 @@ RSpec.describe Gitlab::Search::AbuseValidators::NoAbusiveCoercionFromStringValid
   end
 
   with_them do
-    it do
+    it 'adds the abusive coercion error unless the value is a string' do
       if valid?
         expect(instance).not_to receive(:errors)
       else

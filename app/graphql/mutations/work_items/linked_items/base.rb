@@ -17,6 +17,11 @@ module Mutations
           null: true, description: 'Linked items update result message.'
 
         authorize :read_work_item
+        authorize_granular_token permissions: :update_work_item,
+          boundaries: [
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :project },
+            { boundary_argument: :id, boundary: :resource_parent, boundary_type: :group }
+          ]
 
         def ready?(**args)
           if args[:work_items_ids].size > MAX_WORK_ITEMS
@@ -43,8 +48,8 @@ module Mutations
 
         private
 
-        def update_links(work_item, params)
-          raise NotImplementedError, "#{self.class} does not implement #{__method__}"
+        def update_links(_work_item, _params)
+          raise Gitlab::AbstractMethodError, "#{self.class} does not implement #{__method__}"
         end
       end
     end

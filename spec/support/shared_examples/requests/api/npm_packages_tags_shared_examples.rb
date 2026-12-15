@@ -96,6 +96,18 @@ RSpec.shared_examples 'accept create package tag request' do |status:|
       end
     end
 
+    context 'with tag already on the package' do
+      let_it_be(:tag, freeze: false) { create(:packages_tag, package: package, name: tag_name) }
+
+      it_behaves_like 'returning response status', :no_content
+      it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
+
+      it 'keeps the existing tag' do
+        expect { subject }.to not_change { Packages::Tag.count }
+        expect(package.reload.tags).to eq([tag])
+      end
+    end
+
     context 'with ActiveRecord::RecordInvalid error' do
       before do
         allow_next_instance_of(Packages::Tag) do |tag|
@@ -181,6 +193,7 @@ RSpec.shared_examples 'accept delete package tag request' do |status:|
       end
 
       it_behaves_like 'returning response status with error', status: :bad_request, error: 'Record invalid'
+      it_behaves_like 'does not enqueue a worker to sync a npm metadata cache'
     end
   end
 

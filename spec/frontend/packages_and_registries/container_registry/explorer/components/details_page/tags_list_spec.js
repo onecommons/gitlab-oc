@@ -59,6 +59,7 @@ describe('Tags List', () => {
   const mountComponent = ({
     disabled = false,
     isImageLoading = false,
+    showArchivedHint = false,
     mutationResolver,
     config = {},
   } = {}) => {
@@ -76,6 +77,7 @@ describe('Tags List', () => {
         id: 1,
         disabled,
         isImageLoading,
+        showArchivedHint,
       },
       stubs: { RegistryList, DeleteModal },
       provide: {
@@ -455,6 +457,57 @@ describe('Tags List', () => {
     });
   });
 
+  describe('when none of the image tags can be deleted because the project is archived', () => {
+    beforeEach(async () => {
+      resolver = jest.fn().mockResolvedValue(imageTagsMock({ nodes: [protectedImageTag] }));
+      await mountComponent({ showArchivedHint: true });
+    });
+
+    it('shows bulk deletion', () => {
+      expect(findRegistryList().props('hiddenDelete')).toBe(false);
+    });
+
+    it('shows the delete actions with the unarchive hint', () => {
+      expect(findTagsListRow().at(0).props()).toMatchObject({
+        canDelete: true,
+        selectable: false,
+        disabledTooltip: 'Unarchive the project to delete this tag.',
+      });
+    });
+
+    const mountWithProtection = async (protection) => {
+      const tag = {
+        ...protectedImageTag,
+        protection: { ...protection, __typename: 'ContainerProtectionAccessLevel' },
+      };
+      resolver = jest.fn().mockResolvedValue(imageTagsMock({ nodes: [tag] }));
+      await mountComponent({ showArchivedHint: true });
+    };
+
+    // The `immutable` field is only queried in EE.
+    (IS_EE ? describe : describe.skip)('with an immutable tag', () => {
+      it('skips the unarchive hint', async () => {
+        await mountWithProtection({
+          minimumAccessLevelForPush: null,
+          minimumAccessLevelForDelete: null,
+          immutable: true,
+        });
+
+        expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
+      });
+    });
+
+    it('skips the unarchive hint on ADMIN-protected tags', async () => {
+      await mountWithProtection({
+        minimumAccessLevelForPush: 'MAINTAINER',
+        minimumAccessLevelForDelete: 'ADMIN',
+        immutable: false,
+      });
+
+      expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
+    });
+  });
+
   describe('when some image tags can be deleted', () => {
     const withProtectedTags = tagsMock.concat(protectedImageTag);
     beforeEach(async () => {
@@ -473,6 +526,10 @@ describe('Tags List', () => {
       const rows = findTagsListRow();
 
       expect(rows.at(0).props('canDelete')).toBe(true);
+    });
+
+    it('does not set the unarchive hint', () => {
+      expect(findTagsListRow().at(0).props('disabledTooltip')).toBe('');
     });
   });
 

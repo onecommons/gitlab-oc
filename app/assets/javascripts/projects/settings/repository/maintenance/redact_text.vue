@@ -22,7 +22,7 @@ const i18n = {
   warningHelpLink: s__('ProjectMaintenance|How does text redaction work?'),
   label: s__('ProjectMaintenance|Strings to redact'),
   helpText: s__(
-    'ProjectMaintenance|Regex and glob patterns supported. Enter multiple entries on separate lines.',
+    'ProjectMaintenance|Only exact matches are redacted. Enter multiple entries on separate lines.',
   ),
   redactTextError: s__('ProjectMaintenance|Something went wrong while redacting text.'),
   scheduledRedactionSuccessAlertTitle: s__(

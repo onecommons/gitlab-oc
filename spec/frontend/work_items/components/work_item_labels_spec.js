@@ -76,7 +76,6 @@ describe('WorkItemLabels component', () => {
     workItemId = mockWorkItemId,
     workItemIid = '1',
     workItemType = mockWorkItemType,
-    provide = {},
   } = {}) => {
     wrapper = shallowMountExtended(WorkItemLabels, {
       apolloProvider: createMockApollo([
@@ -86,11 +85,10 @@ describe('WorkItemLabels component', () => {
         [updateWorkItemMutation, updateWorkItemMutationHandler],
       ]),
       provide: {
-        canAdminLabel: true,
+        canCreateLabel: true,
         issuesListPath: `${fullPath}/issues`,
         epicsListPath: 'groups/some-group/-/epics',
         labelsManagePath: `${fullPath}/labels`,
-        ...provide,
       },
       propsData: {
         workItemId,
@@ -118,7 +116,7 @@ describe('WorkItemLabels component', () => {
   };
 
   const updateLabels = (labels) => {
-    findWorkItemSidebarDropdownWidget().vm.$emit('updateSelected', labels);
+    findWorkItemSidebarDropdownWidget().vm.$emit('update-selected', labels);
     findWorkItemSidebarDropdownWidget().vm.$emit('update-value', labels);
   };
 
@@ -268,33 +266,6 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [],
         },
       },
-      useWorkItemFeatures: false,
-    });
-  });
-
-  it('passes useWorkItemFeatures as true to mutation when workItemFeaturesField feature flag is enabled', async () => {
-    createComponent({
-      workItemQueryHandler: workItemQuerySuccess,
-      updateWorkItemMutationHandler: successUpdateWorkItemMutationHandler,
-      provide: { glFeatures: { workItemFeaturesField: true } },
-    });
-
-    await waitForPromises();
-
-    showDropdown();
-    updateLabels([label1Id]);
-
-    await waitForPromises();
-
-    expect(successUpdateWorkItemMutationHandler).toHaveBeenCalledWith({
-      input: {
-        id: mockWorkItemId,
-        labelsWidget: {
-          addLabelIds: [label1Id],
-          removeLabelIds: [],
-        },
-      },
-      useWorkItemFeatures: true,
     });
   });
 
@@ -323,7 +294,6 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label2Id, label3Id],
         },
       },
-      useWorkItemFeatures: false,
     });
   });
 
@@ -371,7 +341,6 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label2Id],
         },
       },
-      useWorkItemFeatures: false,
     });
   });
 
@@ -400,7 +369,6 @@ describe('WorkItemLabels component', () => {
           removeLabelIds: [label1Id, label2Id, label3Id],
         },
       },
-      useWorkItemFeatures: false,
     });
   });
 
@@ -427,11 +395,7 @@ describe('WorkItemLabels component', () => {
       { color: label3.color, text: label3.title, value: label3.id },
     ];
 
-    const unselected = [
-      { color: label1.color, text: label1.title, value: label1.id },
-      { color: label2.color, text: label2.title, value: label2.id },
-      { color: label3.color, text: label3.title, value: label3.id },
-    ];
+    const unselected = [{ color: label2.color, text: label2.title, value: label2.id }];
 
     expect(findWorkItemSidebarDropdownWidget().props('listItems')).toEqual([
       { options: selected, text: 'Selected' },
@@ -447,8 +411,8 @@ describe('WorkItemLabels component', () => {
     await waitForPromises();
 
     showDropdown();
-    findWorkItemSidebarDropdownWidget().vm.$emit('updateSelected', [label2Id, label3Id]);
-    findWorkItemSidebarDropdownWidget().vm.$emit('updateSelected', [label1Id, label2Id, label3Id]);
+    findWorkItemSidebarDropdownWidget().vm.$emit('update-selected', [label2Id, label3Id]);
+    findWorkItemSidebarDropdownWidget().vm.$emit('update-selected', [label1Id, label2Id, label3Id]);
     findWorkItemSidebarDropdownWidget().vm.$emit('update-value', [label1Id, label2Id, label3Id]);
 
     expect(successRemoveAllLabelWorkItemMutationHandler).not.toHaveBeenCalled();
@@ -579,12 +543,12 @@ describe('WorkItemLabels component', () => {
         });
       });
 
-      describe('when "hideCreateView" event is emitted', () => {
+      describe('when `hide-create-view` event is emitted', () => {
         it('hides dropdown', async () => {
           expect(findDisclosureDropdown().exists()).toBe(true);
           expect(findDropdownContentsCreateView().exists()).toBe(true);
 
-          findDropdownContentsCreateView().vm.$emit('hideCreateView');
+          findDropdownContentsCreateView().vm.$emit('hide-create-view');
           await nextTick();
 
           expect(findDisclosureDropdown().exists()).toBe(false);
@@ -592,13 +556,13 @@ describe('WorkItemLabels component', () => {
         });
       });
 
-      describe('when "labelCreated" event is emitted', () => {
+      describe('when `label-created` event is emitted', () => {
         it('updates "createdLabelId" value and hides dropdown', async () => {
           expect(findWorkItemSidebarDropdownWidget().props('createdLabelId')).toBe(undefined);
           expect(findDisclosureDropdown().exists()).toBe(true);
           expect(findDropdownContentsCreateView().exists()).toBe(true);
 
-          findDropdownContentsCreateView().vm.$emit('labelCreated', {
+          findDropdownContentsCreateView().vm.$emit('label-created', {
             id: 'gid://gitlab/Label/55',
             name: 'New label',
           });
@@ -609,6 +573,20 @@ describe('WorkItemLabels component', () => {
           );
           expect(findDisclosureDropdown().exists()).toBe(false);
           expect(findDropdownContentsCreateView().exists()).toBe(false);
+        });
+
+        it('refetches the labels so the new label is listed', async () => {
+          showDropdown();
+          await waitForPromises();
+          const callsBefore = projectLabelsQueryHandler.mock.calls.length;
+
+          findDropdownContentsCreateView().vm.$emit('label-created', {
+            id: 'gid://gitlab/Label/55',
+            name: 'New label',
+          });
+          await waitForPromises();
+
+          expect(projectLabelsQueryHandler.mock.calls).toHaveLength(callsBefore + 1);
         });
       });
     });

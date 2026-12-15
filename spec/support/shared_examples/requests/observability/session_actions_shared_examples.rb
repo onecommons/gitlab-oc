@@ -23,9 +23,33 @@ RSpec.shared_examples 'observability BFF session actions' do
       make_request
 
       expect(response).to have_gitlab_http_status(:ok)
-      expect(Gitlab::Json::SafeParser.parse(response.body)).to eq(
+      expect(json_response).to eq(
         'auth_tokens' => { 'access_jwt' => 'a-jwt', 'refresh_jwt' => 'r-jwt' }
       )
+    end
+  end
+
+  context 'when the SigNoz exchange succeeds' do
+    let(:success_response) do
+      instance_double(
+        HTTParty::Response,
+        code: 200,
+        body: Gitlab::Json.dump({ 'data' => { 'accessToken' => 'a-jwt', 'refreshToken' => 'r-jwt' } })
+      )
+    end
+
+    before do
+      allow(Gitlab::CurrentSettings).to receive(:o11y_oauth_application).and_return(create(:oauth_application))
+      allow(Gitlab::HTTP).to receive(:post).and_return(success_response)
+      allow(Gitlab::AuthLogger).to receive(:info).and_call_original
+    end
+
+    it 'writes one auth-log entry for the mint', :aggregate_failures do
+      make_request
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(Gitlab::AuthLogger).to have_received(:info)
+        .with(hash_including(message: 'Observability BFF session mint', outcome: 'success')).once
     end
   end
 
@@ -68,7 +92,7 @@ RSpec.shared_examples 'observability BFF session actions' do
   context 'when the rate limit is exceeded' do
     before do
       allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled_request?)
-        .with(instance_of(ActionDispatch::Request), user, :observability_bff_session, scope: user)
+        .with(instance_of(ActionDispatch::Request), user, :observability_bff_session, scope: { user: user })
         .and_return(true)
     end
 

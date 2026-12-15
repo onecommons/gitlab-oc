@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project release API
 ---
 
@@ -393,7 +393,8 @@ Example response:
        "sha": "760d6cdfb0879c3ffedec13af470e0f71cf52c6cde4d",
        "filepath": "https://gitlab.example.com/root/awesome-app/-/releases/v0.1/evidence.json",
        "collected_at": "2019-07-16T14:00:12.256Z"
-     },
+     }
+   ],
    "_links": {
       "closed_issues_url": "https://gitlab.example.com/root/awesome-app/-/issues?release_tag=v0.1&scope=all&state=closed",
       "closed_merge_requests_url": "https://gitlab.example.com/root/awesome-app/-/merge_requests?release_tag=v0.1&scope=all&state=closed",
@@ -403,7 +404,6 @@ Example response:
       "opened_merge_requests_url": "https://gitlab.example.com/root/awesome-app/-/merge_requests?release_tag=v0.1&scope=all&state=opened",
       "self": "https://gitlab.example.com/root/awesome-app/-/releases/v0.1"
     }
-  ]
 }
 ```
 
@@ -458,7 +458,21 @@ By default, GitLab fetches the release using `released_at` time. The use of the 
 
 ## Create a release
 
+{{< history >}}
+
+- `warnings` response attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
 Creates a release. Developer level access to the project is required to create a release.
+Each request counts toward per-user and per-project
+[rate limits](../../rate_limits/api/releases.md).
+
+If the release evidence would exceed the
+[release evidence size limit](../../user/project/releases/release_evidence.md#release-evidence-size-limit)
+even without its issues, the release is still created and the response includes a `warnings` array. For an upcoming release,
+the warning says that no evidence is collected on the release date if the release still exceeds
+the limit then.
 
 ```plaintext
 POST /projects/:id/releases
@@ -612,12 +626,23 @@ adding milestones for ancestor groups raises an error.
 
 {{< details >}}
 
-- Tier: Premium, Ultimate
-- Offering: GitLab Self-Managed, GitLab Dedicated
+- Tier: Free, Premium, Ultimate
+- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
+{{< history >}}
+
+- `422 Unprocessable Entity` response for evidence over the size limit [introduced](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/269740) in GitLab 19.6 [with a feature flag](../../administration/feature_flags/_index.md) named `release_evidence_size_limit`. Disabled by default.
+
+{{< /history >}}
+
 Creates an evidence for an existing release.
+Each request counts toward a per-user [rate limit](../../rate_limits/api/releases.md).
+
+If the evidence would exceed the
+[release evidence size limit](../../user/project/releases/release_evidence.md#release-evidence-size-limit),
+returns `422 Unprocessable Entity` and collects no evidence.
 
 ```plaintext
 POST /projects/:id/releases/:tag_name/evidence
@@ -643,6 +668,8 @@ Example response:
 ## Update a release
 
 Updates a release. Developer level access to the project is required to update a release.
+Each request counts toward per-user and per-project
+[rate limits](../../rate_limits/api/releases.md).
 
 ```plaintext
 PUT /projects/:id/releases/:tag_name

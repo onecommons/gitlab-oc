@@ -3,7 +3,6 @@ import { GlButton, GlFormTextarea } from '@gitlab/ui';
 import { cloneDeep, isNumber, uniqueId } from 'lodash-es';
 import { s__ } from '~/locale';
 import RelatedIssuesRoot from '~/related_issues/components/related_issues_root.vue';
-import featureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import {
   ROLLOUT_STRATEGY_ALL_USERS,
   ROLLOUT_STRATEGY_PERCENT_ROLLOUT,
@@ -14,20 +13,21 @@ import Strategy from './strategy.vue';
 
 export default {
   name: 'FeatureFlagsForm',
-  i18n: {
-    removeLabel: s__('FeatureFlags|Remove'),
-    statusLabel: s__('FeatureFlags|Status'),
-  },
   components: {
     GlButton,
     Strategy,
     RelatedIssuesRoot,
     GlFormTextarea,
   },
-  mixins: [featureFlagsMixin()],
   inject: {
     featureFlagIssuesEndpoint: {
       default: '',
+    },
+    canCreateFeatureFlagIssueLink: {
+      default: false,
+    },
+    canDeleteFeatureFlagIssueLink: {
+      default: false,
     },
   },
   props: {
@@ -94,6 +94,10 @@ export default {
     },
     showRelatedIssues() {
       return Boolean(this.featureFlagIssuesEndpoint);
+    },
+    // The related issues widget has one flag for both its add and remove buttons.
+    canAdminRelatedIssues() {
+      return this.canCreateFeatureFlagIssueLink && this.canDeleteFeatureFlagIssueLink;
     },
   },
   methods: {
@@ -177,7 +181,7 @@ export default {
       <related-issues-root
         v-if="showRelatedIssues"
         :endpoint="featureFlagIssuesEndpoint"
-        :can-admin="true"
+        :can-admin="canAdminRelatedIssues"
         :show-categorized-issues="false"
         class="!gl-mt-0"
       />

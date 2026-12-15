@@ -13,7 +13,11 @@ require File.expand_path('../../support/patches/axe_matchers_be_axe_clean.rb', _
 RSpec.describe 'be_axe_clean matcher patch', feature_category: :tooling do
   subject(:matcher) { Axe::Matchers::BeAxeClean.new }
 
-  let(:page) { instance_double(Capybara::Session) }
+  let(:window) { instance_double(Capybara::Window, size: [1366, 768], resize_to: nil) }
+  let(:page) do
+    instance_double(Capybara::Session, current_window: window, execute_script: nil, evaluate_async_script: 3000)
+  end
+
   let(:reason) { 'bootstrapping coverage; tracked in issue 12345' }
 
   def violation(impact)
@@ -170,6 +174,83 @@ RSpec.describe 'be_axe_clean matcher patch', feature_category: :tooling do
       stub_audit([violation(:critical)])
       expect(matcher.within('#content-body').with_minimum_impact(:critical,
         because: reason).matches?(page)).to be(false)
+    end
+  end
+
+  describe 'fitting the page in the window' do
+    it 'grows the window to the page while axe runs, then restores it', :aggregate_failures do
+      # Content that was off-screen renders at its real size once the window has grown
+      allow(page).to receive(:evaluate_async_script).and_return(2900, 3000)
+      allow(Axe::Core).to receive(:new).with(page) do
+        expect(page).to have_received(:execute_script).with("document.documentElement.dataset.axeCheck = ''")
+        expect(window).to have_received(:resize_to).with(1366, 2900)
+        expect(window).to have_received(:resize_to).with(1366, 3000)
+        expect(window).not_to have_received(:resize_to).with(1366, 768)
+        instance_double(Axe::Core, call: instance_double(Axe::API::Audit, passed?: true))
+      end
+
+      matcher.matches?(page)
+
+      expect(page).to have_received(:execute_script).with('delete document.documentElement.dataset.axeCheck')
+      expect(window).to have_received(:resize_to).with(1366, 768)
+    end
+
+    it 'restores the window when the audit fails to run', :aggregate_failures do
+      allow(Axe::Core).to receive(:new).with(page).and_raise(StandardError, 'axe failed')
+
+      expect { matcher.matches?(page) }.to raise_error(StandardError, 'axe failed')
+      expect(page).to have_received(:execute_script).with('delete document.documentElement.dataset.axeCheck')
+      expect(window).to have_received(:resize_to).with(1366, 768)
+    end
+
+    it 'fits the page once per check, though the check can be evaluated again' do
+      stub_audit([violation(:moderate)])
+
+      2.times { matcher.matches?(page) }
+
+      expect(page).to have_received(:execute_script).with("document.documentElement.dataset.axeCheck = ''").once
+    end
+
+    it 'measures to the bottom of the elements the check covers' do
+      stub_audit([])
+
+      matcher.within('#content-body').within_testid('my-id').matches?(page)
+
+      expect(page).to have_received(:evaluate_async_script)
+        .with(anything, ['#content-body', '[data-testid="my-id"]']).twice
+    end
+
+    it 'never shrinks the window when what the check covers is shorter than it' do
+      stub_audit([])
+      allow(page).to receive(:evaluate_async_script).and_return(143)
+
+      matcher.within('.hidden-element').matches?(page)
+
+      expect(window).not_to have_received(:resize_to).with(1366, 143)
+    end
+
+    it 'measures to the bottom of the page without a `within` scope' do
+      stub_audit([])
+
+      matcher.matches?(page)
+
+      expect(page).to have_received(:evaluate_async_script).with(anything, []).twice
+    end
+
+    it 'grows the window no taller than the limit, and still runs axe', :aggregate_failures do
+      stub_audit([])
+      allow(page).to receive(:evaluate_async_script).and_return(20_000)
+
+      expect { expect(matcher.matches?(page)).to be(true) }
+        .to output(/20000px tall, so axe skips everything below 8000px/).to_stderr
+      expect(window).to have_received(:resize_to).with(1366, 8_000).twice
+      expect(window).not_to have_received(:resize_to).with(1366, 20_000)
+    end
+
+    it 'does not warn when the content fits under the limit' do
+      stub_audit([])
+
+      expect { matcher.matches?(page) }.not_to output.to_stderr
     end
   end
 

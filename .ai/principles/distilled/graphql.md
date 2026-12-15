@@ -1,6 +1,6 @@
 ---
-source_checksum: f2d87a2527122b97
-distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
+source_checksum: 5acc9b7b2d30f823
+distilled_at_sha: afe7e52b56c35810bcdf48113e8db76b04c90341
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -28,22 +28,24 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 
 - Mark new schema items under a feature flag with `experiment: { milestone: '...' }`.
 - DO NOT mark existing (already public) schema items as experiments.
-- Remove the `experiment:` property when the feature flag is removed to make the item public.
+- Remove the `experiment:` property only after the schema is stable; DO NOT treat feature flag removal as sufficient to release the API schema.
 - Include a changelog entry for all public-facing changes not marked as experiments.
 
 ### Multi-version Compatibility
 
 - Ensure frontend and backend code for the same GraphQL feature are NOT shipped in the same release (deploy backend before frontend on GitLab.com).
-- Use the `@gl_introduced` directive on fields for Self-Managed/Dedicated to strip future nodes from queries hitting older backend versions.
-- DO NOT use `@gl_introduced` on arguments, fragments, or single future fields that are the only selection in a query or object.
+- Tag new fields with `@gl_introduced(version: "<major>.<minor>.0")` using the milestone in which the field merges; the directive covers the field's entire subtree.
+- Treat fields tagged for the backend's current or a later milestone as a compatibility window: resolve them normally when present and return `null` when absent; require fields tagged for an older milestone to exist.
+- DO NOT use `@gl_introduced` on arguments or fragments; apply it to fields used by fragments instead.
 - Treat non-nullable fields with `@gl_introduced` as still requiring null-checks on the frontend.
+- Remove `@gl_introduced` directives manually when they live outside frontend `*.graphql` files (for example, in a JavaScript query string); the `Keeps::CleanupGlIntroduced` housekeeper keep only cleans up `*.graphql` files.
 
 ### Descriptions
 
 - Ensure every field and argument has a `description:` value ending with a period (`.`).
 - DO NOT start descriptions with `The` or `A`.
 - Use `{x} of the {y}` phrasing for field descriptions where possible.
-- Use `Types::TimeType` for all `Time`/`DateTime` fields and include the word `timestamp` in the description.
+- Include the word `timestamp` in the description of every `Types::TimeType` field.
 - For boolean fields, start the description with a verb (for example, `Indicates the issue is confidential.`).
 - For sort enum descriptions, use `Values for sorting {x}.`
 - When a feature flag toggles a field's value or behavior, state the flag name, what it toggles, and the behavior when disabled in the `description:`.
@@ -60,8 +62,10 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Use `Types::TimeType` for all Ruby `Time` and `DateTime` fields and arguments.
 - Use `markdown_field` helper for all fields that return rendered Markdown.
 - Mark fields that may call Gitaly with `calls_gitaly: true`; annotate resolvers that call Gitaly with `calls_gitaly!`.
+- Declare the owning `feature_category` on GraphQL types, interfaces, resolvers, and mutations, or pass `feature_category:` on individual fields. Reuse inherited categories where they already identify the owner.
 - Set `complexity: 0` for trivially cheap fields (for example, `id`, `title`); set higher complexity for expensive fields.
 - Add `extension(::Gitlab::Graphql::Limit::FieldCallCount, limit: N)` and update the field `description:` when limiting field call count to prevent N+1 problems of last resort.
+- Use `Gitlab::Graphql::Limit::FieldCallRateLimit` to rate-limit expensive field resolutions without rejecting every request over a hard cap. Each request above `threshold` consumes one count against the configured `Gitlab::ApplicationRateLimiter` key; requests at or below it do not count (see the application limits guide).
 - Use `CountableConnectionType` when exact counts matter; use `LimitedCountableConnectionType` when the collection can be very large and exact counts are not critical.
 - DO NOT use `GraphQL::Types::JSON` unless the data is truly unstructured; use typed objects or unions instead.
 - DO NOT implement "shortcut fields" (for example, `latest_pipeline`); use pagination arguments instead (for example, `pipelines(last: 1)`).
@@ -99,10 +103,12 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Define a method under `GraphqlTriggers` to trigger subscriptions; DO NOT call `GitlabSchema.subscriptions.trigger` directly in application code.
 - Implement `#authorized?` in subscription classes and call `unauthorized!` when authorization fails; use `#authorize_object_or_gid!` for the typical permission check on the subscribed object.
 - Return `errors` as an empty array on success and populate it with user-relevant error messages on failure; raise `raise_resource_not_available_error!` for authorization/not-found errors.
-- Mutation payload fields must have `null: true`.
+- Set `null: true` on mutation payload fields.
 - Return the current true state of the resource in update mutation failures (call `#reset` if needed).
 - Catch all anticipated errors and convert them to `Gitlab::Graphql::Errors` types; DO NOT let `StandardError` propagate uncaught (it becomes `Internal server error`).
-- DO NOT close over instance state in batch loader blocks; pass all needed data through the `for(data)` call.
+- Declare subscription update policies (`rate_limit`, `coalesce`) on the subscription class, not at each trigger call site.
+- Use `rate_limit` on a subscription only as a high safety limit against a runaway producer (it drops events over the limit, including the last of a burst); add the rule to `Gitlab::ApplicationRateLimiter::LabkitAdapter::SupportedRateLimits`, build the scope from the trigger's global ID when available, and keep the scope the same for every topic (all topics share one budget).
+- Declare `coalesce` on a subscription only when the trigger object is a single record, each update sends that record's current state, and subscribers can accept an update up to one window late; DO NOT declare it for event-style subscriptions (for example, a note was created, or `{ work_item_id:, action: }` payloads) because merging loses events.
 
 ### Authorization
 
@@ -128,6 +134,11 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Add a request spec asserting no (or limited) N+1 queries for new collection fields.
 - Use different users for each request in N+1 `QueryRecorder` tests to avoid false positives from authentication queries.
 - DO NOT build queries through association proxies before applying `includes()`; build at the class level to avoid `Arel::Nodes::LeadingJoin` errors.
+- When reviewing MR changes to `.graphql` files under `app/assets/`, `ee/app/assets/`, or `app/graphql/queries/`: confirm each new nested association level is either paginated or batch-loaded; treat list-of-lists patterns (a fragment on a list type that also fetches a sub-list) as a strong N+1 signal.
+- Check single-object associations and scalar fields for per-record queries when resolved for each row of a list; assess the page-wide payload and cost of heavy fields added to list fragments, even without nested lists.
+- Search for the changed fragment's name and trace every importing query; check list consumers for N+1 queries and payload growth even when the field is safe in a single-object query.
+- **Blocker:** Confirm backend batch-loading exists for any new field added in a frontend `.graphql` change — look for `BatchLoader::GraphQL` in the resolver or type, or a `preloads`/`unconditional_includes` entry in the parent resolver's `LooksAhead`; if neither is present, the MR must add batch-loading before merging.
+- **Blocker:** Confirm `QueryRecorder` coverage exists in the matching request spec (`spec/requests/api/graphql/` or `ee/spec/requests/api/graphql/`) for any new field added in a frontend `.graphql` change — the spec must assert `not_to exceed_query_limit(N)` and create more than one parent record; if missing, the MR must add or fix the spec before merging.
 
 ### Testing
 
@@ -142,6 +153,10 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Use `batch_sync` or `Gitlab::Graphql::Lazy.force` only in tests when lazy values must be forced; prefer `Schema.execute` in request specs to avoid manual lifecycle management.
 - Use the `sorted paginated query` shared example for any GraphQL field that supports pagination and sorting to verify sort key compatibility and cursor correctness.
 - Include a `describe 'sorting and pagination'` block in request specs for paginated and sortable fields.
+
+### Documentation and Schema
+
+- Run `bundle exec rake gitlab:graphql:update_all` to update the generated GraphQL documentation and introspection schema files whenever the schema changes.
 
 ## Authoritative sources
 

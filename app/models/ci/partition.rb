@@ -2,11 +2,15 @@
 
 module Ci
   class Partition < Ci::ApplicationRecord
+    ignore_column :builds_id_range, remove_with: '19.8', remove_after: '2026-12-17' # https://gitlab.com/gitlab-org/gitlab/-/work_items/638408
+
     INITIAL_PARTITION_VALUE = 100
     LAST_STATIC_PARTITION_VALUE = 102
     DEFAULT_PARTITION_VALUES = (INITIAL_PARTITION_VALUE..LAST_STATIC_PARTITION_VALUE).to_a.freeze
 
     RECENT_PARTITIONS_COUNT = 3
+    CURRENT_ID_CACHE_KEY = 'ci:partition:current_id'
+    CURRENT_ID_CACHE_TTL = 1.minute
 
     validates :id, :status, presence: true
     validates :status, uniqueness: { if: ->(partition) { partition.status_changed? && partition.current? } }
@@ -54,6 +58,13 @@ module Ci
         with_status(:current).first
       end
 
+      # Per process, so other processes see a partition switch up to CURRENT_ID_CACHE_TTL late.
+      def cached_current_id
+        Gitlab::ProcessMemoryCache.cache_backend.fetch(
+          CURRENT_ID_CACHE_KEY, expires_in: CURRENT_ID_CACHE_TTL, skip_nil: true
+        ) { current&.id }
+      end
+
       def recent_ids
         ids = with_status(:current, :active).order(id: :desc).limit(RECENT_PARTITIONS_COUNT).pluck(:id)
         ids.presence || [INITIAL_PARTITION_VALUE]
@@ -76,6 +87,20 @@ module Ci
           .id_after(partition_id)
           .order(id: :asc)
           .first
+      end
+
+      def all_archived?(ids)
+        return false if ids.blank?
+
+        id_in(ids).with_status(:archived).count == ids.uniq.size
+      end
+
+      # `archived` is terminal and only the archive event reaches it, so a row's `updated_at` is
+      # when that partition was archived. The last of them is when the set became archived.
+      def archived_since(ids)
+        return unless all_archived?(ids)
+
+        id_in(ids).with_status(:archived).maximum(:updated_at)
       end
     end
 

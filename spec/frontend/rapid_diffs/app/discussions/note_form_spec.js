@@ -1,8 +1,10 @@
 import { merge } from 'lodash-es';
+import { PiniaVuePlugin } from 'pinia';
 import { createTestingPinia } from '@pinia/testing';
 import { GlButton, GlSprintf, GlLink, GlFormCheckbox } from '@gitlab/ui';
-import { nextTick } from 'vue';
+import Vue, { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import MarkdownEditor from '~/vue_shared/components/markdown/markdown_editor.vue';
 import { trackSavedUsingEditor } from '~/vue_shared/components/markdown/tracking';
@@ -12,10 +14,17 @@ import { createAlert } from '~/alert';
 import { HTTP_STATUS_UNPROCESSABLE_ENTITY } from '~/lib/utils/http_status';
 import { COMMENT_FORM } from '~/notes/i18n';
 import { clearDraft } from '~/lib/utils/autosave';
+import { CODE_SUGGESTIONS_OFF } from '~/rapid_diffs/utils/code_suggestions';
+import CommentFieldLayout from '~/notes/components/comment_field_layout.vue';
+import { useNotes } from '~/notes/store/legacy_notes';
+import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
+import { globalAccessorPlugin } from '~/pinia/plugins';
 
 jest.mock('~/vue_shared/components/markdown/tracking');
 jest.mock('~/lib/utils/autosave');
 jest.mock('~/alert');
+
+Vue.use(PiniaVuePlugin);
 
 describe('NoteForm', () => {
   let pinia;
@@ -32,12 +41,12 @@ describe('NoteForm', () => {
 
   const createComponent = (props = {}, provide = {}, stubs = {}) => {
     wrapper = shallowMountExtended(NoteForm, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         ...defaultProps,
         ...props,
       },
-      provide: merge(defaultProvisions, provide),
+      provide: merge({}, defaultProvisions, provide),
       stubs: { GlSprintf, GlLink, ...stubs },
     });
   };
@@ -54,7 +63,8 @@ describe('NoteForm', () => {
     defaultProps = {
       saveNote: jest.fn().mockResolvedValue(),
     };
-    pinia = createTestingPinia();
+    pinia = createTestingPinia({ plugins: [globalAccessorPlugin] });
+    useLegacyDiffs();
     window.gl = {
       GfmAutoComplete: {
         dataSources: {},
@@ -64,10 +74,9 @@ describe('NoteForm', () => {
 
   it('shows editor', () => {
     const autosaveKey = 'autosave';
-    const supportsQuickActions = true;
     const autofocus = true;
     const restoreFromAutosave = true;
-    createComponent({ autosaveKey, supportsQuickActions, autofocus, restoreFromAutosave });
+    createComponent({ autosaveKey, autofocus, restoreFromAutosave });
     const editor = findEditor();
     expect(editor.exists()).toBe(true);
     expect(editor.props()).toMatchObject({
@@ -86,10 +95,34 @@ describe('NoteForm', () => {
       autosaveKey,
       autocompleteDataSources: window.gl.GfmAutoComplete.dataSources,
       disabled: false,
-      supportsQuickActions,
+      supportsQuickActions: true,
       autofocus,
       restoreFromAutosave,
     });
+  });
+
+  it('passes the thread participants to the editor', () => {
+    createComponent({ threadParticipants: ['arlie'] });
+
+    expect(findEditor().props('threadParticipants')).toEqual(['arlie']);
+  });
+
+  it('opts out of the /internal_note quick action', () => {
+    createComponent();
+
+    expect(findEditor().attributes('data-exclude-commands')).toBe('internal_note');
+  });
+
+  it('passes the live notes store lock state to the comment field layout', async () => {
+    createComponent();
+    const findLayout = () => wrapper.findComponent(CommentFieldLayout);
+
+    expect(findLayout().props('noteableData')).toEqual({ discussion_locked: false });
+
+    useNotes().noteableData.discussion_locked = true;
+    await nextTick();
+
+    expect(findLayout().props('noteableData')).toEqual({ discussion_locked: true });
   });
 
   describe('renderMarkdownPath', () => {
@@ -106,11 +139,32 @@ describe('NoteForm', () => {
         line: 5,
         file_path: 'app/models/user.rb',
       };
-      createComponent({ codeSuggestionsConfig: { previewParams } });
+      createComponent({}, { codeSuggestions: () => ({ ...CODE_SUGGESTIONS_OFF, previewParams }) });
       const path = findEditor().props('renderMarkdownPath');
       expect(path).toContain('preview_suggestions=true');
       expect(path).toContain('line=5');
       expect(path).toContain('file_path=app%2Fmodels%2Fuser.rb');
+    });
+  });
+
+  describe('code suggestions', () => {
+    it('passes the suggestions config provided by the thread to the editor', () => {
+      const config = { ...CODE_SUGGESTIONS_OFF, canSuggest: true, lines: ['const a = 1;'] };
+      createComponent({}, { codeSuggestions: () => config });
+
+      expect(findEditor().props('codeSuggestionsConfig')).toEqual(config);
+    });
+
+    it('turns suggestions off when no thread provides them', () => {
+      createComponent();
+
+      expect(findEditor().props('codeSuggestionsConfig')).toEqual(CODE_SUGGESTIONS_OFF);
+    });
+
+    it('turns suggestions off when the thread resolves none', () => {
+      createComponent({}, { codeSuggestions: () => undefined });
+
+      expect(findEditor().props('codeSuggestionsConfig')).toEqual(CODE_SUGGESTIONS_OFF);
     });
   });
 
@@ -137,7 +191,7 @@ describe('NoteForm', () => {
         'keydown',
         new KeyboardEvent('keydown', { key: ENTER_KEY, shiftKey, metaKey, ctrlKey }),
       );
-      await nextTick();
+      await waitForPromises();
       expect(defaultProps.saveNote).toHaveBeenCalledWith('edit', false);
       expect(trackSavedUsingEditor).toHaveBeenCalledWith(
         true,
@@ -214,6 +268,15 @@ describe('NoteForm', () => {
       });
       wrapper.vm.append('some text');
       expect(append).toHaveBeenCalledWith('some text');
+    });
+
+    it('focuses the editor', () => {
+      const focus = jest.fn();
+      createComponent(undefined, undefined, {
+        MarkdownEditor: { methods: { focus }, template: '<div></div>' },
+      });
+      wrapper.vm.focus();
+      expect(focus).toHaveBeenCalled();
     });
   });
 
@@ -310,7 +373,7 @@ describe('NoteForm', () => {
       await nextTick();
 
       expect(createAlert).toHaveBeenCalledWith({
-        message: ['Comment could not be submitted: validation failed.'],
+        message: ['Comment could not be submitted. Validation failed.'],
         parent: wrapper.element,
         error: expect.any(Object),
       });
@@ -334,7 +397,7 @@ describe('NoteForm', () => {
       await nextTick();
 
       expect(createAlert).toHaveBeenCalledWith({
-        message: ['Update failed: custom error'],
+        message: ['Update failed: Custom error'],
         parent: wrapper.element,
         error: expect.any(Object),
       });
@@ -364,6 +427,20 @@ describe('NoteForm', () => {
       });
     });
 
+    it.each`
+      rejection                                                                             | message
+      ${undefined}                                                                          | ${COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK}
+      ${{ status: HTTP_STATUS_UNPROCESSABLE_ENTITY, data: { errors: 'Note is too long' } }} | ${'Comment could not be submitted. Note is too long.'}
+    `('shows an alert when the save rejects with $rejection', async ({ rejection, message }) => {
+      const saveNote = jest.fn().mockRejectedValue(rejection);
+      createComponent({ saveNote, noteBody: 'test' });
+
+      findSaveButton().vm.$emit('click');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(expect.objectContaining({ message: [message] }));
+    });
+
     it('shows default error when no specific error message', async () => {
       const saveNote = jest.fn().mockRejectedValue({ response: null });
       createComponent({ saveNote, noteBody: 'test' });
@@ -382,6 +459,19 @@ describe('NoteForm', () => {
 
   describe('draft review support', () => {
     const saveDraft = jest.fn().mockResolvedValue();
+    const editorStub = {
+      MarkdownEditor: stubComponent(MarkdownEditor, {
+        template: '<div></div>',
+        computed: {
+          isContentEditorActive: () => false,
+        },
+      }),
+    };
+    const pressCmdEnter = () =>
+      findEditor().vm.$emit(
+        'keydown',
+        new KeyboardEvent('keydown', { key: ENTER_KEY, metaKey: true }),
+      );
 
     const findAddToReviewButton = () => wrapper.findComponentByTestId('add-to-review-button');
     const findCommentButton = () => wrapper.findComponentByTestId('reply-comment-button');
@@ -461,6 +551,45 @@ describe('NoteForm', () => {
         await nextTick();
         expect(saveDraft).toHaveBeenCalledWith('draft text', false);
         expect(defaultProps.saveNote).not.toHaveBeenCalled();
+      });
+
+      it.each(['saveNote', 'saveDraft'])(
+        'keeps the text and the autosave draft when %s fails on cmd+enter',
+        async (handler) => {
+          const rejecting = jest.fn().mockRejectedValue({ response: null });
+          createComponent(
+            { noteBody: 'draft text', autosaveKey: 'key', [handler]: rejecting },
+            undefined,
+            editorStub,
+          );
+
+          pressCmdEnter();
+          await waitForPromises();
+
+          expect(rejecting).toHaveBeenCalledWith('draft text', false);
+          expect(findEditor().props('value')).toBe('draft text');
+          expect(clearDraft).not.toHaveBeenCalled();
+          expect(findEditor().props('disabled')).toBe(false);
+        },
+      );
+
+      it('submits once when cmd+enter is pressed twice during a request', async () => {
+        let resolveSave;
+        const pendingSave = jest.fn(
+          () =>
+            new Promise((resolve) => {
+              resolveSave = resolve;
+            }),
+        );
+        createComponent({ saveDraft: pendingSave, noteBody: 'draft text' }, undefined, editorStub);
+
+        pressCmdEnter();
+        await nextTick();
+        pressCmdEnter();
+        resolveSave();
+        await waitForPromises();
+
+        expect(pendingSave).toHaveBeenCalledTimes(1);
       });
 
       it('shows alert on draft save failure', async () => {

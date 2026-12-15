@@ -5,7 +5,6 @@ import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { TEST_HOST } from 'helpers/test_constants';
 import { setHTMLFixture, resetHTMLFixture } from 'helpers/fixtures';
 import {
-  getSecurityPolicyListUrl,
   getSecurityPolicySchemaUrl,
   getSinglePolicySchema,
   SecurityPolicySchemaExtension,
@@ -110,22 +109,6 @@ const mockNonExistentPolicyProperties = {
     ...types,
   },
 };
-
-describe('getSecurityPolicyListUrl', () => {
-  it.each`
-    input                                                     | output
-    ${{ namespacePath: '' }}                                  | ${`${TEST_HOST}/groups/-/security/policies`}
-    ${{ namespacePath: 'test', namespaceType: 'group' }}      | ${`${TEST_HOST}/groups/test/-/security/policies`}
-    ${{ namespacePath: '', namespaceType: 'project' }}        | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: 'test', namespaceType: 'project' }}    | ${`${TEST_HOST}/test/-/security/policies`}
-    ${{ namespacePath: undefined, namespaceType: 'project' }} | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: undefined, namespaceType: 'group' }}   | ${`${TEST_HOST}/groups/-/security/policies`}
-    ${{ namespacePath: null, namespaceType: 'project' }}      | ${`${TEST_HOST}/-/security/policies`}
-    ${{ namespacePath: null, namespaceType: 'group' }}        | ${`${TEST_HOST}/groups/-/security/policies`}
-  `('returns `$output` when passed `$input`', ({ input, output }) => {
-    expect(getSecurityPolicyListUrl(input)).toBe(output);
-  });
-});
 
 describe('getSecurityPolicySchemaUrl', () => {
   it.each`

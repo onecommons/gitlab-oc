@@ -163,7 +163,7 @@ describe('Job actions cell', () => {
     ${findUnscheduleButton} | ${'unschedule'} | ${scheduledJob}  | ${JobUnscheduleMutation} | ${unscheduleMutationHandler}
     ${findCancelButton}     | ${'cancel'}     | ${cancelableJob} | ${JobCancelMutation}     | ${cancelMutationHandler}
   `(
-    'the mutation action $action emits the jobActionPerformed event',
+    'the mutation action $action emits the `job-action-performed` event',
     async ({ button, jobType, mutationFile, handler }) => {
       jest.spyOn(eventHub, '$emit').mockImplementation(() => {});
 
@@ -173,7 +173,7 @@ describe('Job actions cell', () => {
 
       await waitForPromises();
 
-      expect(eventHub.$emit).toHaveBeenCalledWith('jobActionPerformed');
+      expect(eventHub.$emit).toHaveBeenCalledWith('job-action-performed');
       expect(visitUrl).not.toHaveBeenCalled();
     },
   );
@@ -228,16 +228,24 @@ describe('Job actions cell', () => {
   });
 
   describe('Retry button title', () => {
-    it('displays retry title when job has failed and is retryable', () => {
-      createComponent(failedJob);
+    describe('when job has failed and is retryable', () => {
+      beforeEach(() => {
+        createComponent(failedJob);
+      });
 
-      expect(findRetryButton().attributes('title')).toBe('Retry');
+      it('displays retry title', () => {
+        expect(findRetryButton().attributes('title')).toBe('Retry');
+      });
     });
 
-    it('displays run again title when job has passed and is retryable', () => {
-      createComponent(retryableJob);
+    describe('when job has passed and is retryable', () => {
+      beforeEach(() => {
+        createComponent(retryableJob);
+      });
 
-      expect(findRetryButton().attributes('title')).toBe('Run again');
+      it('displays run again title', () => {
+        expect(findRetryButton().attributes('title')).toBe('Run again');
+      });
     });
   });
 

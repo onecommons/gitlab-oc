@@ -5,6 +5,8 @@ module Organizations
     class DestroyService
       include BaseServiceUtility
 
+      MembershipRemovalError = Class.new(StandardError)
+
       def initialize(organization_user, current_user:)
         @organization_user = organization_user
         @current_user = current_user
@@ -12,27 +14,37 @@ module Organizations
 
       def execute
         return denied_response unless allowed?
-        return error_home_organization if home_organization?
 
-        organization_user.destroy
+        owner_removed = organization_user.owner?
+        removed_count = remove_memberships
+        organization_user.destroy!
 
-        if organization_user.destroyed?
-          ServiceResponse.success(payload: { organization_user: organization_user })
-        else
-          error_deleting
-        end
+        revoke_organization_admin_role if owner_removed
+        log_removal(removed_count)
+        ServiceResponse.success(payload: { organization_user: organization_user })
+      rescue MembershipRemovalError
+        error_membership_removal_failed
+      rescue ActiveRecord::RecordNotDestroyed
+        error_deleting
       end
 
       private
 
       attr_reader :organization_user, :current_user
 
+      def revoke_organization_admin_role
+        return unless ::Authz::Organizations::OwnerRoleSync.enabled?
+
+        ::Authz::Organizations::RevokeOwnerRoleWorker.perform_async(
+          organization_user.organization_id, organization_user.user_id, current_user.id)
+      end
+
       def allowed?
-        current_user&.can?(:delete_organization_user, organization_user)
+        Ability.allowed?(current_user, :delete_organization_user, organization_user)
       end
 
       def can_update_organization?
-        current_user&.can?(:update_organization, organization_user.organization)
+        Ability.allowed?(current_user, :update_organization, organization_user.organization)
       end
 
       # Removing the user from their home organization would leave users.organization_id pointing at an
@@ -41,9 +53,42 @@ module Organizations
         organization_user.organization_id == organization_user.user.organization_id
       end
 
+      def remove_memberships
+        members = Member
+          .with_user(organization_user.user)
+          .non_request
+          .in_organization(organization_user.organization_id)
+          .to_a
+
+        members.each do |member|
+          ::Members::DestroyService.new(
+            member,
+            current_user: current_user,
+            skip_authorization: true,
+            skip_subresources: true,
+            unassign_issuables: true
+          ).execute
+
+          raise MembershipRemovalError unless member.destroyed?
+        end
+
+        members.size
+      end
+
+      def log_removal(removed_count)
+        Gitlab::AppLogger.info(
+          message: 'Removed user from organization and cascaded membership removal',
+          Labkit::Fields::GL_ORGANIZATION_ID => organization_user.organization_id,
+          target_user_id: organization_user.user_id,
+          current_user_id: current_user.id,
+          removed_memberships_count: removed_count
+        )
+      end
+
       # The delete_organization_user ability covers both authorization and the last owner rule, so we only
       # report the latter to users who are otherwise allowed to administer the organization.
       def denied_response
+        return error_home_organization if home_organization?
         return error_last_owner if can_update_organization? && organization_user.last_owner?
 
         error_no_permission
@@ -60,6 +105,13 @@ module Organizations
         ServiceResponse.error(
           message: [_('You cannot delete the last owner of the organization')],
           reason: :last_owner
+        )
+      end
+
+      def error_membership_removal_failed
+        ServiceResponse.error(
+          message: [_('Failed to remove the user from groups or projects in the organization')],
+          reason: :membership_removal_failed
         )
       end
 

@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Analytics::Glql::Schema, feature_category: :custom_dashboards_foundation do
+RSpec.describe Analytics::Glql::Schema, feature_category: :glql do
   after do
     described_class.instance_variable_set(:@document, nil)
   end
@@ -50,6 +50,15 @@ RSpec.describe Analytics::Glql::Schema, feature_category: :custom_dashboards_fou
 
   describe 'DISPLAY_TYPES' do
     let(:js_path) { Rails.root.join('app/assets/javascripts/glql/constants.js') }
+
+    it 'lets a stat take one time bucket dimension as well as none' do
+      stat = described_class::DISPLAY_TYPES.find { |type| type['name'] == 'stat' }
+
+      expect(stat['selections']).to eq([
+        { 'dimensions' => 0, 'metrics' => { 'min' => 1 } },
+        { 'dimensions' => 1, 'metrics' => { 'min' => 1 } }
+      ])
+    end
 
     it 'stays in sync with DISPLAY_TYPES in the frontend constants' do
       body = File.read(js_path)[/export const DISPLAY_TYPES = \{(.*?)\};/m, 1]

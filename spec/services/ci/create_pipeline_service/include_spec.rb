@@ -294,7 +294,7 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         before do
           stub_feature_flags(ci_config_fetch_timeout_override: false)
           stub_const('Gitlab::Ci::Config::TIMEOUT_SECONDS', 0.3.seconds) # it should take at least 0.3 seconds (0.1 x 3)
-          stub_const('Gitlab::Ci::Config::GITALY_TIMEOUT_SECONDS', 1) # allowing it run as log as it takes
+          stub_const('Gitlab::Ci::Config::GITALY_TIMEOUT_SECONDS', 60) # allowing it run as long as it takes
 
           allow_any_instance_of(Repository).to receive(:blobs_at).and_wrap_original do |method, *args| # rubocop:disable RSpec/AnyInstanceOf -- needed to intercept calls across multiple repositories
             sleep 0.1
@@ -335,6 +335,50 @@ RSpec.describe Ci::CreatePipelineService, feature_category: :pipeline_compositio
         expect(pipeline).to be_persisted
         expect(pipeline.error_messages.map(&:content)).to include(
           "Remote file `#{remote_url}` could not be fetched after 3 attempts because of a timeout error!"
+        )
+      end
+    end
+
+    context 'when include:local is not a string' do
+      let(:config) do
+        <<~YAML
+        include:
+          - local: true
+        job:
+          script: exit 0
+        YAML
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Included file `true` does not have YAML extension!'
+        )
+      end
+    end
+
+    context 'when a remote file includes a local file with a wildcard path' do
+      include StubRequests
+
+      let(:remote_url) { 'https://example.com/ci-template.yml' }
+
+      let(:config) do
+        <<~YAML
+        include:
+          - remote: #{remote_url}
+        job:
+          script: exit 0
+        YAML
+      end
+
+      before do
+        stub_full_request(remote_url).to_return(body: "include:\n  - local: 'templates/*.yml'\n")
+      end
+
+      it 'fails with a config error' do
+        expect(pipeline).to be_persisted
+        expect(pipeline.error_messages.map(&:content)).to include(
+          'Local file `templates/*.yml` does not have project!'
         )
       end
     end

@@ -10,7 +10,7 @@ import { createAlert } from '~/alert';
 import RichTimestampTooltip from '~/work_items/components/rich_timestamp_tooltip.vue';
 import WorkItemStateBadge from '~/work_items/components/work_item_state_badge.vue';
 import WorkItemLinkChildContents from '~/work_items/components/shared/work_item_link_child_contents.vue';
-import { WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
+import { WIDGET_TYPE_HIERARCHY, WORK_ITEM_TYPE_NAME_OBJECTIVE } from '~/work_items/constants';
 import WorkItemRelationshipIcons from '~/work_items/components/shared/work_item_relationship_icons.vue';
 
 import {
@@ -31,7 +31,7 @@ describe('WorkItemLinkChildContents', () => {
   Vue.use(VueApollo);
 
   let wrapper;
-  const { LABELS, ASSIGNEES } = workItemObjectiveMetadataWidgets;
+  const { LABELS, ASSIGNEES, MILESTONE } = workItemObjectiveMetadataWidgets;
   const mockAssignees = ASSIGNEES.assignees.nodes;
   const mockLabels = LABELS.labels.nodes;
 
@@ -136,7 +136,7 @@ describe('WorkItemLinkChildContents', () => {
     });
   });
 
-  it('uses features.assignees over widgets assignees', () => {
+  it('renders the assignees from `features.assignees`', () => {
     const [firstAssignee] = mockAssigneesFromMockData;
     createComponent({
       childItem: {
@@ -232,8 +232,29 @@ describe('WorkItemLinkChildContents', () => {
 
       expect(findMetadataComponent().props()).toMatchObject({
         reference: '#12',
-        metadataWidgets: workItemObjectiveMetadataWidgets,
+        metadataWidgets: { LABELS, ASSIGNEES, MILESTONE },
         namespacePath: workItemObjectiveWithoutChild.namespace.fullPath,
+      });
+    });
+
+    describe('when the hierarchy has rolled-up counts', () => {
+      const rolledUpCountsByType = [
+        { countsByState: { all: 1, closed: 0 }, workItemType: { name: 'Task' } },
+      ];
+
+      beforeEach(() => {
+        createComponent({
+          childItem: {
+            ...workItemTask,
+            features: { hierarchy: { rolledUpCountsByType } },
+          },
+        });
+      });
+
+      it('passes the rolled-up counts to the metadata component', () => {
+        expect(findMetadataComponent().props('metadataWidgets')).toMatchObject({
+          [WIDGET_TYPE_HIERARCHY]: { type: WIDGET_TYPE_HIERARCHY, rolledUpCountsByType },
+        });
       });
     });
 
@@ -257,6 +278,19 @@ describe('WorkItemLinkChildContents', () => {
 
     it('renders relationship icons', () => {
       expect(findRelationshipIconsComponent().exists()).toBe(true);
+    });
+
+    it.each`
+      source                      | childItem
+      ${'the work item'}          | ${{ ...workItemTask, features: {}, blockingCount: 2, blockedByCount: 1 }}
+      ${'`features.linkedItems`'} | ${{ ...workItemTask, features: { linkedItems: { blockingCount: 2, blockedByCount: 1 } } }}
+    `('passes the blocked counts from $source to relationship icons', ({ childItem }) => {
+      createComponent({ childItem });
+
+      expect(findRelationshipIconsComponent().props()).toMatchObject({
+        blockingCount: 2,
+        blockedByCount: 1,
+      });
     });
 
     it('does not render relationship icons when item is closed', () => {

@@ -36,7 +36,7 @@ module Ci
       end
 
       def observability_available?
-        observability_settings.present?
+        observability_settings.present? && otel_endpoint_url.present?
       end
 
       def observability_settings
@@ -82,7 +82,7 @@ module Ci
 
       def export_data
         pipeline_data = Gitlab::DataBuilder::Pipeline.build(pipeline)
-        pipeline_data[:trace_correlation_enabled] = trace_correlation_enabled?
+        pipeline_data = with_requested_tags(pipeline_data) if export_types.intersect?(%w[traces logs])
 
         export_types.each do |export_type|
           case export_type
@@ -94,6 +94,18 @@ module Ci
             export_logs(pipeline_data)
           end
         end
+      end
+
+      def with_requested_tags(pipeline_data)
+        builds = pipeline_data[:builds].to_a
+        # Reuses the latest_builds association loaded by forcing :builds above, so this adds no queries.
+        tags_by_build_id = pipeline.latest_builds.to_h { |build| [build.id, build.tag_list.to_a] }
+
+        pipeline_data.merge(
+          builds: builds.map do |build|
+            build.merge(requested_tags: tags_by_build_id.fetch(build[:id]))
+          end
+        )
       end
 
       def export_traces(pipeline_data)
@@ -109,10 +121,6 @@ module Ci
       def export_logs(pipeline_data)
         logs_data = Gitlab::Observability::PipelineToLogs.new(integration, pipeline_data).convert
         exporter.export_logs(logs_data) if logs_data.present?
-      end
-
-      def trace_correlation_enabled?
-        Feature.enabled?(:ci_pipeline_otlp_trace_correlation, pipeline.project)
       end
 
       def integration

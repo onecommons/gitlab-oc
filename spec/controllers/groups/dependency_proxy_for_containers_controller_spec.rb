@@ -54,6 +54,26 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
     end
   end
 
+  shared_examples 'without an uploaded file' do |association|
+    context 'without a file param' do
+      let(:file) { nil }
+
+      it 'returns bad request', :aggregate_failures do
+        expect { subject }.not_to change { group.public_send(association).count }
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+
+    context 'with a string file param' do
+      let(:file) { 'not-a-file' }
+
+      it 'returns bad request', :aggregate_failures do
+        expect { subject }.not_to change { group.public_send(association).count }
+        expect(response).to have_gitlab_http_status(:bad_request)
+      end
+    end
+  end
+
   shared_examples 'without permission' do
     context 'with invalid user' do
       before do
@@ -356,6 +376,50 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
           expect(response).to have_gitlab_http_status(:service_unavailable)
           expect(response.body).to eq('Service Unavailable')
+        end
+      end
+
+      context 'when the registry is unreachable' do
+        let(:token_response) do
+          {
+            status: :error,
+            message: 'Failed to open TCP connection',
+            http_status: 503,
+            reason: :upstream_request_failed
+          }
+        end
+
+        before do
+          group.add_guest(user)
+        end
+
+        context 'when the manifest is cached' do
+          before do
+            # Undoes the `execute` stub from the outer `before` so the real
+            # lookup runs.
+            allow(DependencyProxy::FindCachedManifestService).to receive(:new).and_call_original
+            allow(Gitlab::HTTP).to receive(:head).and_raise(SocketError)
+          end
+
+          it 'serves the manifest from the cache' do
+            subject
+
+            expect(response).to have_gitlab_http_status(:ok)
+          end
+
+          it_behaves_like 'a package tracking event', described_class.name, 'pull_manifest_from_cache', false
+        end
+
+        context 'when the manifest is not cached' do
+          let(:pull_response) { { status: :success, manifest: nil, from_cache: false } }
+
+          it 'omits the Authorization header instead of sending an empty bearer token' do
+            subject
+
+            _, send_data = workhorse_send_data
+
+            expect(send_data['Headers'].to_h).not_to have_key('Authorization')
+          end
         end
       end
 
@@ -664,6 +728,14 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         it_behaves_like 'a successful blob pull'
         it_behaves_like 'a package tracking event', described_class.name, 'pull_blob_from_cache', false
 
+        it 'serves the cached blob without requesting an upstream token', :aggregate_failures do
+          expect(DependencyProxy::RequestTokenService).not_to receive(:new)
+
+          subject
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+
         context 'when remote object storage enabled' do
           before do
             stub_dependency_proxy_object_storage(proxy_download: true)
@@ -706,6 +778,48 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
           end
         end
 
+        context 'when remote object storage has Google CDN enabled' do
+          let(:cdn_url) { 'https://cdn.example.com' }
+
+          before do
+            stub_dependency_proxy_object_storage(
+              cdn: {
+                provider: 'Google',
+                url: cdn_url,
+                key_name: 'test-key',
+                key: Base64.urlsafe_encode64('12345')
+              }
+            )
+
+            allow_next_instance_of(::DependencyProxy::FileUploader) do |instance|
+              allow(instance).to receive(:file_storage?).and_return(false)
+            end
+
+            request.env['REMOTE_ADDR'] = '18.245.0.1'
+          end
+
+          it 'redirects to a signed CDN URL', :aggregate_failures do
+            subject
+
+            expect(response).to have_gitlab_http_status(:redirect)
+            expect(response.location).to start_with("#{cdn_url}/")
+            expect(response.location).to include('KeyName=test-key', 'Signature=')
+          end
+
+          context 'when the request comes from a Google IP' do
+            before do
+              allow(ObjectStorage::CDN::GoogleIpCache).to receive(:google_ip?).and_return(true)
+            end
+
+            it 'redirects to object storage' do
+              subject
+
+              expect(response).to have_gitlab_http_status(:redirect)
+              expect(response.location).not_to start_with(cdn_url)
+            end
+          end
+        end
+
         context 'when cache entry does not exist' do
           let(:blob_sha) { 'a3ed95caeb02ffe68cdd9fd84406680ae93d633cb16422d00e8a7c22955b46d4' }
 
@@ -723,6 +837,42 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
             expect(response.headers['Content-Disposition']).to eq(
               ActionDispatch::Http::ContentDisposition.format(disposition: 'attachment', filename: blob.file_name)
             )
+          end
+
+          context 'remote token request fails' do
+            let(:token_response) do
+              {
+                status: :error,
+                http_status: 503,
+                message: 'Service Unavailable'
+              }
+            end
+
+            it 'proxies status from the remote token request', :aggregate_failures do
+              subject
+
+              expect(response).to have_gitlab_http_status(:service_unavailable)
+              expect(response.body).to eq('Service Unavailable')
+            end
+          end
+
+          context 'when the registry is unreachable' do
+            let(:token_response) do
+              {
+                status: :error,
+                message: 'Failed to open TCP connection',
+                http_status: 503,
+                reason: :upstream_request_failed
+              }
+            end
+
+            it 'omits the Authorization header instead of sending an empty bearer token' do
+              subject
+
+              _, send_data = workhorse_send_data
+
+              expect(send_data['Headers'].to_h).not_to have_key('Authorization')
+            end
           end
 
           context 'when dependency_proxy_for_containers_ssrf_protection is disabled' do
@@ -791,10 +941,16 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         image: 'alpine',
         sha: blob_sha,
         file: file
-      }
+      }.compact
     end
 
     it_behaves_like 'without permission'
+
+    context 'without a file' do
+      let(:file) { nil }
+
+      it_behaves_like 'without permission'
+    end
 
     context 'with a valid user' do
       before_all do
@@ -802,6 +958,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
       end
 
       it_behaves_like 'a package tracking event', described_class.name, 'pull_blob', false
+      it_behaves_like 'without an uploaded file', :dependency_proxy_blobs
 
       it 'creates a blob' do
         expect { subject }.to change { group.dependency_proxy_blobs.count }.by(1)
@@ -847,12 +1004,18 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
         tag: tag,
         file: file,
         file_name: file_name
-      }
+      }.compact
 
       post :upload_manifest, params: params
     end
 
     it_behaves_like 'without permission'
+
+    context 'without a file' do
+      let(:file) { nil }
+
+      it_behaves_like 'without permission'
+    end
 
     context 'with a valid user' do
       before_all do
@@ -861,6 +1024,7 @@ RSpec.describe Groups::DependencyProxyForContainersController, feature_category:
 
       it_behaves_like 'a package tracking event', described_class.name, 'pull_manifest', false
       it_behaves_like 'with invalid path'
+      it_behaves_like 'without an uploaded file', :dependency_proxy_manifests
 
       context 'with no existing manifest' do
         it 'creates a manifest' do

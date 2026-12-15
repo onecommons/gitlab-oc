@@ -4,10 +4,16 @@ module Mcp
   module Tools
     module Repositories
       class GetRepositoryFileService < Base::GraphqlService
-        MAX_LIMIT = ::Mcp::Tools::Repositories::GetRepositoryFileTool::MAX_LIMIT
-        DEFAULT_LIMIT = ::Mcp::Tools::Repositories::GetRepositoryFileTool::DEFAULT_LIMIT
+        MAX_LIMIT = ::Mcp::Tools::Concerns::LineWindow::MAX_LIMIT
 
-        register_version '0.1.0', {
+        override :tool_aliases
+        def self.tool_aliases
+          %w[get_file_contents get_file]
+        end
+
+        register_version VERSIONS[:v0_1_0], {
+          toolset: :repository,
+          human_description: 'Read a file from a GitLab repository.',
           description: 'Read a file from a GitLab repository at a given ref. Reads from GitLab, not the local ' \
             'filesystem: use it for a project you have not checked out, or a specific branch, tag, or commit — ' \
             'not your local working copy. Returns the file as committed at ref. For large files, use offset and ' \
@@ -24,7 +30,8 @@ module Mcp
               },
               project_id: {
                 type: 'string',
-                description: 'ID or full path of the project. Required if url is not provided.'
+                description: 'ID or full path of the project. Required if url is not provided. ' \
+                  'If url is also provided, both must refer to the same project.'
               },
               file_path: {
                 type: 'string',
@@ -34,24 +41,33 @@ module Mcp
               ref: {
                 type: 'string',
                 description: 'Branch name, tag name, or commit SHA. Use HEAD for the default branch. ' \
-                  'Required if url is not provided. Overrides any ref in url.'
+                  'Required if url is not provided.'
               },
               offset: {
                 type: 'integer',
-                description: 'Zero-indexed line number to start reading from. Defaults to 0.',
+                description: 'Zero-indexed line number to start reading from. ' \
+                  'Omit to start at the beginning of the file.',
+                minimum: 0
+              },
+              line_byte_offset: {
+                type: 'integer',
+                description: 'Byte position in the line at offset to start from. ' \
+                  'Use the value system_instruction gives after a long line is cut.',
                 minimum: 0
               },
               limit: {
                 type: 'integer',
-                description: "Maximum number of lines to return. Defaults to #{DEFAULT_LIMIT}; " \
-                  "the maximum is #{MAX_LIMIT}.",
+                description: "Maximum number of lines to return. The maximum is #{MAX_LIMIT}.",
                 minimum: 1,
                 maximum: MAX_LIMIT
               }
             }
           },
           annotations: {
-            readOnlyHint: true
+            title: 'Get repository file',
+            readOnlyHint: true,
+            idempotentHint: true,
+            openWorldHint: false
           }
         }
 
@@ -63,11 +79,6 @@ module Mcp
 
         def perform_v0_1_0(arguments)
           execute_graphql_tool(arguments)
-        end
-
-        override :perform_default
-        def perform_default(arguments = {})
-          perform_v0_1_0(arguments)
         end
       end
     end

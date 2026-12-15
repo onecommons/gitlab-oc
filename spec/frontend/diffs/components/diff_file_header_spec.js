@@ -61,7 +61,7 @@ describe('DiffFileHeader component', () => {
   const findExpandButton = () => wrapper.findComponent({ ref: 'expandDiffToFullFileButton' });
   const findFileActions = () => wrapper.find('.file-actions');
   const findModeChangedLine = () => wrapper.findComponent({ ref: 'fileMode' });
-  const findLfsLabel = () => wrapper.find('[data-testid="label-lfs"]');
+  const findLfsLabel = () => wrapper.findByTestId('label-lfs');
   const findToggleDiscussionsButton = () =>
     wrapper.findComponent({ ref: 'toggleDiscussionsButton' });
   const findExternalLink = () => wrapper.findComponent({ ref: 'externalLink' });
@@ -84,7 +84,7 @@ describe('DiffFileHeader component', () => {
         ...props,
       },
       ...options,
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
 
@@ -121,7 +121,7 @@ describe('DiffFileHeader component', () => {
     findHeader().trigger('click');
 
     await nextTick();
-    expect(wrapper.emitted()['toggle-file']).toBeDefined();
+    expect(wrapper.emitted('toggle-file')).toBeDefined();
   });
 
   it('when header is clicked it emits set-file-active', async () => {
@@ -147,7 +147,7 @@ describe('DiffFileHeader component', () => {
     createComponent({ props: { collapsible: true } });
     findCollapseButton().vm.$emit('click', new Event('click'));
     await nextTick();
-    expect(wrapper.emitted()['toggle-file']).toBeDefined();
+    expect(wrapper.emitted('toggle-file')).toBeDefined();
   });
 
   it('when other element in header is clicked does not emits toggle-file', async () => {
@@ -155,7 +155,7 @@ describe('DiffFileHeader component', () => {
     findTitleLink().trigger('click');
 
     await nextTick();
-    expect(wrapper.emitted()['toggle-file']).not.toBeDefined();
+    expect(wrapper.emitted('toggle-file')).not.toBeDefined();
   });
 
   describe('copy to clipboard', () => {
@@ -658,7 +658,7 @@ describe('DiffFileHeader component', () => {
 
         findReviewFileCheckbox().vm.$emit('change', status);
 
-        expect(Boolean(wrapper.emitted()['toggle-file'])).toBe(fires);
+        expect(Boolean(wrapper.emitted('toggle-file'))).toBe(fires);
       },
     );
 
@@ -698,7 +698,7 @@ describe('DiffFileHeader component', () => {
       },
     });
 
-    expect(wrapper.find('[data-testid="comment-files-button"]').exists()).toEqual(true);
+    expect(wrapper.findByTestId('comment-files-button').exists()).toEqual(true);
   });
 
   describe('edit single file button', () => {

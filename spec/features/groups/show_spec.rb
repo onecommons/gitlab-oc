@@ -58,6 +58,21 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
           expect(page).to have_selector('button[data-testid="base-dropdown-toggle"]', text: 'Stars')
         end
       end
+
+      it 'invites a member from the group information sidebar', :js do
+        new_member = create(:user)
+
+        visit path
+
+        within_testid('group-page-sidebar') do
+          click_button _('Invite members')
+        end
+
+        invite_with_opened_modal(new_member.name, role: 'Reporter')
+
+        expect(page).to have_content(s_('InviteMembersModal|Members were successfully added.'))
+        expect(group.member?(new_member)).to be(true)
+      end
     end
 
     context 'with subgroups and projects empty state', :js do
@@ -73,14 +88,16 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
         end
 
         it 'shows `Create subgroup` link' do
-          link = new_group_path(parent_id: group.id, anchor: 'create-group-pane')
+          link = new_group_path(parent_id: group.id, anchor: 'create-group-pane',
+            organization_path: group.organization.path)
 
           expect(page_content).to have_link(_('Create subgroup'), href: link)
         end
 
         it 'shows `Create project` link' do
-          expect(page_content)
-            .to have_link(_('Create project'), href: new_project_path(namespace_id: group.id))
+          link = new_project_path(namespace_id: group.id, organization_path: group.organization.path)
+
+          expect(page_content).to have_link(_('Create project'), href: link)
         end
       end
     end
@@ -264,9 +281,12 @@ RSpec.describe 'Group show page', :with_current_organization, feature_category: 
       aggregate_failures do
         expect(page).to have_selector('.content[itemscope][itemtype="https://schema.org/Organization"]')
 
-        page.within('.group-home-panel') do
-          expect(page).to have_selector('[itemprop="logo"]')
+        expect(page).to have_selector('header [itemprop="logo"]')
+        within_testid('page-heading') do
           expect(page).to have_selector('[itemprop="name"]', text: group.name)
+        end
+
+        within_testid('group-page-sidebar') do
           expect(page).to have_selector('[itemprop="description"]', text: group.description)
         end
 

@@ -15,15 +15,14 @@ describe('SignInPage', () => {
   const findSignInGitlabCom = () => wrapper.findComponent(SignInGitlabCom);
   const findSignInGitabMultiversion = () => wrapper.findComponent(SignInGitlabMultiversion);
 
-  const createComponent = ({ props = {}, publicKeyStorageEnabled } = {}) => {
+  const createComponent = ({ publicKeyStorageEnabled } = {}) => {
     const pinia = createTestingPinia();
 
     wrapper = shallowMount(SignInPage, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         hasSubscriptions: false,
         publicKeyStorageEnabled,
-        ...props,
       },
     });
   };

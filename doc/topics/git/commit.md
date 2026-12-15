@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Common commands and workflows.
 title: Stage, commit, and push changes
 ---
@@ -24,9 +24,18 @@ commit, stage them with `git add`.
 
 To stage and commit your changes:
 
-1. From your repository, for each file or directory you want to add, run `git add <file name or path>`.
+1. From your repository, for each file or directory you want to add, run:
 
-   To stage all files in the current working directory, run `git add .`.
+   ```shell
+   git add <file name or path>
+   ```
+
+   To stage all files in the current working directory, run:
+
+   ```shell
+   git add .
+   ```
+
 1. Confirm that the files have been added to staging:
 
    ```shell
@@ -164,6 +173,7 @@ Git push options can perform actions for merge requests while pushing changes:
 | `merge_request.unlabel="<label>"`            | Remove labels from the merge request. For example, for two labels: `git push -o merge_request.unlabel="label1" -o merge_request.unlabel="label2"`. |
 | `merge_request.assign="<user>"`              | Assign users to the merge request. Accepts username or user ID. For example, for two users: `git push -o merge_request.assign="user1" -o merge_request.assign="user2"`. |
 | `merge_request.unassign="<user>"`            | Remove assigned users from the merge request. Accepts username or user ID. For example, for two users: `git push -o merge_request.unassign="user1" -o merge_request.unassign="user2"`. |
+{.sortable}
 
 ### Push options for secret push protection
 

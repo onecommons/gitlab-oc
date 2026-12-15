@@ -146,6 +146,17 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
       end
     end
 
+    context 'when the user lacks delete_snippet on one of the snippets' do
+      before do
+        stub_ability(user, project_snippet, delete_snippet: false)
+      end
+
+      it_behaves_like 'error is raised' do
+        let(:error_message) { described_class::NO_ACCESS_ERROR[:message] }
+        let(:error_reason) { described_class::NO_ACCESS_ERROR[:reason] }
+      end
+    end
+
     context 'when user does not have access to remove the snippet' do
       let(:service_user) { create(:user) }
 
@@ -212,7 +223,7 @@ RSpec.describe Snippets::BulkDestroyService, feature_category: :source_code_mana
     end
   end
 
-  def repository_exists?(snippet, path = snippet.disk_path + ".git")
+  def repository_exists?(snippet, path = "#{snippet.disk_path}.git")
     gitlab_shell.repository_exists?(snippet.snippet_repository.shard_name, path)
   end
 end

@@ -111,13 +111,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
         it 'automatically populates the `Group URL` field' do
           fill_in 'Group name', with: 'Foo bar'
-          # Wait for debounce in app/assets/javascripts/group.js#18
-          sleep(1)
           fill_in 'Group name', with: 'Bar baz'
-          # Wait for debounce in app/assets/javascripts/group.js#18
-          sleep(1)
-
-          wait_for_requests
 
           expect(page).to have_field('Group URL', with: 'bar-baz1')
         end
@@ -345,6 +339,8 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
     let(:new_name) { 'new-name' }
 
     before do
+      stub_feature_flags(group_general_settings_vue: false)
+
       visit path
     end
 
@@ -391,7 +387,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
       visit path
 
-      expect(page).to have_css('.home-panel-description-markdown > p > strong')
+      expect(page).to have_css('.home-panel-description-markdown p > strong')
     end
 
     it 'passes through html-pipeline' do
@@ -399,7 +395,7 @@ RSpec.describe 'Group', :with_current_organization, feature_category: :groups_an
 
       visit path
 
-      expect(page).to have_css('.home-panel-description-markdown > p > gl-emoji')
+      expect(page).to have_css('.home-panel-description-markdown p > gl-emoji')
     end
 
     it 'sanitizes unwanted tags' do

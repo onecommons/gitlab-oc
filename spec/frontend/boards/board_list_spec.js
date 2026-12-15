@@ -1,5 +1,6 @@
 import { GlIntersectionObserver } from '@gitlab/ui';
 import { nextTick } from 'vue';
+import Sortable from 'sortablejs';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import { DraggableItemTypes, ListType, WIP_ITEMS, WIP_WEIGHT } from 'ee_else_ce/boards/constants';
 import { DETAIL_VIEW_QUERY_PARAM_NAME } from '~/work_items/constants';
@@ -23,7 +24,7 @@ import { getParameterByName } from '~/lib/utils/url_utility';
 import setWindowLocation from 'helpers/set_window_location_helper';
 
 import { namespaceWorkItemTypesQueryResponse } from 'ee_else_ce_jest/work_items/mock_data';
-import { mockIssues, mockIssuesMore, mockGroupIssuesResponse } from './mock_data';
+import { mockIssues, mockIssuesMore, mockGroupIssuesResponse, rawIssue } from './mock_data';
 
 jest.mock('~/lib/utils/url_utility');
 jest.mock('~/vue_shared/plugins/global_toast');
@@ -40,6 +41,12 @@ describe('Board list component', () => {
   const findMoveToPositionComponent = () => wrapper.findComponent(BoardCardMoveToPosition);
   const findIntersectionObserver = () => wrapper.findComponent(GlIntersectionObserver);
   const findBoardListCount = () => wrapper.find('.board-list-count');
+  // Needs the real Draggable: vuedraggable passes its attrs to the mocked Sortable constructor.
+  const expectSortableOptions = (options) =>
+    expect(Sortable).toHaveBeenLastCalledWith(
+      findDraggable().element,
+      expect.objectContaining(options),
+    );
   const findBoardCardButtons = () => wrapper.findAll('a.board-card-button');
   const findBoardListCardsArea = () => findByTestId('board-list-cards-area');
   const queryHandlerFailure = jest.fn().mockRejectedValue(new Error('error'));
@@ -177,6 +184,70 @@ describe('Board list component', () => {
         expect(findBoardListCount().attributes('data-issue-id')).toBe('-1');
       });
     });
+
+    describe('when the issue count timed out on the server', () => {
+      beforeEach(async () => {
+        ({ wrapper, resolveQuery, resolveMutation } = createComponent({
+          issuesCount: null,
+          apolloQueryHandlers: [
+            [
+              listIssuesQuery,
+              jest
+                .fn()
+                .mockResolvedValue(mockGroupIssuesResponse('gid://gitlab/List/1', mockIssuesMore)),
+            ],
+          ],
+          stubs: {
+            Draggable,
+            DraggableCompat: {
+              template: '<div><slot /><slot name="footer"></slot></div>',
+            },
+          },
+        }));
+        await resolveQuery(listQuery);
+        await resolveQuery(listIssuesQuery);
+      });
+
+      it('does not show a total in the count footer', async () => {
+        triggerInfiniteScroll();
+        await waitForPromises();
+
+        expect(findBoardListCount().exists()).toBe(true);
+        expect(findBoardListCount().text()).not.toContain('Showing');
+      });
+
+      it('does not mark the list as empty, so arrow-key navigation still reaches it', () => {
+        expect(findTreeRootWrapper().classes()).not.toContain('list-empty');
+      });
+    });
+
+    describe('when the issue count timed out and the last page has loaded', () => {
+      beforeEach(async () => {
+        // The footer only shows when the list overflows, which jsdom cannot lay out.
+        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(100);
+
+        const lastPage = mockGroupIssuesResponse('gid://gitlab/List/1', mockIssuesMore);
+        lastPage.data.group.board.lists.nodes[0].issues.pageInfo.hasNextPage = false;
+
+        ({ wrapper, resolveQuery, resolveMutation } = createComponent({
+          issuesCount: null,
+          apolloQueryHandlers: [[listIssuesQuery, jest.fn().mockResolvedValue(lastPage)]],
+          stubs: {
+            Draggable,
+            DraggableCompat: {
+              template: '<div><slot /><slot name="footer"></slot></div>',
+            },
+          },
+        }));
+        await resolveQuery(listQuery);
+        await resolveQuery(listIssuesQuery);
+        await nextTick();
+      });
+
+      it('shows that all issues are showing', () => {
+        expect(findBoardListCount().text()).toBe('Showing all issues');
+      });
+    });
   });
 
   describe('max issue count warning', () => {
@@ -232,6 +303,33 @@ describe('Board list component', () => {
       });
     });
   });
+
+  describe('when a WIP cut line splits the list', () => {
+    beforeEach(async () => {
+      ({ wrapper, resolveQuery } = createComponent({
+        listProps: { issuesCount: mockIssuesMore.length, maxIssueCount: 4 },
+        apolloQueryHandlers: [
+          [
+            listIssuesQuery,
+            jest
+              .fn()
+              .mockResolvedValue(mockGroupIssuesResponse('gid://gitlab/List/1', mockIssuesMore)),
+          ],
+        ],
+      }));
+      await resolveQuery(listQuery);
+      await resolveQuery(listIssuesQuery);
+    });
+
+    it('shows cut line', () => {
+      expect(wrapper.findComponent(BoardCutLine).exists()).toBe(true);
+    });
+
+    it('renders a single intersection observer', () => {
+      expect(wrapper.findAllComponents(GlIntersectionObserver)).toHaveLength(1);
+    });
+  });
+
   describe('drag & drop issue', () => {
     describe('when dragging is allowed', () => {
       beforeEach(async () => {
@@ -353,6 +451,21 @@ describe('Board list component', () => {
       });
     });
 
+    describe('when dragging is allowed, with the real Draggable', () => {
+      beforeEach(async () => {
+        ({ wrapper, resolveQuery } = createComponent({
+          apolloQueryHandlers: [[listIssuesQuery, () => mockGroupIssuesResponse()]],
+          stubs: { BoardCard, DraggableCompat: false, Draggable: false },
+        }));
+        await resolveQuery(listQuery);
+        await resolveQuery(listIssuesQuery);
+      });
+
+      it('lets Sortable drag only the board cards', () => {
+        expectSortableOptions({ draggable: '.board-card' });
+      });
+    });
+
     describe('when dragging is not allowed', () => {
       beforeEach(() => {
         ({ wrapper, resolveQuery, resolveMutation } = createComponent({
@@ -366,8 +479,71 @@ describe('Board list component', () => {
         expect(findDraggable().exists()).toBe(false);
       });
 
+      it('does not set the draggable attribute on the list', () => {
+        expect(findByTestId('tree-root-wrapper').attributes('draggable')).toBeUndefined();
+      });
+
       it('Board card move to position is not visible', () => {
         expect(findMoveToPositionComponent().exists()).toBe(false);
+      });
+    });
+
+    describe('when an item is added to the list', () => {
+      const createIssueResponse = {
+        data: {
+          createIssuable: {
+            issuable: { ...rawIssue, id: 'gid://gitlab/Issue/35' },
+            errors: [],
+            __typename: 'CreateIssuePayload',
+          },
+        },
+      };
+
+      beforeEach(async () => {
+        // jsdom cannot lay out the list, so only an attached element overflows.
+        jest.spyOn(Element.prototype, 'scrollHeight', 'get').mockImplementation(function height() {
+          return this.isConnected ? 100 : 0;
+        });
+
+        ({ wrapper, resolveQuery, resolveMutation } = createComponent({
+          componentProps: { showNewForm: true },
+          apolloQueryHandlers: [
+            [listIssuesQuery, () => mockGroupIssuesResponse()],
+            [issueCreateMutation, () => createIssueResponse],
+          ],
+          apolloResolvers: { Mutation: { setActiveBoardItem: jest.fn() } },
+          stubs: { BoardNewIssue, DraggableCompat: false, Draggable: false },
+          mountOptions: { attachTo: document.body },
+        }));
+        await resolveQuery(listQuery);
+        await resolveQuery(listIssuesQuery);
+
+        wrapper.findComponent(BoardNewIssue).vm.$emit('add-new-issue', { title: 'Foo' });
+        await nextTick();
+      });
+
+      it('renders a plain list without Sortable options as attributes while it saves', () => {
+        const listEl = findByTestId('tree-root-wrapper');
+
+        expect(findDraggable().exists()).toBe(false);
+        expect(listEl.element.tagName).toBe('UL');
+        expect(listEl.attributes('draggable')).toBeUndefined();
+        expect(listEl.attributes('group')).toBeUndefined();
+      });
+
+      describe('after it saves', () => {
+        beforeEach(async () => {
+          await resolveMutation(issueCreateMutation);
+          await waitForPromises();
+        });
+
+        it('lets Sortable drag only the board cards again', () => {
+          expectSortableOptions({ draggable: '.board-card' });
+        });
+
+        it('measures the list element that is in the document to show the count', () => {
+          expect(findBoardListCount().exists()).toBe(true);
+        });
       });
     });
 
@@ -392,6 +568,166 @@ describe('Board list component', () => {
 
       it('should not show inapplicable message', () => {
         expect(wrapper.find('.board-column-not-applicable-content').exists()).toBe(false);
+      });
+    });
+  });
+
+  describe('when a card is dragged to a new position', () => {
+    const listId = 'gid://gitlab/List/1';
+    const movedItem = mockIssuesMore[0];
+    let apolloProvider;
+
+    const boardCardEl = (itemId) => ({
+      dataset: { itemId },
+      classList: { contains: (name) => name === 'board-card' },
+    });
+
+    beforeEach(async () => {
+      cacheUpdates.evictWorkItemForIssue = jest.fn();
+
+      ({ wrapper, apolloProvider, resolveQuery, resolveMutation } = createComponent({
+        apolloQueryHandlers: [
+          [
+            listIssuesQuery,
+            jest.fn().mockResolvedValue(mockGroupIssuesResponse(listId, mockIssuesMore)),
+          ],
+          [
+            issueMoveListMutation,
+            jest.fn().mockResolvedValue({
+              data: { issuableMoveList: { issuable: movedItem, errors: [] } },
+            }),
+          ],
+        ],
+      }));
+
+      await resolveQuery(listQuery);
+      await resolveQuery(listIssuesQuery);
+
+      startDrag({
+        item: {
+          dataset: {
+            draggableItemType: DraggableItemTypes.card,
+            itemId: movedItem.id,
+          },
+        },
+      });
+
+      endDrag({
+        oldIndex: 0,
+        newIndex: 1,
+        item: {
+          dataset: {
+            draggableItemType: DraggableItemTypes.card,
+            itemId: movedItem.id,
+            itemIid: movedItem.iid,
+            itemPath: movedItem.referencePath,
+          },
+        },
+        from: { dataset: { listId } },
+        to: {
+          dataset: { listId },
+          children: [boardCardEl(mockIssuesMore[1].id), boardCardEl(mockIssuesMore[2].id)],
+        },
+      });
+    });
+
+    it('evicts the work item so the detail drawer refetches it', async () => {
+      await resolveMutation(issueMoveListMutation);
+      await waitForPromises();
+
+      expect(cacheUpdates.evictWorkItemForIssue).toHaveBeenCalledWith({
+        cache: apolloProvider.defaultClient.cache,
+        issueId: movedItem.id,
+      });
+    });
+  });
+
+  describe('when a card is dropped on a list of another type', () => {
+    const fromListId = 'gid://gitlab/List/1';
+    const toListId = 'gid://gitlab/List/2';
+    const draggedIssue = mockIssues[0];
+    const sameIidIssueInOtherProject = {
+      ...mockIssues[1],
+      iid: draggedIssue.iid,
+      referencePath: 'gitlab-org/gitlab-test#27',
+    };
+    let moveMutationHandler;
+
+    const dropOnListWith = async (targetListIssues) => {
+      let apolloProvider;
+      moveMutationHandler = jest.fn().mockResolvedValue({
+        data: { issuableMoveList: { issuable: draggedIssue, errors: [] } },
+      });
+
+      ({ wrapper, apolloProvider, resolveQuery } = createComponent({
+        listProps: { listType: ListType.label },
+        apolloQueryHandlers: [
+          [
+            listIssuesQuery,
+            jest.fn().mockResolvedValue(mockGroupIssuesResponse(fromListId, [draggedIssue])),
+          ],
+          [issueMoveListMutation, moveMutationHandler],
+        ],
+      }));
+
+      const { data } = mockGroupIssuesResponse(toListId, targetListIssues);
+      data.group.board.lists.nodes[0].listType = ListType.assignee;
+      apolloProvider.defaultClient.writeQuery({
+        query: listIssuesQuery,
+        variables: {
+          id: toListId,
+          fullPath: 'gitlab-org',
+          boardId: 'gid://gitlab/Board/1',
+          filters: {},
+          isGroup: true,
+          isProject: false,
+          first: 10,
+        },
+        data,
+      });
+
+      await resolveQuery(listQuery);
+      await resolveQuery(listIssuesQuery);
+
+      const dataset = {
+        draggableItemType: DraggableItemTypes.card,
+        itemId: draggedIssue.id,
+        itemIid: draggedIssue.iid,
+        itemPath: draggedIssue.referencePath,
+      };
+      startDrag({ item: { dataset } });
+      endDrag({
+        oldIndex: 0,
+        newIndex: 0,
+        item: { dataset },
+        from: { dataset: { listId: fromListId } },
+        to: { dataset: { listId: toListId }, children: [] },
+      });
+      await waitForPromises();
+    };
+
+    describe('and the list holds an issue with the same iid from another project', () => {
+      beforeEach(async () => {
+        await dropOnListWith([sameIidIssueInOtherProject]);
+      });
+
+      it('moves the dragged issue', () => {
+        expect(moveMutationHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            iid: '27',
+            projectPath: 'gitlab-org/test-subgroup/gitlab-test',
+          }),
+        );
+      });
+    });
+
+    describe('and the list already holds the dragged issue', () => {
+      beforeEach(async () => {
+        await dropOnListWith([draggedIssue]);
+      });
+
+      it('does not move it again', () => {
+        expect(moveMutationHandler).not.toHaveBeenCalled();
       });
     });
   });
@@ -444,6 +780,43 @@ describe('Board list component', () => {
           }),
         }),
       );
+    });
+
+    describe('when the issue count timed out on the server', () => {
+      const createWithUnknownCount = async (hasNextPage) => {
+        const response = mockGroupIssuesResponse(listId, mockIssuesMore);
+        response.data.group.board.lists.nodes[0].issues.pageInfo.hasNextPage = hasNextPage;
+
+        ({ wrapper, resolveQuery, resolveMutation } = createComponent({
+          issuesCount: null,
+          apolloQueryHandlers: [
+            [listIssuesQuery, jest.fn().mockResolvedValue(response)],
+            [issueMoveListMutation, moveMutationHandler],
+          ],
+        }));
+
+        await resolveQuery(listQuery);
+        await resolveQuery(listIssuesQuery);
+        jest.spyOn(cacheUpdates, 'addItemToList');
+      };
+
+      it('does not keep the item in the loaded items when moved to the end with more pages', async () => {
+        await createWithUnknownCount(true);
+
+        moveToPosition(-1);
+        await resolveMutation(issueMoveListMutation);
+
+        expect(cacheUpdates.addItemToList).not.toHaveBeenCalled();
+      });
+
+      it('keeps the item in the loaded items when moved to the end of a fully loaded list', async () => {
+        await createWithUnknownCount(false);
+
+        moveToPosition(-1);
+        await resolveMutation(issueMoveListMutation);
+
+        expect(cacheUpdates.addItemToList).toHaveBeenCalled();
+      });
     });
 
     it('clicking undo on the toast dismisses the toast', async () => {
@@ -530,6 +903,9 @@ describe('Board list component', () => {
         BoardNewIssue,
       },
     }));
+
+    await resolveQuery(listQuery);
+    await resolveQuery(listIssuesQuery);
 
     expect(wrapper.findComponent(BoardNewIssue).exists()).toBe(true);
     wrapper.findComponent(BoardNewIssue).vm.$emit('add-new-issue', { title: 'Foo' });

@@ -4,6 +4,8 @@ module Resolvers
   class ReleasesResolver < BaseResolver
     type Types::ReleaseType.connection_type, null: true
 
+    authorize_granular_token permissions: :read_release, boundary: :itself, boundary_type: :project
+
     argument :sort, Types::ReleaseSortEnum,
       required: false, default_value: :released_at_desc,
       description: 'Sort releases by given criteria.'

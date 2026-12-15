@@ -76,6 +76,13 @@ describe('DiffsFileTree', () => {
     expect(wrapper.emitted('click-file')).toStrictEqual([[obj]]);
   });
 
+  it('re-emits select-file event', () => {
+    const obj = {};
+    createComponent();
+    wrapper.findComponent(TreeList).vm.$emit('select-file', obj);
+    expect(wrapper.emitted('select-file')).toStrictEqual([[obj]]);
+  });
+
   it('re-emits toggle-folder event', () => {
     const obj = {};
     createComponent();
@@ -208,6 +215,19 @@ describe('DiffsFileTree', () => {
       expect(rootStyle.width).toBe('140px');
       expect(style.width).toBe('');
       expect(style.top).toBe('');
+    });
+
+    it.each`
+      width  | hidden
+      ${200} | ${true}
+      ${300} | ${false}
+    `('toggles file stats while dragging to $width', async ({ width, hidden }) => {
+      createComponent({ floatingResize: true });
+      wrapper.findComponent(PanelResizer).vm.$emit('resize-start');
+      await nextTick();
+      wrapper.findComponent(PanelResizer).vm.$emit('update:size', width);
+      await nextTick();
+      expect(wrapper.findComponent(TreeList).props('hideFileStats')).toBe(hidden);
     });
 
     it('sets sizings after timeout', async () => {

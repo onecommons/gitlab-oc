@@ -187,7 +187,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
           [{ if: '$VAR == null', needs: [{ name: 'test', artifacts: true, optional: false }] }]
         end
 
-        it do
+        it 'returns an on_success result with the single need' do
           is_expected.to eq(described_class::Result.new(
             when: 'on_success',
             needs: [{ name: 'test',
@@ -204,7 +204,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
                { name: 'rspec', artifacts: true, optional: false }] }]
         end
 
-        it do
+        it 'returns an on_success result with both needs' do
           is_expected.to eq(described_class::Result.new(
             when: 'on_success',
             needs: [{ name: 'test',
@@ -219,7 +219,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
       context 'when there are no needs specified' do
         let(:rule_list) { [{ if: '$VAR == null' }] }
 
-        it do
+        it 'returns an on_success result without needs' do
           is_expected.to eq(described_class::Result.new(when: 'on_success'))
         end
       end
@@ -234,7 +234,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
           }] }]
         end
 
-        it do
+        it 'returns an on_success result with the need and its additional attributes' do
           is_expected.to eq(
             described_class::Result.new(
               when: 'on_success',
@@ -258,7 +258,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
       context 'with matching rule' do
         let(:rule_list) { [{ if: '$VAR == null', auto_cancel: { on_new_commit: 'interruptible' } }] }
 
-        it do
+        it 'returns an on_success result with the auto_cancel setting' do
           is_expected.to eq(
             described_class::Result.new(when: 'on_success', auto_cancel: { on_new_commit: 'interruptible' })
           )
@@ -360,7 +360,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
         let!(:when_value) { 'never' }
 
         it 'returns false' do
-          expect(result.pass?).to eq(false)
+          expect(result.pass?).to be(false)
         end
       end
 
@@ -368,7 +368,7 @@ RSpec.describe Gitlab::Ci::Build::Rules, feature_category: :pipeline_composition
         let!(:when_value) { 'on_success' }
 
         it 'returns true' do
-          expect(result.pass?).to eq(true)
+          expect(result.pass?).to be(true)
         end
       end
     end

@@ -21,13 +21,7 @@ describe('NavItem component', () => {
   const findPinButton = () => wrapper.findComponent(GlButton);
   const findNavItem = () => wrapper.findComponent(GlNavItem);
 
-  const createWrapper = ({
-    item,
-    props = {},
-    provide = {},
-    routerLinkSlotProps = {},
-    directives = {},
-  }) => {
+  const createWrapper = ({ item, props = {}, provide = {}, directives = {} }) => {
     wrapper = mountExtended(NavItem, {
       propsData: {
         item,
@@ -47,7 +41,6 @@ describe('NavItem component', () => {
               href: '/foo',
               isActive: false,
               navigate: jest.fn(),
-              ...routerLinkSlotProps,
             });
             return h('a', children);
           },
@@ -277,13 +270,17 @@ describe('NavItem component', () => {
     });
   });
 
-  it('applies correct aria-label', () => {
-    const titleString = 'Hello, world!';
-    createWrapper({
-      item: { title: titleString },
-    });
+  it('does not set aria-label when the title is visible', () => {
+    createWrapper({ item: { title: 'Hello, world!' } });
 
-    expect(findLink().attributes('aria-label')).toEqual(titleString);
+    expect(findLink().attributes('aria-label')).toBeUndefined();
+  });
+
+  it('sets aria-label to the title in icon-only mode', () => {
+    const titleString = 'Hello, world!';
+    createWrapper({ item: { title: titleString }, provide: { isIconOnly: true } });
+
+    expect(findLink().attributes('aria-label')).toBe(titleString);
   });
 
   it('applies custom link classes', () => {
@@ -362,6 +359,7 @@ describe('NavItem component', () => {
         entityId: 123,
         shape: 'circle',
         src: '/avatar.png',
+        alt: '',
       });
     });
   });

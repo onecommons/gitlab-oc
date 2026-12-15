@@ -1,6 +1,6 @@
 import { createPinia, setActivePinia } from 'pinia';
-import { useFileBrowser } from '~/diffs/stores/file_browser';
-import { getCookie, setCookie } from '~/lib/utils/common_utils';
+import { blobPathsKey, useFileBrowser } from '~/diffs/stores/file_browser';
+import { getCookie, setCookie, removeCookie } from '~/lib/utils/common_utils';
 import {
   FILE_BROWSER_VISIBLE,
   TRACKING_CLICK_FILE_BROWSER_SETTING,
@@ -11,10 +11,14 @@ import {
 import { queueRedisHllEvents } from '~/diffs/utils/queue_events';
 import { linkTreeNodes, sortTree } from '~/ide/stores/utils';
 import { generateTreeList } from '~/diffs/utils/tree_worker_utils';
+import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 
 jest.mock('~/diffs/utils/queue_events');
 jest.mock('~/diffs/utils/tree_worker_utils');
 jest.mock('~/ide/stores/utils');
+jest.mock('~/panel_breakpoint_instance', () => ({
+  PanelBreakpointInstance: { isDesktop: jest.fn(() => true) },
+}));
 
 describe('FileBrowser store', () => {
   beforeEach(() => {
@@ -220,6 +224,32 @@ describe('FileBrowser store', () => {
         });
       });
 
+      describe('blobIndexByPaths', () => {
+        it('maps both paths of every blob to its position in flatBlobsList', () => {
+          const blob = (oldPath, newPath) => ({
+            type: 'blob',
+            filePaths: { old: oldPath, new: newPath },
+          });
+          useFileBrowser().tree = [
+            blob('a.js', 'a.js'),
+            blob('old.js', 'b.js'),
+            blob('b.js', 'b.js'),
+          ];
+          const { blobIndexByPaths } = useFileBrowser();
+
+          expect(blobIndexByPaths.get(blobPathsKey('a.js', 'a.js'))).toBe(0);
+          expect(blobIndexByPaths.get(blobPathsKey('old.js', 'b.js'))).toBe(1);
+          expect(blobIndexByPaths.get(blobPathsKey('b.js', 'b.js'))).toBe(2);
+          expect(blobIndexByPaths.get(blobPathsKey('x.js', 'x.js'))).toBeUndefined();
+        });
+      });
+
+      describe('blobPathsKey', () => {
+        it('tells apart pairs that would collide when joined with a separator', () => {
+          expect(blobPathsKey('a/b', 'c')).not.toBe(blobPathsKey('a', 'b/c'));
+        });
+      });
+
       describe('allBlobs', () => {
         it('returns an array of objects grouped by parentPath', () => {
           const { allBlobs } = useFileBrowser();
@@ -273,6 +303,40 @@ describe('FileBrowser store', () => {
       useFileBrowser().initFileBrowserVisibility();
       expect(useFileBrowser().fileBrowserVisible).toBe(false);
     });
+
+    describe('auto-hide with no stored preference', () => {
+      beforeEach(() => {
+        removeCookie(FILE_BROWSER_VISIBLE);
+      });
+
+      it.each`
+        isDesktop | fileCount | expected
+        ${true}   | ${3}      | ${true}
+        ${true}   | ${1}      | ${false}
+        ${false}  | ${3}      | ${false}
+      `(
+        'sets visibility to $expected when isDesktop=$isDesktop and fileCount=$fileCount',
+        ({ isDesktop, fileCount, expected }) => {
+          PanelBreakpointInstance.isDesktop.mockReturnValue(isDesktop);
+          useFileBrowser().tree = Array.from({ length: fileCount }, (_, i) => ({
+            type: 'blob',
+            path: `file${i}.js`,
+          }));
+
+          useFileBrowser().initFileBrowserVisibility({ autoHide: true });
+
+          expect(useFileBrowser().fileBrowserVisible).toBe(expected);
+        },
+      );
+
+      it('ignores the heuristic when autoHide is not requested', () => {
+        PanelBreakpointInstance.isDesktop.mockReturnValue(false);
+
+        useFileBrowser().initFileBrowserVisibility();
+
+        expect(useFileBrowser().fileBrowserVisible).toBe(true);
+      });
+    });
   });
 
   describe('browser drawer visibility', () => {
@@ -288,6 +352,16 @@ describe('FileBrowser store', () => {
     it('#toggleFileBrowserDrawerVisibility', () => {
       useFileBrowser().toggleFileBrowserDrawerVisibility();
       expect(useFileBrowser().fileBrowserDrawerVisible).toBe(true);
+    });
+  });
+
+  describe('search focus', () => {
+    it('#requestSearchFocus increments the request counter', () => {
+      expect(useFileBrowser().focusSearchRequest).toBe(0);
+      useFileBrowser().requestSearchFocus();
+      expect(useFileBrowser().focusSearchRequest).toBe(1);
+      useFileBrowser().requestSearchFocus();
+      expect(useFileBrowser().focusSearchRequest).toBe(2);
     });
   });
 });

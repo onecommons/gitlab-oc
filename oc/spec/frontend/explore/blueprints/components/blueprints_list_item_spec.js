@@ -32,14 +32,14 @@ describe('BlueprintsListItem', () => {
   it('leads with the project avatar', () => {
     createComponent();
 
-    expect(wrapper.find('img').attributes('src')).toBe(project.avatarUrl);
+    expect(wrapper.find('img').element.src).toBe(project.avatarUrl);
   });
 
   // GitLab's identicon is a single letter, illegible at tile size.
   it('falls back to an Unfurl placeholder, keyed so it is stable per project', () => {
     createComponent({ project: { ...project, avatarUrl: null } });
 
-    expect(wrapper.find('img').attributes('src')).toBe(
+    expect(wrapper.find('img').element.src).toBe(
       '/-/oc/assets/images/uf-avatar-placeholder-1.svg',
     );
   });

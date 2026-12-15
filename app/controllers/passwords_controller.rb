@@ -23,19 +23,19 @@ class PasswordsController < Devise::PasswordsController
       resource.reset_password_token
     )
 
-    unless reset_password_token.nil?
-      user = User.where(
-        organization_id: Current.organization.id,
-        reset_password_token: reset_password_token
-      ).first_or_initialize
+    # digest returns false, not nil, when the token is blank
+    return if reset_password_token.blank?
 
-      return redirect_blocked_user if user.blocked?
+    user = User.find_by(
+      organization_id: Current.organization.id,
+      reset_password_token: reset_password_token
+    )
 
-      unless user.reset_password_period_valid?
-        flash[:alert] = _('Your password reset token has expired.')
-        redirect_to(new_user_password_url(user_email: user['email']))
-      end
-    end
+    return redirect_blocked_user if user&.blocked?
+    return if user&.reset_password_period_valid?
+
+    flash[:alert] = _('Your password reset token has expired.')
+    redirect_to(new_user_password_url(user_email: user&.email || ''))
   end
   # rubocop: enable CodeReuse/ActiveRecord
 
@@ -92,6 +92,14 @@ class PasswordsController < Devise::PasswordsController
 
   def resource_params
     super.permit(:email, :reset_password_token, :password, :password_confirmation)
+  end
+
+  # Signing in from an organization-scoped URL fails, see https://gitlab.com/gitlab-org/gitlab/-/work_items/605584
+  def after_resetting_password_path_for(resource)
+    # Devise::PasswordsController#update signs the user in when this is enabled, so keep Devise's redirect
+    return super if resource_class.sign_in_after_reset_password
+
+    new_user_session_path(organization_path: nil)
   end
 
   private

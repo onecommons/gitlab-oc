@@ -1,6 +1,6 @@
 ---
-source_checksum: 850b047440757755
-distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
+source_checksum: 7692f4ef63d72836
+distilled_at_sha: aaf3967a4fe590e54615cf25852b208757c3a290
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -20,13 +20,19 @@ distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
 - Use `order_by_` prefix for scopes that apply `order`.
 - Freeze constants (`CONSTANT = 'value'.freeze`).
 - DO NOT call application logic (database queries, service calls, I18n helpers) when defining class-level constants; use a method instead so the logic runs at call time.
+- DO NOT write into another class or module when a class loads (for example, a class-level setter such as `Renderer.format = :json` in a class body); the value is missing until the writing class is autoloaded, which differs between development and production. Pass the value to an instance instead.
 - Prefer `excluding` (alias `without`) over hand-written `where.not(id: record)` when excluding specific records already loaded in memory; DO NOT use `excluding` as a replacement for `where.not(id: relation)` — pass the relation directly to avoid loading IDs into memory.
+- Set instance variables in `initialize` in plain Ruby objects (services, finders, classes under `lib/`); compute expensive or state-dependent values in a reader memoized with `strong_memoize_attr`. DO NOT set an instance variable in one method and read it in another. Exception: controllers and views may set instance variables in a `before_action`.
 
 ### ActiveRecord / Rails
 
 - DO NOT add new lifecycle logic via ActiveRecord callbacks; put it in a service class instead. Exception: callbacks are acceptable when overriding a dependency's callback, incrementing cache counts, or normalizing data that only relates to the current model.
 - DO NOT override `has_many through:` or `has_one through:` associations; overriding changes `destroy()` behavior and can cause data loss.
 - DO NOT open database connections or issue queries from Rails initializers or routes (see Rails Initializers).
+
+### Utilities
+
+- Use `Gitlab::Utils::Executable` (via `include Gitlab::Utils::Executable`) in service classes when the caller does not need the service instance after the call, instead of manually writing a `self.execute` delegator that restates the argument list.
 
 ### JSON
 
@@ -45,35 +51,17 @@ distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
 - Include a `class` attribute in structured log payloads; use `Gitlab::Loggable` and `build_structured_payload` to add it automatically.
 - Log durations in seconds as a float with microsecond precision; suffix the key with `_s` and include `duration` in the key name (e.g., `view_duration_s`).
 - DO NOT manually log exceptions; use `Gitlab::ErrorTracking.track_exception` or `Gitlab::ErrorTracking.track_and_raise_exception` with additional context parameters.
+- Use the `Labkit::Fields::ERROR_TYPE` and `Labkit::Fields::ERROR_MESSAGE` keys when adding exception details to a log line; DO NOT put a string or an exception object in the `exception` key, because Elasticsearch maps it as an object and drops lines with a string (checked by the `Gitlab/LogExceptionKey` RuboCop cop).
 - DO NOT increase overall log volume by more than 10% when adding new log messages.
 - Log deprecation notices only in the development environment if the expected volume is large.
+- Include `Gitlab::SidekiqLogging::ActiveJobLoggingExtras::Job` in ActiveJob jobs (for example, `ActionMailer::MailDeliveryJob`), which do not include `ApplicationWorker`, to log extra metadata with `log_extra_metadata_on_done` or `log_hash_metadata_on_done` (fields appear under `json.extra.<job_class>.<key>`).
 
 ### Log Field Standards
 
-- Log fields should be defined within the LabKit Ruby Fields module.
-- Common logging fields imported from `labkit-ruby` `lib/labkit/fields.rb`.
-- New fields added to log messages must not be dynamically generated.
-- Follow Field Standardisation Guidelines for observability.
-
-### Internationalization (i18n)
-
-- Wrap all user-visible strings in Ruby/HAML with `_()`, `s_()`, or `n_()` helpers; use `__()`, `s__()`, `n__()` in JavaScript/Vue.
-- DO NOT translate strings at class or module load time (e.g., in constants or memoized class methods); keep translations dynamic by calling helpers inside instance/class methods.
-- DO NOT split sentences across multiple translation calls; externalize the full sentence with interpolation placeholders.
-- DO NOT include HTML directly in translation strings; use `safe_format` with `tag_pair` in Ruby/HAML or `GlSprintf` in Vue.
-- DO NOT call `downcase` or `toLocaleLowerCase()` on translatable strings; let translators control casing.
-- Add a namespace (PascalCase, followed by `|`) to all UI strings to provide translator context; prefer granular subcategories over broad ones.
-- Pass only string literals to translation helpers; DO NOT pass variables, function calls, or interpolated strings.
-- Use `%{named}` placeholders rather than positional `%d` in strings where the number adds no value to the singular form; use `n_`/`n__` with `%{count}` named placeholders for counted strings.
-- Use `n_`/`n__` only to select between plural forms of the same string, not to switch between entirely different strings.
-- DO NOT place a zero-state phrase in the `one` slot of a plural string; handle the zero state as a separate string outside the plural call.
-- Pluralize whole sentences rather than extracting single words to give translators full context.
-- DO NOT define pluralized strings that depend on runtime counts as static constants in Vue; define them as functions that accept a `count` argument.
-- Split strings with multiple independent plurals into separate `n__()` calls and combine with a non-pluralized connector string.
-- Add errors to `:base` with a complete sentence rather than to a specific attribute when the message is a full sentence, to avoid Rails prepending the humanized attribute name.
-- Update `locale/gitlab.pot` by running `tooling/bin/gettext_extractor locale/gitlab.pot` before pushing changes to translated strings.
-- In RSpec, use the same externalizing helper in expectations (e.g., `have_content(_('...'))`); DO NOT hard-code translated strings.
-- In Jest, DO NOT wrap expected strings in `__()` — externalization is mocked and expectations should use plain string literals.
+- Log fields should be defined within the LabKit Ruby Fields module
+- Common logging fields imported from `labkit-ruby` `lib/labkit/fields.rb`
+- New fields added to log messages must not be dynamically generated
+- Follow Field Standardization Guidelines for observability
 
 ### Redis
 
@@ -89,6 +77,7 @@ distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
 
 - DO NOT add new features that require polling and hit the database; use ETag caching in Redis instead.
 - Register polled endpoints in `Gitlab::EtagCaching::Router`, set the polling interval header via `Gitlab::PollingInterval.set_header`, and invalidate ETags via `Gitlab::EtagCaching::Store` on resource changes.
+- Give each polled endpoint a single URL; DO NOT draw it under both the global and the `/o/:organization_path/` route scopes (for example, `get :realtime_changes unless @organization_scoped_routes`), because the ETag cache key is the request path and only one of the two keys gets invalidated. Exception: group and project paths need no guard.
 - DO NOT use query parameters on endpoints where ETag caching is enabled; include all parameters in the request path.
 
 ### Routing
@@ -115,10 +104,12 @@ distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
 
 ### Code Comments
 
-- Focus comments on the "why" (rationale, constraints, edge cases), not the "what" or "how".
-- Add a link to a tracking issue in any comment describing a follow-up action or technical debt.
-- Use YARD syntax (`@param`, `@return`) when documenting method arguments or return values.
-- Annotate methods whose return value should not be used with `@return [void]` and explicitly `return nil` at the end.
+- Focus comments on the "why" (rationale and constraints), not the "what" or "how".
+- Keep comment prose within three lines and move longer rationale to the merge request or issue. `Gitlab/CommentLength` skips YARD tag lines and `@example` blocks, blank lines, magic comments, RuboCop directives, `# noinspection` comments, and the comment immediately above a class or module. It counts indented continuation lines in wrapped tag descriptions as prose.
+- Add a link to a tracking issue in any comment describing a follow-up action or technical debt; for a Ruby method or scope, use a YARD `@todo` tag with the issue URL instead of a `# TODO:` comment.
+- DO NOT document Ruby method parameters and return values with YARD `@param`, `@option`, or `@return` tags, and remove these tags when changing a method that has them; move any explanation the name does not give (such as a library option) to a Markdown page, the comment above the class or module, or a `@note` tag. Exception: keep the tags in Lookbook previews (`spec/components/previews/`), code that uses YARD types for RubyMine type checks (`remote_development`, `lib/gitlab/fp/`, `tooling/ai_harness/`), and vendored gems in `vendor/`.
+- DO NOT add a prose description above a Ruby method (enforced by the `Gitlab/MethodCommentYardOnly` cop); rename the method if its name and signature do not explain it, and write a comment explaining why as YARD tags: `@note` for the why, `@todo` with the issue URL for a follow-up, `@see` for related code or docs. Use linkable references (e.g., `{#find_payment}`) when referring to other methods or classes.
+- DO NOT add comments to tests that describe what the test does or checks; cover edge cases with a descriptively named example instead, and remove comments that describe what a test does when changing the test, and keep magic comments, linter directives, and follow-up comments with an issue URL.
 
 ### Gotchas
 
@@ -135,7 +126,7 @@ distilled_at_sha: 2437a5545d9f350b76b314e8cf58cde7e0d785ac
 
 ### RuboCop
 
-- DO NOT disable RuboCop rules inline without providing a reason as a code comment on the same line.
+- DO NOT disable RuboCop rules inline without providing a reason as a code comment on the same line; when the inline disable is directly above a method, put additional context in a `@note` tag.
 - Use `rubocop:todo` (not `rubocop:disable`) for temporary inline disables, and link the follow-up issue or epic.
 - When adding a new cop that could apply to multiple applications, add it to the `gitlab-styles` gem; if it only applies to the main GitLab application, add it to the GitLab repository.
 - Include RDoc-style docs with "good" and "bad" examples when creating new internal RuboCop cops.
@@ -151,10 +142,8 @@ For the full picture, see:
 - doc/development/ruby3_gotchas.md
 - doc/development/utilities.md
 - doc/development/changelog.md
-- doc/development/i18n/pluralization.md
 - doc/development/logging.md
 - doc/development/json.md
-- doc/development/i18n/externalization.md
 - doc/development/redis.md
 - doc/development/polling.md
 - doc/development/routing.md

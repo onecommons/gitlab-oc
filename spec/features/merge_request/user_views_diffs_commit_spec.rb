@@ -15,9 +15,7 @@ RSpec.describe 'User views diff by commit', :js, feature_category: :code_review_
   end
 
   it 'shows full commit description by default' do
-    within_testid('commit-content') do
-      expect(page).to have_content("Add submodule from gitlab.com")
-    end
+    expect(page).to have_content("Add submodule from gitlab.com")
   end
 
   it 'shows correct commit metadata' do
@@ -25,10 +23,8 @@ RSpec.describe 'User views diff by commit', :js, feature_category: :code_review_
     within_testid('diffs-tab') do
       expect(page).to have_content('Changes 2')
     end
-    page.within('#diffs') do
-      expect(page).to have_content('2 files')
-    end
-    within_testid('file-tree-container') do
+    expect(page).to have_css('diff-file', count: 2)
+    within_testid('file-browser-tree') do
       expect(page).to have_content('Files 2')
     end
   end

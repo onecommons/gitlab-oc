@@ -83,6 +83,171 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
     end
   end
 
+  describe 'skipping projects pending their own refresh' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:old_project) { create(:project, developers: user, created_at: 1.day.ago) }
+
+    let(:skip) { true }
+    let(:service) { described_class.new(user, skip_projects_pending_refresh: skip) }
+    let(:old_project_row) { { user_id: user.id, project_id: old_project.id, access_level: Gitlab::Access::DEVELOPER } }
+
+    before do
+      user.project_authorizations.delete_all
+    end
+
+    context 'with a project created within the window' do
+      let_it_be(:new_project) { create(:project, developers: user) }
+
+      it 'leaves it out of the additions' do
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'leaves it out of the removals' do
+        user.project_authorizations.create!(project: new_project, access_level: Gitlab::Access::MAINTAINER)
+
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'includes it once the window has passed' do
+        travel_to((described_class::RECENTLY_CREATED_PROJECT_WINDOW + 1.minute).from_now) do
+          expect(service.execute.last).to contain_exactly(
+            old_project_row,
+            { user_id: user.id, project_id: new_project.id, access_level: Gitlab::Access::DEVELOPER }
+          )
+        end
+      end
+
+      context 'when the refresh is not a safety-net refresh' do
+        let(:skip) { false }
+
+        it 'includes it' do
+          expect(service.execute.last.pluck(:project_id)).to contain_exactly(old_project.id, new_project.id)
+        end
+      end
+    end
+
+    context 'with an older project whose import is in progress' do
+      let_it_be(:importing_project) do
+        create(:project, :import_started, developers: user, created_at: 1.day.ago)
+      end
+
+      it 'leaves it out' do
+        expect(service.execute).to eq([[], [old_project_row]])
+      end
+
+      it 'does not count as needing a refresh on its own' do
+        user.project_authorizations.create!(project: old_project, access_level: Gitlab::Access::DEVELOPER)
+
+        expect(service.needs_refresh?).to be(false)
+      end
+    end
+  end
+
+  describe 'skipping projects that no longer exist' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:existing_project) { create(:project, developers: user, created_at: 1.day.ago) }
+
+    let(:skip) { true }
+    let(:service) { described_class.new(user, skip_deleted_projects: skip) }
+
+    before do
+      # Only loose-foreign-key cleanup removes a row once its project is gone, and the model
+      # validates that the project exists, so the stale row is written directly.
+      ProjectAuthorization.new(user: user, project_id: non_existing_record_id, access_level: Gitlab::Access::DEVELOPER)
+        .save!(validate: false)
+    end
+
+    it 'leaves the row out of the removals' do
+      expect(service.execute).to all(be_empty)
+    end
+
+    it 'does not count the row as needing a refresh' do
+      expect(service.needs_refresh?).to be(false)
+    end
+
+    context 'when the refresh is not a safety-net refresh' do
+      let(:skip) { false }
+
+      it 'removes the row' do
+        remove, add = service.execute
+
+        expect(remove).to contain_exactly(non_existing_record_id)
+        expect(add).to be_empty
+      end
+    end
+  end
+
+  describe 'reporting grants on archived projects' do
+    let_it_be(:user) { create(:user) }
+    let_it_be(:active_project) { create(:project, developers: user) }
+    let_it_be(:archived_project) { create(:project, :archived, developers: user) }
+    let_it_be(:archived_group) { create(:group, :archived, developers: user) }
+    let_it_be(:project_in_archived_group) { create(:project, group: archived_group) }
+
+    let(:archived_grants) { :report }
+    let(:service) { described_class.new(user, archived_grants: archived_grants) }
+
+    def row(project, access_level = Gitlab::Access::DEVELOPER)
+      { user_id: user.id, project_id: project.id, access_level: access_level }
+    end
+
+    def authorize(project, access_level)
+      user.project_authorizations.create!(project: project, access_level: access_level)
+    end
+
+    before do
+      user.project_authorizations.delete_all
+    end
+
+    it 'lists new access to projects archived themselves or through an ancestor', :aggregate_failures do
+      expect(service.execute.last)
+        .to contain_exactly(row(active_project), row(archived_project), row(project_in_archived_group))
+      expect(service.archived_grant_project_ids).to contain_exactly(archived_project.id, project_in_archived_group.id)
+    end
+
+    context 'when the other projects are up to date' do
+      before do
+        authorize(active_project, Gitlab::Access::DEVELOPER)
+        authorize(project_in_archived_group, Gitlab::Access::DEVELOPER)
+      end
+
+      it 'lists an access level increase', :aggregate_failures do
+        authorize(archived_project, Gitlab::Access::GUEST)
+
+        expect(service.execute).to eq([[archived_project.id], [row(archived_project)]])
+        expect(service.archived_grant_project_ids).to contain_exactly(archived_project.id)
+      end
+
+      it 'does not list a lower access level', :aggregate_failures do
+        authorize(archived_project, Gitlab::Access::MAINTAINER)
+
+        expect(service.execute).to eq([[archived_project.id], [row(archived_project)]])
+        expect(service.archived_grant_project_ids).to be_empty
+      end
+    end
+
+    it 'does not list projects with duplicate rows' do
+      ProjectAuthorization.insert_all([
+        { user_id: user.id, project_id: archived_project.id, access_level: Gitlab::Access::GUEST, is_unique: false },
+        { user_id: user.id, project_id: archived_project.id, access_level: Gitlab::Access::REPORTER, is_unique: false }
+      ])
+
+      service.execute
+
+      expect(service.archived_grant_project_ids).not_to include(archived_project.id)
+    end
+
+    context 'when archived grants are not looked for' do
+      let(:archived_grants) { nil }
+
+      it 'does not list them', :aggregate_failures do
+        expect(service.execute.last)
+          .to contain_exactly(row(active_project), row(archived_project), row(project_in_archived_group))
+        expect(service.archived_grant_project_ids).to be_nil
+      end
+    end
+  end
+
   describe '#needs_refresh?' do
     subject { service.needs_refresh? }
 
@@ -219,13 +384,8 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
       expect(hash.keys).to eq([project.id])
     end
 
-    it 'sets the values to the project authorization rows' do
-      expect(hash.values.length).to eq(1)
-
-      value = hash.values[0]
-
-      expect(value.project_id).to eq(project.id)
-      expect(value.access_level).to eq(Gitlab::Access::OWNER)
+    it 'sets the values to the access levels' do
+      expect(hash.values).to eq([Gitlab::Access::OWNER])
     end
   end
 
@@ -239,18 +399,14 @@ RSpec.describe AuthorizedProjectUpdate::FindRecordsDueForRefreshService, feature
     end
 
     context 'with an authorization' do
-      let(:row) { service.current_authorizations.take }
+      let(:row) { service.current_authorizations.first }
 
       it 'returns the currently authorized projects' do
         expect(service.current_authorizations.length).to eq(1)
       end
 
-      it 'includes the project ID for every row' do
-        expect(row.project_id).to eq(project.id)
-      end
-
-      it 'includes the access level for every row' do
-        expect(row.access_level).to eq(Gitlab::Access::OWNER)
+      it 'returns [project_id, access_level] pairs' do
+        expect(row).to eq([project.id, Gitlab::Access::OWNER])
       end
     end
   end

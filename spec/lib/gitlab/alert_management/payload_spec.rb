@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::AlertManagement::Payload do
+RSpec.describe Gitlab::AlertManagement::Payload, feature_category: :incident_management do
   describe '#parse' do
     let_it_be(:project) { build_stubbed(:project) }
 

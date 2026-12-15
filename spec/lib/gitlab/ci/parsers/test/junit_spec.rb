@@ -82,6 +82,121 @@ RSpec.describe Gitlab::Ci::Parsers::Test::Junit, feature_category: :code_testing
         end
       end
 
+      context 'when suite containers contain stray text' do
+        let(:junit) do
+          <<~XML
+            <testsuites time="0.25">
+              Unit
+              <testsuite name="Math">
+                Results
+                <testcase classname="Calculator" name="sumTest1" time="0.1">
+                  <failure>Expected 3</failure>
+                  <system-out>Calculator output</system-out>
+                </testcase>
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        it 'preserves the failed test and its output', :aggregate_failures do
+          subject
+
+          expect(test_suite.suite_error).to be_nil
+          expect(test_suite.total_time).to eq(0.25)
+          expect(test_suite.total_count).to eq(1)
+          expect(test_suite.failed_count).to eq(1)
+          expect(test_cases.first.suite_name).to eq('Math')
+          expect(test_cases.first.system_output).to eq("Expected 3\n\nSystem Out:\n\nCalculator output")
+        end
+      end
+
+      context 'when a testcase contains text alongside a failure' do
+        let(:junit) do
+          <<~XML
+            <testsuite name="Math">
+              <testcase classname="Calculator" name="sumTest1" time="0.1">
+                Diagnostics
+                <failure>Expected 3</failure>
+              </testcase>
+            </testsuite>
+          XML
+        end
+
+        it 'preserves the failure', :aggregate_failures do
+          subject
+
+          expect(test_suite.suite_error).to be_nil
+          expect(test_suite.failed_count).to eq(1)
+          expect(test_cases.first.system_output).to eq('Expected 3')
+        end
+      end
+
+      context 'when suites use a default namespace and contain text' do
+        let(:junit) do
+          <<~XML
+            <testsuites xmlns="urn:example:junit">
+              Results
+              <testsuite name="Math">
+                Unit
+                <testcase classname="Calculator" name="sumTest1" time="0.1" />
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        it 'preserves the test case', :aggregate_failures do
+          subject
+
+          expect(test_suite.suite_error).to be_nil
+          expect(test_suite.total_count).to eq(1)
+          expect(test_cases.first.name).to eq('sumTest1')
+        end
+      end
+
+      context 'when a testcase has a failure attribute' do
+        let(:junit) do
+          <<~XML
+            <testsuites>
+              <testcase classname="test" name="adds numbers" failure="Expected 3">
+                #{failure_element}
+              </testcase>
+            </testsuites>
+          XML
+        end
+
+        context 'with details in a failure element' do
+          let(:failure_element) do
+            <<~XML
+              <failure type="testCodeFailure" message="Expected 3">AssertionError: Expected 3
+                  at TestContext.&lt;anonymous> (example.test.mjs:5:10) &amp; details</failure>
+            XML
+          end
+
+          it 'uses the failure element text for the failed test output', :aggregate_failures do
+            subject
+
+            expect(test_suite.suite_error).to be_nil
+            expect(test_suite.failed_count).to eq(1)
+            expect(test_cases.first.system_output).to eq(
+              "AssertionError: Expected 3\n    at TestContext.<anonymous> (example.test.mjs:5:10) & details"
+            )
+          end
+        end
+
+        context 'without details in a failure element' do
+          where(:failure_element) { ['', '<failure/>', '<failure>  </failure>'] }
+
+          with_them do
+            it 'keeps the failure attribute as the failed test output', :aggregate_failures do
+              subject
+
+              expect(test_suite.failed_count).to eq(1)
+              expect(test_cases.first.system_output).to eq('Expected 3')
+            end
+          end
+        end
+      end
+
       context 'when there is <testcase>' do
         let(:junit) do
           <<~XML
@@ -702,6 +817,27 @@ RSpec.describe Gitlab::Ci::Parsers::Test::Junit, feature_category: :code_testing
       end
     end
 
+    context 'when nested <testsuite> elements have no `time` attribute' do
+      let(:junit) do
+        <<~XML
+          <testsuites>
+            <testsuite name="Outer">
+              <testsuite name="Inner">
+                <testcase name="test1" time="1.02"/>
+                <testcase name="test2" time="2.08"/>
+              </testsuite>
+            </testsuite>
+          </testsuites>
+        XML
+      end
+
+      it 'keeps the `total_time` calculated from the nested test cases' do
+        expect { subject }.not_to raise_error
+
+        expect(test_suite.total_time).to eq(3.1)
+      end
+    end
+
     context 'when <testsuites> have multiple <testsuite>s' do
       let(:junit) do
         <<~XML
@@ -720,6 +856,171 @@ RSpec.describe Gitlab::Ci::Parsers::Test::Junit, feature_category: :code_testing
         expect { subject }.not_to raise_error
 
         expect(test_suite.total_time).to eq(13.68)
+      end
+    end
+
+    context 'when a job has multiple JUnit report files' do
+      def parse(xml_data)
+        expect { described_class.new.parse!(xml_data, test_report, job: job) }.not_to raise_error
+      end
+
+      context 'when the files have no `time` attributes' do
+        let(:junit_first) do
+          <<~XML
+            <testsuite name='Math'>
+              <testcase classname='Calculator' name='sumTest1' time='0.01'></testcase>
+            </testsuite>
+          XML
+        end
+
+        let(:junit_second) do
+          <<~XML
+            <testsuite name='Stats'>
+              <testcase classname='Analyzer' name='meanTest1' time='0.02'></testcase>
+            </testsuite>
+          XML
+        end
+
+        it 'aggregates test cases and `total_time` across multiple parses' do
+          parse(junit_first)
+          parse(junit_second)
+
+          expect(test_cases).to contain_exactly(
+            have_attributes(
+              suite_name: 'Math',
+              classname: 'Calculator',
+              name: 'sumTest1',
+              execution_time: 0.01
+            ),
+            have_attributes(
+              suite_name: 'Stats',
+              classname: 'Analyzer',
+              name: 'meanTest1',
+              execution_time: 0.02
+            )
+          )
+
+          expect(test_suite.total_time).to eq(0.03)
+        end
+      end
+
+      context 'when the files have <testsuite> `time` attributes' do
+        let(:junit_first) do
+          <<~XML
+            <testsuite name='Math' time='0.02'>
+              <testcase classname='Calculator' name='sumTest1' time='0.01'></testcase>
+            </testsuite>
+          XML
+        end
+
+        let(:junit_second) do
+          <<~XML
+            <testsuite name='Stats' time='0.03'>
+              <testcase classname='Analyzer' name='meanTest1' time='0.02'></testcase>
+            </testsuite>
+          XML
+        end
+
+        it 'sums `total_time` across multiple parses' do
+          parse(junit_first)
+          parse(junit_second)
+
+          expect(test_suite.total_time).to eq(0.05)
+        end
+
+        it 'sums `total_time` regardless of parse order' do
+          parse(junit_second)
+          parse(junit_first)
+
+          expect(test_suite.total_time).to eq(0.05)
+        end
+      end
+
+      context 'when the files have <testsuites> `time` attributes' do
+        let(:junit_first) do
+          <<~XML
+            <testsuites time='10.0'>
+              <testsuite name='Math' time='9.0'>
+                <testcase classname='Calculator' name='sumTest1' time='8.0'></testcase>
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        let(:junit_second) do
+          <<~XML
+            <testsuites time='5.0'>
+              <testsuite name='Stats' time='4.0'>
+                <testcase classname='Analyzer' name='meanTest1' time='3.0'></testcase>
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        it 'sums `total_time` across multiple parses' do
+          parse(junit_first)
+          parse(junit_second)
+
+          expect(test_suite.total_time).to eq(15.0)
+        end
+      end
+
+      context 'when the files use nested <testsuite> elements with no `time` attributes' do
+        let(:junit_first) do
+          <<~XML
+            <testsuites>
+              <testsuite name='Math'>
+                <testsuite name='Math.Calculator'>
+                  <testcase classname='Calculator' name='sumTest1' time='1.5'></testcase>
+                </testsuite>
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        let(:junit_second) do
+          <<~XML
+            <testsuites>
+              <testsuite name='Stats'>
+                <testsuite name='Stats.Analyzer'>
+                  <testcase classname='Analyzer' name='meanTest1' time='2.5'></testcase>
+                </testsuite>
+              </testsuite>
+            </testsuites>
+          XML
+        end
+
+        it 'aggregates the nested test case times across multiple parses' do
+          parse(junit_first)
+          parse(junit_second)
+
+          expect(test_suite.total_time).to eq(4.0)
+        end
+      end
+
+      context 'when a later file declares no time at all' do
+        let(:junit_first) do
+          <<~XML
+            <testsuite name='Math' time='10.0'>
+              <testcase classname='Calculator' name='sumTest1' time='8.0'></testcase>
+            </testsuite>
+          XML
+        end
+
+        let(:junit_second) do
+          <<~XML
+            <testsuite name='Stats'>
+              <testcase classname='Analyzer' name='meanTest1'></testcase>
+            </testsuite>
+          XML
+        end
+
+        it 'keeps the `total_time` accumulated so far' do
+          parse(junit_first)
+          parse(junit_second)
+
+          expect(test_suite.total_time).to eq(10.0)
+        end
       end
     end
 

@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Compliance
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Audit event streaming for instances
 ---
 
@@ -12,7 +12,7 @@ title: Audit event streaming for instances
 
 {{< /details >}}
 
-Audit event streaming for instances, administrators can:
+With audit event streaming for instances, administrators can:
 
 - Set a streaming destination for an entire instance to receive all audit events about that instance as structured JSON.
 - Manage their audit logs in third-party systems. Any service that can receive structured JSON data can be used as the
@@ -26,7 +26,7 @@ incoming data.
 Audit events are sent using the POST request method protocol supported by HTTP.
 
 > [!warning]
-> Streaming destinations receive **all** audit event data, which could include sensitive information. Make sure you trust
+> Streaming destinations receive all audit event data, which could include sensitive information. Make sure you trust
 > the streaming destination.
 
 Manage streaming destinations for an entire instance.
@@ -54,9 +54,9 @@ To add a streaming destination for an instance:
 1. On the main area, select the **Streams** tab.
 1. Select **Add streaming destination** and select **HTTP endpoint** to show the section for adding destinations.
 1. In the **Name** and **Destination URL** fields, add a destination name and URL.
-1. Optional. To add custom HTTP headers, select **Add header** to create a new name and value pair, and input their values. Repeat this step for as many name and value pairs are required. You can add up to 20 headers per streaming destination.
+1. Optional. To add custom HTTP headers, select **Add header** to create a new name and value pair, and input their values. Repeat this step for as many name and value pairs as required. You can add up to 20 headers per streaming destination.
 1. To make the header active, select the **Active** checkbox. The header will be sent with the audit event.
-1. Select **Add header** to create a new name and value pair. Repeat this step for as many name and value pairs are required. You can add up to
+1. Select **Add header** to create a new name and value pair. Repeat this step for as many name and value pairs as required. You can add up to
    20 headers per streaming destination.
 1. After all headers have been filled out, select **Add** to add the new streaming destination.
 
@@ -144,9 +144,9 @@ Before setting up Google Cloud Logging streaming audit events, you must:
 
 1. Enable [Cloud Logging API](https://console.cloud.google.com/marketplace/product/google/logging.googleapis.com) on your Google Cloud project.
 1. Create a service account for Google Cloud with the appropriate credentials and permissions. This account is used to configure audit log streaming authentication.
-   For more information, see [Creating and managing service accounts in the Google Cloud documentation](https://cloud.google.com/iam/docs/service-accounts-create#creating).
-1. Enable the **Logs Writer** role for the service account to enable logging on Google Cloud. For more information, see [Access control with IAM](https://cloud.google.com/logging/docs/access-control#logging.logWriter).
-1. Create a JSON key for the service account. For more information, see [Creating a service account key](https://cloud.google.com/iam/docs/keys-create-delete#creating).
+   For more information, see [Creating and managing service accounts in the Google Cloud documentation](https://docs.cloud.google.com/iam/docs/service-accounts-create#creating).
+1. Enable the **Logs Writer** role for the service account to enable logging on Google Cloud. For more information, see [Access control with IAM](https://docs.cloud.google.com/logging/docs/access-control#logging.logWriter).
+1. Create a JSON key for the service account. For more information, see [Creating a service account key](https://docs.cloud.google.com/iam/docs/keys-create-delete#creating).
 
 ### Add a new Google Cloud Logging destination
 
@@ -161,9 +161,9 @@ To add Google Cloud Logging streaming destinations to an instance:
 1. On the main area, select the **Streams** tab.
 1. Select **Add streaming destination** and select **Google Cloud Logging** to show the section for adding destinations.
 1. Enter a random string to use as a name for the new destination.
-1. Enter the Google project ID and Google client email from the previously-created
+1. Enter the Google project ID and Google client email from the previously created
    Google Cloud service account key.
-1. Enter the Google private key from the previously-created Google Cloud service account key.
+1. Enter the Google private key from the previously created Google Cloud service account key.
    It should be in PEM format, and start with `-----BEGIN PRIVATE KEY-----`.
    Do not upload the entire JSON key.
 1. Enter a random string to use as a log ID for the new destination. You can use this later to filter log results in Google Cloud.
@@ -182,22 +182,22 @@ To update Google Cloud Logging streaming destinations to an instance:
 1. On the main area, select the **Streams** tab.
 1. Select the Google Cloud Logging stream to expand.
 1. Enter a random string to use as a name for the destination.
-1. Enter the Google project ID and Google client email from previously-created Google Cloud service account key to update the destination.
+1. Enter the Google project ID and Google client email from a previously created Google Cloud service account key to update the destination.
 1. Enter a random string to update the log ID for the destination. You can use this later to filter log results in Google Cloud.
 1. Select **Add a new private key** and enter a Google private key to update the private key.
 1. Select **Save** to update the streaming destination.
 
 ## AWS S3 destinations
 
-Manage AWS S3 destinations for entire instance.
+Manage AWS S3 destinations for an entire instance.
 
 ### Prerequisites
 
 Before setting up AWS S3 streaming audit events, you must:
 
-1. Create a access key for AWS with the appropriate credentials and permissions. This account is used to configure audit log streaming authentication.
+1. Create an access key for AWS with the appropriate credentials and permissions. This account is used to configure audit log streaming authentication.
    For more information, see [Managing access keys](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html?icmpid=docs_iam_console#Using_CreateAccessKey).
-1. Create a AWS S3 bucket. This bucket is used to store audit log streaming data. For more information, see [Creating a bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html)
+1. Create an AWS S3 bucket. This bucket is used to store audit log streaming data. For more information, see [Creating a bucket](https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html).
 
 ### Add a new AWS S3 destination
 
@@ -212,7 +212,7 @@ To add AWS S3 streaming destinations to an instance:
 1. On the main area, select the **Streams** tab.
 1. Select **Add streaming destination** and select **AWS S3** to show the section for adding destinations.
 1. Enter a random string to use as a name for the new destination.
-1. Enter the **Access Key ID**, **Secret Access Key**, **Bucket Name**, and **AWS Region** from previously-created AWS
+1. Enter the **Access Key ID**, **Secret Access Key**, **Bucket Name**, and **AWS Region** from a previously created AWS
    access key and bucket to add to the new destination.
 1. Select **Add** to add the new streaming destination.
 
@@ -230,7 +230,7 @@ To update an AWS S3 streaming destination to an instance:
 1. Select the AWS S3 stream to expand.
 1. Enter a random string to use as a name for the destination.
 1. To update the destination, enter the **Access Key ID**, **Secret Access Key**, **Bucket Name**, and **AWS Region**
-   from the previously-created AWS access key and bucket.
+   from the previously created AWS access key and bucket.
 1. Select **Add a new Secret Access Key** and enter an AWS Secret Access Key to update the Secret Access Key.
 1. Select **Save**.
 
@@ -305,6 +305,7 @@ The destination resumes receiving audit events immediately.
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab/-/issues/591588) in GitLab 19.1 as a beta.
+- [Changed](https://gitlab.com/gitlab-org/gitlab/-/work_items/644696) to require AI Governance in GitLab 19.7 [with a feature flag](../feature_flags/_index.md) named `ai_governance_session_gate`. Disabled by default.
 
 {{< /history >}}
 
@@ -319,7 +320,9 @@ GitLab Duo Agent Platform records AI audit events for activity such as:
 - Tool invocations.
 - User inputs.
 
-GitLab always saves these events to the database.
+The [AI audit event storage setting](../../user/ai-governance/ai-audit-events.md#enable-ai-audit-event-storage)
+controls whether GitLab saves these events to the database and writes them to the audit log.
+This setting is off by default.
 
 You can also use a separate setting to control whether GitLab streams AI audit events
 to external destinations. This setting is off by default.
@@ -329,11 +332,24 @@ When AI audit event streaming:
 - Is turned on, GitLab streams AI audit events to all active instance streaming
   destinations. Event type filters, custom HTTP headers, and verification tokens
   apply to AI audit events the same way they apply to other audit events.
-- Is turned off, GitLab still saves AI audit events to the database but does not send them to
-  any external destination. Other audit event types continue to stream according to each
-  destination's configuration.
+- Is turned off, GitLab does not send AI audit events to any external destination.
+  Other audit event types continue to stream according to each destination's configuration.
+
+When the `ai_governance_session_gate` feature flag is enabled, GitLab streams AI audit events
+only from groups and projects with [AI Governance turned on](../../user/ai-governance/externally-connected-agents.md#turn-on-ai-governance).
+Events from external agents also require {{< ui text="AiGovernance|Enable external agents dashboard" >}}.
 
 ### Turn on AI audit event streaming
+
+{{< history >}}
+
+- Setting [moved](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/278068) to the **AI Governance** section of the **Security and compliance** settings in GitLab 19.7 [with a feature flag](../feature_flags/_index.md) named `ai_governance_settings_page`. Disabled by default.
+
+{{< /history >}}
+
+> [!flag]
+> The location of this setting is controlled by a feature flag.
+> For more information, see the history.
 
 Prerequisites:
 
@@ -341,11 +357,31 @@ Prerequisites:
 
 To turn on AI audit event streaming:
 
+{{< tabs >}}
+
+{{< tab title="Feature flag disabled" >}}
+
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
 1. Select **Change configuration**.
 1. Select the **Enable AI audit event streaming** checkbox.
 1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< tab title="Feature flag enabled" >}}
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **Security and compliance**.
+1. Expand {{< ui text="AiGovernance|AI Governance" >}}.
+1. If it is not already on, turn on the {{< ui text="AiGovernance|Enable AI Governance" >}} toggle.
+1. Turn on the {{< ui text="AiGovernance|Enable AI audit event streaming" >}} toggle.
+
+Each toggle is saved immediately.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ### Turn off AI audit event streaming
 
@@ -355,11 +391,30 @@ Prerequisites:
 
 To turn off AI audit event streaming:
 
+{{< tabs >}}
+
+{{< tab title="Feature flag disabled" >}}
+
 1. In the upper-right corner, select **Admin**.
 1. In the left sidebar, select **GitLab Duo**.
 1. Select **Change configuration**.
 1. Clear the **Enable AI audit event streaming** checkbox.
 1. Select **Save changes**.
+
+{{< /tab >}}
+
+{{< tab title="Feature flag enabled" >}}
+
+1. In the upper-right corner, select **Admin**.
+1. In the left sidebar, select **Settings** > **Security and compliance**.
+1. Expand {{< ui text="AiGovernance|AI Governance" >}}.
+1. Turn off the {{< ui text="AiGovernance|Enable AI audit event streaming" >}} toggle.
+
+The setting is saved immediately.
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 AI audit events stop streaming immediately. GitLab continues to save them to the
 database.
@@ -402,3 +457,4 @@ To delete only the custom HTTP headers for a streaming destination:
 ## Related topics
 
 - [Audit event streaming for top-level groups](../../user/compliance/audit_event_streaming.md)
+- [Failed deliveries to a streaming destination](../../user/compliance/audit_event_streaming.md#failed-deliveries-to-a-streaming-destination)

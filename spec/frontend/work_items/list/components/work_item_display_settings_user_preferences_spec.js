@@ -14,6 +14,7 @@ Vue.use(VueApollo);
 jest.mock('~/alert');
 
 const DEFAULT_PROPS = {
+  isSignedIn: true,
   fullPath: 'gitlab-org/gitlab',
   workItemTypeId: 'gid://gitlab/WorkItems::Type/8',
 };
@@ -57,6 +58,20 @@ describe('WorkItemDisplaySettingsUserPreferences', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it('emits the toggled value instead of saving it when it cannot save preferences', async () => {
+    createComponent({
+      props: { commonPreferences: { shouldOpenItemsInSidePanel: true }, isSignedIn: false },
+    });
+
+    findSidePanelToggleItem().vm.$emit('action');
+    await waitForPromises();
+
+    expect(wrapper.emitted('update-common-settings')).toEqual([
+      [{ shouldOpenItemsInSidePanel: false }],
+    ]);
+    expect(updateDisplaySettingsHandler).not.toHaveBeenCalled();
   });
 
   it('renders the side panel toggle with the value from commonPreferences', () => {

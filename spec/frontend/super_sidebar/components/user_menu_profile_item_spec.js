@@ -1,6 +1,7 @@
 import { GlDisclosureDropdownItem, GlTooltip } from '@gitlab/ui';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import UserMenuProfileItem from '~/super_sidebar/components/user_menu_profile_item.vue';
+import UserStatusBubble from '~/vue_shared/components/user_status_bubble.vue';
 import { userMenuMockData, userMenuMockStatus } from '../mock_data';
 
 describe('UserMenuProfileItem component', () => {
@@ -9,9 +10,6 @@ describe('UserMenuProfileItem component', () => {
   const findGlDisclosureDropdownItem = () => wrapper.findComponent(GlDisclosureDropdownItem);
   const findGlTooltip = () => wrapper.findComponent(GlTooltip);
   const findUserStatus = () => wrapper.findByTestId('user-menu-status');
-
-  const GlEmoji = { template: '<img/>' };
-
   const createWrapper = (userDataChanges = {}) => {
     wrapper = mountExtended(UserMenuProfileItem, {
       propsData: {
@@ -21,7 +19,6 @@ describe('UserMenuProfileItem component', () => {
         },
       },
       stubs: {
-        GlEmoji,
         GlDisclosureDropdownItem,
       },
     });
@@ -75,12 +72,13 @@ describe('UserMenuProfileItem component', () => {
         createWrapper({ status: { ...userMenuMockStatus, customized: true } });
       });
 
-      it('should render it', () => {
+      it('should render it in a status bubble', () => {
         expect(findUserStatus().exists()).toBe(true);
+        expect(wrapper.findComponent(UserStatusBubble).element).toBe(findUserStatus().element);
       });
 
       it('should render status emoji', () => {
-        expect(findUserStatus().findComponent(GlEmoji).attributes('data-name')).toBe(
+        expect(findUserStatus().find('gl-emoji').attributes('data-name')).toBe(
           userMenuMockData.status.emoji,
         );
       });
@@ -89,8 +87,8 @@ describe('UserMenuProfileItem component', () => {
         expect(findUserStatus().html()).toContain(userMenuMockData.status.message_html);
       });
 
-      it("sets the tooltip's target to the status container", () => {
-        expect(findGlTooltip().props('target')?.()).toBe(findUserStatus().element);
+      it("sets the tooltip's target to the status bubble", () => {
+        expect(findGlTooltip().props('target')?.().$el).toBe(findUserStatus().element);
       });
 
       describe('Tooltip', () => {
@@ -106,6 +104,17 @@ describe('UserMenuProfileItem component', () => {
             status: { ...userMenuMockStatus, customized: true, message_html: '' },
           });
           expect(findGlTooltip().exists()).toBe(false);
+        });
+      });
+
+      describe('when message is empty', () => {
+        it('renders only the emoji in the status bubble', () => {
+          createWrapper({
+            status: { ...userMenuMockStatus, customized: true, message_html: '' },
+          });
+
+          expect(findUserStatus().find('gl-emoji').exists()).toBe(true);
+          expect(findUserStatus().text()).toBe('');
         });
       });
     });

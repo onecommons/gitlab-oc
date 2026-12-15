@@ -14,16 +14,32 @@ RSpec.describe Projects::Settings::BranchRulesHelper, feature_category: :source_
       expect(data).to include({
         project_path: project.full_path,
         protected_branches_path: project_settings_repository_path(project, anchor: 'js-protected-branches-settings'),
-        approval_rules_path: project_settings_merge_requests_path(project,
-          anchor: 'js-merge-request-approval-settings'),
         branch_rules_path: project_settings_repository_path(project, anchor: 'branch-rules'),
-        status_checks_path: project_settings_merge_requests_path(project, anchor: 'js-merge-request-settings'),
         branches_path: project_branches_path(project),
         show_status_checks: 'false',
         show_approvers: 'false',
         show_code_owners: 'false',
-        can_admin_protected_branches: 'false'
+        can_update_protected_branches: 'false',
+        can_read_protected_branches: 'false'
       })
+    end
+
+    context 'when user can read protected branches' do
+      before do
+        allow(helper).to receive(:can?).and_call_original
+        allow(helper).to receive(:can?).with(anything, :read_protected_branch, project).and_return(true)
+      end
+
+      it { is_expected.to include(can_read_protected_branches: 'true') }
+    end
+
+    context 'when user can update protected branches' do
+      before do
+        allow(helper).to receive(:can?).and_call_original
+        allow(helper).to receive(:can?).with(anything, :update_protected_branch, project).and_return(true)
+      end
+
+      it { is_expected.to include(can_update_protected_branches: 'true') }
     end
   end
 end

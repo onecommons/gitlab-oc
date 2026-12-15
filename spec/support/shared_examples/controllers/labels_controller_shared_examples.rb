@@ -60,8 +60,10 @@ RSpec.shared_examples 'handles archived labels' do
     end
   end
 
-  context 'with archived not set' do
-    let(:archived) { nil }
+  # `?archived=` reaches the controller as an empty string; nil would instead
+  # exercise the absent-param default, which excludes archived labels.
+  context 'with an empty archived value' do
+    let(:archived) { '' }
 
     it 'returns all labels' do
       list_labels_with_archive

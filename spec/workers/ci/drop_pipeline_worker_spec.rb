@@ -8,6 +8,9 @@ RSpec.describe Ci::DropPipelineWorker, feature_category: :continuous_integration
   let(:pipeline) { create(:ci_pipeline, :running) }
   let(:failure_reason) { :user_blocked }
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :user, max_percentage: 0.3, feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_one
+
   describe '#perform' do
     subject { described_class.new.perform(pipeline.id, failure_reason) }
 

@@ -124,8 +124,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
         context 'when group creation failed' do
           before do
             allow_next_instance_of(Group) do |group|
-              allow(group).to receive(:persisted?).and_return(false)
-              allow(group).to receive(:save).and_return(false)
+              allow(group).to receive_messages(persisted?: false, save: false)
             end
           end
 
@@ -204,6 +203,22 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
 
         include_examples 'when all params are correct'
         include_examples 'when some params are missing'
+
+        describe 'request_channel' do
+          it 'defaults to :api' do
+            expect(Groups::ImportExport::ImportService)
+              .to receive(:new).with(hash_including(request_channel: :api)).and_call_original
+
+            upload_archive(file_upload, workhorse_headers, params)
+          end
+
+          it 'is :congregate when the caller identifies as Congregate' do
+            expect(Groups::ImportExport::ImportService)
+              .to receive(:new).with(hash_including(request_channel: :congregate)).and_call_original
+
+            upload_archive(file_upload, workhorse_headers.merge('User-Agent' => 'GitLabApiClient'), params)
+          end
+        end
       end
     end
 
@@ -273,6 +288,24 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
             expect(group.children.count).to eq(1)
           end
         end
+      end
+    end
+
+    context 'when the parent group is in another organization' do
+      let_it_be(:parent_organization) { create(:organization, users: [user]) }
+      let_it_be(:parent_group) { create(:group, organization: parent_organization) }
+
+      before do
+        parent_group.add_owner(user)
+      end
+
+      it 'imports the group into the organization of the parent group' do
+        params[:parent_id] = parent_group.id
+
+        subject
+
+        expect(response).to have_gitlab_http_status(:accepted)
+        expect(parent_group.children.last.organization_id).to eq(parent_organization.id)
       end
     end
 
@@ -367,6 +400,7 @@ RSpec.describe API::GroupImport, :with_current_organization, feature_category: :
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.media_type.to_s).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
           expect(json_response).not_to have_key('TempPath')
+          expect(json_response['LocalTempPath']).to eq(Dir.tmpdir)
           expect(json_response['RemoteObject']).to have_key('ID')
           expect(json_response['RemoteObject']).to have_key('GetURL')
           expect(json_response['RemoteObject']).to have_key('StoreURL')

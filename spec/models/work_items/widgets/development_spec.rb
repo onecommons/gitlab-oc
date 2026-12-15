@@ -21,6 +21,20 @@ RSpec.describe WorkItems::Widgets::Development, feature_category: :team_planning
     it { is_expected.to eq(:development) }
   end
 
+  describe '#project' do
+    let(:work_item) { build_stubbed(:work_item) }
+
+    subject { described_class.new(work_item).project }
+
+    it { is_expected.to eq(work_item.project) }
+
+    context 'when the work item is at the group level' do
+      let(:work_item) { build_stubbed(:work_item, :group_level) }
+
+      it { is_expected.to be_nil }
+    end
+  end
+
   describe '#closing_merge_requests' do
     let(:work_item) { build_stubbed(:work_item) }
 
@@ -52,7 +66,7 @@ RSpec.describe WorkItems::Widgets::Development, feature_category: :team_planning
         context 'when closed merge request closing issue exists' do
           before_all do
             create(
-              :merge_requests_closing_issues,
+              :merge_request_issue,
               issue_id: work_item.id,
               merge_request_id: closed_merge_request.id
             )
@@ -63,7 +77,7 @@ RSpec.describe WorkItems::Widgets::Development, feature_category: :team_planning
           context 'when associated merge request is open' do
             before_all do
               create(
-                :merge_requests_closing_issues,
+                :merge_request_issue,
                 issue_id: work_item.id,
                 merge_request_id: open_merge_request.id
               )

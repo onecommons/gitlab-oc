@@ -20,6 +20,16 @@ export default {
       type: Object,
       required: true,
     },
+    shouldCreateNewOrganization: {
+      type: Boolean,
+      required: true,
+    },
+  },
+  emits: ['update-organization', 'cancel', 'next'],
+  computed: {
+    group() {
+      return this.organization.groups.nodes[0];
+    },
   },
 };
 </script>
@@ -28,6 +38,9 @@ export default {
   <base-step
     :title="s__('Organization|Create your Organizations')"
     :illustration="$options.illustrationUrl"
+    :prev-button-text="__('Cancel')"
+    @prev="$emit('cancel')"
+    @next="$emit('next')"
   >
     <template #description>
       <p>
@@ -46,12 +59,12 @@ export default {
     </template>
     <div class="gl-flex gl-w-full gl-justify-center">
       <div class="gl-w-1/2 @lg:gl-w-1/3">
-        <organization-card :organization="organization">
-          <div
-            v-for="group in organization.groups.nodes"
-            :key="group.id"
-            class="gl-rounded-xl gl-bg-default gl-p-4"
-          >
+        <organization-card
+          :organization="organization"
+          :allow-edit-mode="shouldCreateNewOrganization"
+          @update="$emit('update-organization', $event)"
+        >
+          <div v-if="group" class="gl-rounded-xl gl-bg-default gl-p-4">
             <organization-group-stats :group="group" />
           </div>
         </organization-card>

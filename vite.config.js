@@ -2,9 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
 import { defineConfig } from 'vite';
-import vue2 from '@vitejs/plugin-vue2';
-// eslint-disable-next-line import/no-unresolved -- False positive: eslint doesn't read `exports` and reports `unresolved`. See https://github.com/import-js/eslint-plugin-import/issues/1810
-import vue3 from '@vitejs/plugin-vue';
+import vue from '@vitejs/plugin-vue';
 import graphql from '@rollup/plugin-graphql';
 import webpackConfig from './config/webpack.config';
 import {
@@ -13,6 +11,7 @@ import {
   IS_OC,
   SOURCEGRAPH_PUBLIC_PATH,
   GITLAB_WEB_IDE_PUBLIC_PATH,
+  MFE_DUO_CHAT_PUBLIC_PATH,
   copyFilesPatterns,
 } from './config/webpack.constants';
 import { PDF_JS_WORKER_PUBLIC_PATH, PDF_JS_CMAPS_PUBLIC_PATH } from './config/pdfjs.constants';
@@ -26,28 +25,7 @@ import { StylePlugin } from './config/helpers/vite_plugin_style.mjs';
 import { IconsPlugin } from './config/helpers/vite_plugin_icons.mjs';
 import { ImagesPlugin } from './config/helpers/vite_plugin_images.mjs';
 import { CrossOriginWorkerPlugin } from './config/helpers/vite_plugin_cross_origin_worker';
-import { PrebuildDuoNext } from './config/helpers/vite_plugin_prebuild_duo_next';
-import { Vue3InfectionPlugin } from './config/helpers/vite_plugin_vue3_infection.mjs';
-import * as vue3SfcCompiler from './config/vue3migration/vue3_sfc_compiler.mjs';
-import vue2Compiler from './config/vue3migration/vue2_compiler';
-
-const { VUE_VERSION = '2', VUE_COMPILER_VERSION = '2' } = process.env;
-
-if (!['2', '3'].includes(VUE_VERSION)) {
-  throw new Error(`Invalid VUE_VERSION value: ${VUE_VERSION}. Only '2' or '3' are supported`);
-}
-if (!['2', '3'].includes(VUE_COMPILER_VERSION)) {
-  throw new Error(
-    `Invalid VUE_COMPILER_VERSION value: ${VUE_COMPILER_VERSION}. Only '2' or '3' are supported`,
-  );
-}
-
-const USE_VUE3 = VUE_VERSION === '3';
-const USE_VUE3_COMPILER = USE_VUE3 && VUE_COMPILER_VERSION === '3';
-
-console.log(`[V] Using Vue.js ${VUE_VERSION} (compiler ${VUE_COMPILER_VERSION})`);
-
-const vue = USE_VUE3_COMPILER ? vue3 : vue2;
+import * as vue3SfcCompiler from './config/vue3migration/compilers/vue3_sfc.mjs';
 
 let viteGDKConfig;
 try {
@@ -106,10 +84,7 @@ const JH_ELSE_EE_ALIAS_FALLBACK = [
 ];
 
 export default defineConfig({
-  cacheDir: path.resolve(
-    __dirname,
-    `tmp/cache/vite/vue${VUE_VERSION}-compiler${VUE_COMPILER_VERSION}`,
-  ),
+  cacheDir: path.resolve(__dirname, 'tmp/cache/vite'),
   resolve: {
     alias: [
       ...aliasArr,
@@ -141,7 +116,6 @@ export default defineConfig({
     ],
   },
   plugins: [
-    ...(!USE_VUE3 ? [Vue3InfectionPlugin()] : []),
     PageEntrypointsPlugin(),
     IconsPlugin(),
     ImagesPlugin(),
@@ -153,15 +127,13 @@ export default defineConfig({
     viteGDKConfig.enabled ? AutoStopPlugin() : null,
     FixedRubyPlugin(),
     vue({
-      ...(USE_VUE3_COMPILER ? { compiler: vue3SfcCompiler } : {}),
+      compiler: vue3SfcCompiler,
       template: {
-        ...(!USE_VUE3_COMPILER ? { compiler: vue2Compiler } : {}),
         compilerOptions: vueRule.options.compilerOptions,
       },
     }),
     graphql(),
     CrossOriginWorkerPlugin(),
-    PrebuildDuoNext(),
   ],
   define: {
     // window can be undefined in a Web Worker
@@ -179,6 +151,7 @@ export default defineConfig({
     'process.env.NODE_ENV': JSON.stringify(process.env.NODE_ENV),
     'process.env.SOURCEGRAPH_PUBLIC_PATH': JSON.stringify(SOURCEGRAPH_PUBLIC_PATH),
     'process.env.GITLAB_WEB_IDE_PUBLIC_PATH': JSON.stringify(GITLAB_WEB_IDE_PUBLIC_PATH),
+    'process.env.MFE_DUO_CHAT_PUBLIC_PATH': JSON.stringify(MFE_DUO_CHAT_PUBLIC_PATH),
     'window.IS_VITE': JSON.stringify(true),
     'window.VUE_DEVTOOLS_CONFIG.openInEditorHost': JSON.stringify(
       `${viteGDKConfig.https?.enabled ? 'https' : 'http'}://${viteGDKConfig.public_host}:${viteGDKConfig.port}/assets/vite/`,
@@ -231,24 +204,10 @@ export default defineConfig({
         __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: 'false',
       },
     },
-    exclude: [
-      '@gitlab/ui',
-      ...(!USE_VUE3
-        ? [
-            '@vue/compat',
-            '@gitlab/vuex-vue3',
-            '@gitlab/vue-router-vue3',
-            '@vue/apollo-option',
-            'pinia',
-            'vue-demi',
-            '@tiptap/vue-2',
-            '@gitlab/vuedraggable-vue3',
-          ]
-        : []),
-    ],
-    // CJS sub-dependency of the excluded @tiptap/vue-2: excluded deps are served as
-    // source, so their CJS imports must still be pre-bundled to get ESM interop.
-    include: !USE_VUE3 ? ['vue-ts-types'] : [],
+    exclude: ['@gitlab/ui'],
+    // CJS sub-dependency of the excluded @gitlab/ui: excluded deps are served as source,
+    // so their CJS imports must still be pre-bundled to get ESM interop.
+    include: ['pikaday'],
   },
   css: {
     lightningcss: {

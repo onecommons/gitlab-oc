@@ -249,6 +249,24 @@ describe('DiffFile Web Component', () => {
       expect(DiffFile.findByFileHash('fileHash')).toBeInstanceOf(DiffFile);
     });
 
+    describe('#findByPaths', () => {
+      const file = (oldPath, newPath) =>
+        `<diff-file data-file-data='${JSON.stringify({ old_path: oldPath, new_path: newPath })}'></diff-file>`;
+      const getFiles = () => Array.from(document.querySelectorAll('diff-file'));
+
+      beforeEach(() => {
+        document.body.innerHTML = file('a.js', 'b.js') + file('b.js', 'b.js');
+      });
+
+      it('finds the diff file matching both paths', () => {
+        expect(DiffFile.findByPaths({ oldPath: 'b.js', newPath: 'b.js' })).toBe(getFiles()[1]);
+      });
+
+      it('does not match on one path alone', () => {
+        expect(DiffFile.findByPaths({ oldPath: 'c.js', newPath: 'b.js' })).toBeUndefined();
+      });
+    });
+
     it('#getAll', () => {
       document.body.innerHTML = `
         <diff-file data-file-data="{}"><div></div></diff-file>

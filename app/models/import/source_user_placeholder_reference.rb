@@ -3,7 +3,6 @@
 module Import
   class SourceUserPlaceholderReference < ApplicationRecord
     include BulkInsertSafe
-    include EachBatch
 
     self.table_name = 'import_source_user_placeholder_references'
 
@@ -17,6 +16,8 @@ module Import
       allow_nil: true
     validates_with ExactlyOnePresentValidator, fields: [:numeric_key, :composite_key]
     validate :validate_model_is_not_member
+
+    before_validation :set_default_expires_at
 
     attribute :composite_key, ::Gitlab::Database::Type::IndifferentJsonb.new
 
@@ -53,12 +54,6 @@ module Import
 
     def aliased_user_reference_column
       PlaceholderReferences::AliasResolver.aliased_column(model, user_reference_column, version: alias_version)
-    end
-
-    def aliased_composite_key
-      composite_key.transform_keys do |key|
-        PlaceholderReferences::AliasResolver.aliased_column(model, key, version: alias_version)
-      end
     end
 
     def to_serialized
@@ -141,6 +136,10 @@ module Import
     end
 
     private
+
+    def set_default_expires_at
+      self.expires_at ||= Time.current + 1.year
+    end
 
     # Membership data is handled in `Import::Placeholders::Membership` records instead.
     # Use `Import::PlaceholderMemberships::CreateService` to save the membership data.

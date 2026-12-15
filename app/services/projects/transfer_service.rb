@@ -57,11 +57,12 @@ module Projects
       )
 
       ServiceResponse.success(
-        message: s_("TransferProject|Project transfer has been queued. You will be notified when it completes.")
+        message: s_("TransferProject|Project transfer is scheduled. If it fails, you get a to-do item with the reason.")
       )
     rescue Projects::TransferService::TransferError => ex
       project.reset
       project.errors.add(:new_namespace, ex.message)
+      @error = ex.message
 
       log_project_transfer_error(project, @new_namespace, ex)
 
@@ -86,6 +87,7 @@ module Projects
     rescue Projects::TransferService::TransferError => ex
       project.reset
       project.errors.add(:new_namespace, ex.message)
+      @error = ex.message
 
       log_project_transfer_error(project, @new_namespace, ex)
       ::Gitlab::Metrics::Transfers.count_transfer(namespace_type: 'project', result: 'failure')
@@ -95,7 +97,7 @@ module Projects
 
     private
 
-    attr_reader :old_path, :new_path, :new_namespace, :old_namespace
+    attr_reader :new_namespace, :old_namespace
 
     def log_transfer(project, new_namespace, error = nil)
       action = error.nil? ? "was" : "was not"
@@ -158,22 +160,26 @@ module Projects
         raise TransferError, s_("TransferProject|You don't have permission to transfer projects into that namespace.")
       end
 
+      if project_with_same_name_or_path_exists?(namespace)
+        raise TransferError, s_("TransferProject|Project with same name or path in target namespace already exists")
+      end
+
       nil
     end
 
-    # rubocop: disable CodeReuse/ActiveRecord
+    # rubocop: disable CodeReuse/ActiveRecord -- scoped conflict lookup, no model method exists
+    def project_with_same_name_or_path_exists?(namespace)
+      Project.in_namespace(namespace.id)
+             .where('path = ? or name = ?', project.path, project.name)
+             .exists?
+    end
+    # rubocop: enable CodeReuse/ActiveRecord
+
     def transfer(project)
       @visibility_before_transfer = project.visibility_level
       @old_path = project.full_path
       @old_group = project.group
-      @new_path = File.join(@new_namespace.try(:full_path) || '', project.path)
       @old_namespace = project.namespace
-
-      if Project.where(namespace_id: @new_namespace.try(:id))
-                .where('path = ? or name = ?', project.path, project.name)
-                .exists?
-        raise TransferError, s_("TransferProject|Project with same name or path in target namespace already exists")
-      end
 
       if conflicting_project_namespace_from_pending_deletion?
         raise TransferError,
@@ -190,7 +196,6 @@ module Projects
 
       proceed_to_transfer
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def verify_if_container_registry_tags_can_be_handled(project)
       return unless project.has_container_registry_tags?
@@ -245,6 +250,15 @@ module Projects
     # rubocop: enable CodeReuse/ActiveRecord
 
     def proceed_to_transfer
+      commit_transfer
+      run_post_commit_steps
+    ensure
+      track_post_commit_failure { refresh_permissions }
+    end
+
+    def commit_transfer
+      transaction = nil
+
       Gitlab::Database::WithLockRetries.new(
         connection: ApplicationRecord.connection,
         logger: Gitlab::AppLogger,
@@ -255,6 +269,7 @@ module Projects
           %w[routes redirect_routes], url: 'https://gitlab.com/gitlab-org/gitlab/-/issues/424282'
         ) do
           Project.transaction do
+            transaction = Project.connection.current_transaction
             project.expire_caches_before_rename(@old_path)
 
             # Apply changes to the project
@@ -285,16 +300,27 @@ module Projects
           end
         end
       end
+    rescue Exception => e # rubocop:disable Lint/RescueException -- side effects must be undone on any failure, including interrupts; the exception is re-raised
+      # run_after_commit blocks run once the outer WithLockRetries transaction commits, and raise into this rescue.
+      # Rails then skips the remaining after-commit callbacks of every record in the transaction; they are not retried.
+      return track_post_commit_failure { raise e } if transaction&.state&.committed?
 
-      remove_paid_features
-      update_pending_builds
-
-      post_update_hooks(project, @old_group)
-    rescue Exception # rubocop:disable Lint/RescueException
       rollback_side_effects
       raise
-    ensure
-      refresh_permissions
+    end
+
+    # The transfer has already committed, so a failure here must not roll it back or report it as failed.
+    # Each step is rescued separately so one failure does not skip the others.
+    def run_post_commit_steps
+      track_post_commit_failure { remove_paid_features }
+      track_post_commit_failure { update_pending_builds }
+      track_post_commit_failure { post_update_hooks(project, @old_group) }
+    end
+
+    def track_post_commit_failure
+      yield
+    rescue StandardError => e
+      Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, project_id: project.id)
     end
 
     # Translate the persistence error into the service's own TransferError so it
@@ -379,11 +405,11 @@ module Projects
     end
 
     def allowed_transfer_project?(current_user, project)
-      current_user.can?(:change_namespace, project)
+      Ability.allowed?(current_user, :change_namespace, project)
     end
 
     def allowed_to_transfer_to_namespace?(current_user, namespace)
-      current_user.can?(:transfer_projects, namespace)
+      Ability.allowed?(current_user, :transfer_projects, namespace)
     end
 
     def update_namespace_and_visibility(to_namespace)
@@ -410,6 +436,8 @@ module Projects
     end
 
     def refresh_permissions
+      return if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:projects)
+
       # This ensures we only schedule 1 job for every user that has access to
       # the namespaces.
       user_ids = @old_namespace.user_ids_for_project_authorizations |
@@ -420,16 +448,16 @@ module Projects
       # Until we compare the inconsistency rates of the new specialized worker and
       # the old approach, we still run AuthorizedProjectsWorker
       # but with some delay and lower urgency as a safety net.
-      if Feature.enabled?(:project_authorizations_update_in_background_in_transfer_service, project)
-        AuthorizedProjectUpdate::EnqueueUsersRefreshAuthorizedProjectsWorker.perform_async(user_ids)
-      else
-        UserProjectAccessChangedService.new(user_ids).execute(
-          priority: UserProjectAccessChangedService::LOW_PRIORITY
-        )
-      end
+      UserProjectAccessChangedService.new(user_ids).execute(
+        priority: UserProjectAccessChangedService::LOW_PRIORITY
+      )
     end
 
     def rollback_side_effects
+      # save_project! left the target parent_id dirty on the cached project namespace, and the
+      # worker saves that object again in cancel_transfer!. Reset it before project.reset, which
+      # replaces the cached association.
+      project.project_namespace.reset
       project.reset
       update_namespace_and_visibility(@old_namespace)
       update_repository_configuration
@@ -449,29 +477,13 @@ module Projects
       )
     end
 
-    def old_wiki_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def new_wiki_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::WIKI.path_suffix}"
-    end
-
-    def old_design_repo_path
-      "#{old_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
-    end
-
-    def new_design_repo_path
-      "#{new_path}#{::Gitlab::GlRepository::DESIGN.path_suffix}"
-    end
-
     def update_integrations
       project.integrations.with_default_settings.delete_all
       Integration.create_from_default_integrations(project, :project_id)
     end
 
     def update_pending_builds
-      ::Ci::PendingBuilds::UpdateProjectWorker.perform_async(project.id, pending_builds_params)
+      ::Ci::PendingBuilds::UpdateProjectWorker.perform_async(project.id, pending_builds_params.stringify_keys)
     end
 
     def pending_builds_params

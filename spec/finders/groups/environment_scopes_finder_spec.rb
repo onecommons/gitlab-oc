@@ -17,7 +17,7 @@ RSpec.describe Groups::EnvironmentScopesFinder, feature_category: :pipeline_comp
     context 'with default no arguments' do
       let(:params) { {} }
 
-      it do
+      it 'returns the environment scope names of all group variables' do
         expected_result = group.variables.environment_scope_names
 
         expect(subject.map(&:name))
@@ -28,7 +28,7 @@ RSpec.describe Groups::EnvironmentScopesFinder, feature_category: :pipeline_comp
     context 'with search' do
       let(:params) { { search: 'ment1' } }
 
-      it do
+      it 'returns the environment scopes whose name matches the search term' do
         expected_result = ['environment1']
 
         expect(subject.map(&:name))
@@ -39,7 +39,7 @@ RSpec.describe Groups::EnvironmentScopesFinder, feature_category: :pipeline_comp
     context 'with specific name' do
       let(:params) { { name: 'environment3' } }
 
-      it do
+      it 'returns only the environment scope with that exact name' do
         expect(subject.map(&:name))
           .to match_array([environment3.environment_scope])
       end

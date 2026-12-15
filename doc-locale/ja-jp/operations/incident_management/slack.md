@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Platform Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: GitLab for Slackアプリを使用して、SlackからGitLabインシデントを直接管理します。インシデントの宣言、クイックアクションの使用、通知の受信などが可能です。
 title: Slackでのインシデント管理
 ---

@@ -15,6 +15,22 @@ RSpec.describe TagsFinder, feature_category: :source_code_management do
     described_class.new(repository, params).execute(gitaly_pagination: gitaly_pagination)
   end
 
+  describe '#per_page' do
+    let(:params) { { per_page: 150 } }
+
+    it 'caps at the maximum page size' do
+      expect(tags_finder.per_page).to eq(Kaminari.config.max_per_page)
+    end
+
+    context 'when per_page is blank' do
+      let(:params) { { per_page: '' } }
+
+      it 'returns nil' do
+        expect(tags_finder.per_page).to be_nil
+      end
+    end
+  end
+
   describe '#execute' do
     context 'sort only' do
       it 'sorts by name' do
@@ -133,6 +149,208 @@ RSpec.describe TagsFinder, feature_category: :source_code_management do
         it 'filters tags by name' do
           expect(subject.first.name).to eq('v1.0.0')
           expect(subject.count).to eq(2)
+        end
+      end
+    end
+
+    context 'with bounded offset retrieval' do
+      let(:params) do
+        { sort: 'name_asc', page: 2, per_page: 1, bounded_tag_offset: true }
+      end
+
+      it 'fetches the prefix needed to reach page two' do
+        expect(repository).to receive(:tags_sorted_by)
+          .with('name_asc', { limit: 2 }).and_call_original
+
+        tags_finder.execute
+      end
+
+      it 'returns only the second tag for page two' do
+        expect(tags_finder.execute.map(&:name)).to eq(['v1.1.0'])
+      end
+
+      it 'shares one fresh count before and after execution', :aggregate_failures do
+        expect(repository).not_to receive(:tag_count)
+        expect(repository.raw_repository).to receive(:tag_count).once.and_call_original
+
+        expect(tags_finder.bounded_offset_total).to eq(3)
+        expect(tags_finder.execute.map(&:name)).to eq(['v1.1.0'])
+        expect(tags_finder.bounded_offset_total).to eq(3)
+      end
+
+      context 'when the cached count is too low' do
+        before do
+          allow(repository).to receive(:tag_count).and_return(1)
+        end
+
+        it 'checks the fresh count and returns existing tags', :aggregate_failures do
+          expect(repository.raw_repository).to receive(:tag_count).and_call_original
+
+          expect(tags_finder.execute.map(&:name)).to eq(['v1.1.0'])
+          expect(tags_finder.bounded_offset_total).to eq(3)
+          expect(tags_finder.total).to eq(1)
+        end
+      end
+
+      context 'when the fresh count is zero' do
+        it 'retains the fresh total without fetching tag objects', :aggregate_failures do
+          expect(repository.raw_repository).to receive(:tag_count).once.and_return(0)
+          expect(repository).not_to receive(:tags_sorted_by)
+
+          expect(tags_finder.execute).to eq([])
+          expect(tags_finder.bounded_offset_total).to eq(0)
+        end
+      end
+
+      context 'with a cursor on page two' do
+        let(:params) { super().merge(page_token: 'v1.1.0') }
+
+        it 'ignores the cursor and returns the second tag for page two' do
+          expect(tags_finder.execute.map(&:name)).to eq(['v1.1.0'])
+        end
+      end
+
+      context 'when the last page is shorter than the page size' do
+        let(:params) { super().merge(per_page: 2) }
+
+        it 'returns only the remaining tag' do
+          expect(tags_finder.execute.map(&:name)).to eq(['v1.1.1'])
+        end
+      end
+
+      context 'with a nonpositive page and a cursor' do
+        let(:params) { super().merge(page: page, page_token: 'v1.1.0') }
+
+        where(:page) { [0, -1] }
+
+        with_them do
+          it 'returns the first page and ignores the cursor' do
+            expect(tags_finder.execute.map(&:name)).to eq(['v1.0.0'])
+          end
+        end
+      end
+
+      context 'when the requested page is beyond the last page' do
+        let(:params) { super().merge(page: 4) }
+
+        it 'returns an empty array without fetching tag objects', :aggregate_failures do
+          expect(repository).not_to receive(:tags_sorted_by)
+
+          expect(tags_finder.execute).to eq([])
+        end
+      end
+
+      context 'on page one with Gitaly pagination' do
+        let(:params) { super().merge(page: 1) }
+
+        it 'returns the first tag' do
+          expect(tags_finder.execute(gitaly_pagination: true).map(&:name)).to eq(['v1.0.0'])
+        end
+
+        context 'with a cursor' do
+          let(:params) { super().merge(page_token: 'v1.1.0') }
+
+          it 'returns the tag after the cursor' do
+            expect(tags_finder.execute(gitaly_pagination: true).map(&:name)).to eq(['v1.1.1'])
+          end
+        end
+      end
+
+      context 'with Gitaly pagination and a later numeric page' do
+        it 'uses the page-size limit rather than the offset prefix limit', :aggregate_failures do
+          expect(repository).to receive(:tags_sorted_by)
+            .with('name_asc', { limit: 1, page_token: nil }).and_call_original
+
+          expect(tags_finder.execute(gitaly_pagination: true).map(&:name)).to eq(['v1.0.0'])
+        end
+
+        context 'with a cursor' do
+          let(:params) { super().merge(page_token: 'v1.1.0') }
+
+          it 'honors the cursor instead of the numeric page' do
+            expect(tags_finder.execute(gitaly_pagination: true).map(&:name)).to eq(['v1.1.1'])
+          end
+        end
+      end
+
+      context 'without the opt-in' do
+        let(:params) { super().merge(bounded_tag_offset: false) }
+
+        it 'returns all tags' do
+          expect(tags_finder.execute.map(&:name)).to eq(%w[v1.0.0 v1.1.0 v1.1.1])
+        end
+      end
+
+      shared_examples 'using the default offset page size' do
+        it 'uses the default page size to calculate the prefix' do
+          allow(repository.raw_repository).to receive(:tag_count).and_return(100)
+          expect(repository).to receive(:tags_sorted_by)
+            .with('name_asc', { limit: 2 * Kaminari.config.default_per_page }).and_call_original
+
+          tags_finder.execute
+        end
+
+        it 'returns an empty second page when all three tags fit on the first page' do
+          expect(tags_finder.execute).to eq([])
+        end
+      end
+
+      context 'with per_page omitted' do
+        let(:params) { super().except(:per_page) }
+
+        it_behaves_like 'using the default offset page size'
+      end
+
+      context 'with nil per_page' do
+        let(:params) { super().merge(per_page: nil) }
+
+        it_behaves_like 'using the default offset page size'
+      end
+
+      context 'with blank per_page' do
+        let(:params) { super().merge(per_page: '') }
+
+        it_behaves_like 'using the default offset page size'
+      end
+
+      context 'with an oversized page size' do
+        let(:params) { super().merge(per_page: 1_000) }
+
+        it 'caps the page size before calculating the prefix' do
+          allow(repository.raw_repository).to receive(:tag_count).and_return(200)
+          expect(repository).to receive(:tags_sorted_by).with('name_asc', { limit: 200 }).and_call_original
+
+          tags_finder.execute
+        end
+
+        it 'returns an empty second page when all three tags fit on the first page' do
+          expect(tags_finder.execute).to eq([])
+        end
+      end
+
+      context 'with a huge page number' do
+        let(:params) { super().merge(page: 1_000_000_000_000) }
+
+        it 'keeps the retrieval limit within the Gitaly integer range' do
+          allow(repository.raw_repository).to receive(:tag_count).and_return(params[:page])
+          expect(repository).to receive(:tags_sorted_by)
+            .with('name_asc', { limit: described_class::MAX_GITALY_PAGINATION_LIMIT }).and_call_original
+
+          tags_finder.execute
+        end
+
+        it 'returns an empty array without fetching tag objects', :aggregate_failures do
+          expect(repository).not_to receive(:tags_sorted_by)
+
+          expect(tags_finder.execute).to eq([])
+        end
+      end
+
+      context 'with search' do
+        let(:params) { super().merge(search: 'v1.1.1') }
+
+        it 'finds a tag beyond the first two tags' do
+          expect(tags_finder.execute.map(&:name)).to eq(['v1.1.1'])
         end
       end
     end
@@ -311,6 +529,12 @@ RSpec.describe TagsFinder, feature_category: :source_code_management do
             let(:params) { { per_page: 100 } }
 
             it { is_expected.to be_present }
+          end
+
+          context 'with search' do
+            let(:params) { { per_page: 2, search: 'v1.1' } }
+
+            it { is_expected.to be_nil }
           end
         end
       end

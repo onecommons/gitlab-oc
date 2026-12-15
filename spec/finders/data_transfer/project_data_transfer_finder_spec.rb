@@ -10,7 +10,7 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
   let(:to_date) { Date.new(2023, 1, 1) }
 
   describe '#execute' do
-    let(:subject) { described_class.new(project: project_1, from: from_date, to: to_date, user: user) }
+    subject { described_class.new(project: project_1, from: from_date, to: to_date, user: user) }
 
     before do
       create(:project_data_transfer, project: project_1, date: '2022-01-01')
@@ -49,7 +49,8 @@ RSpec.describe DataTransfer::ProjectDataTransferFinder, feature_category: :sourc
 
     context 'when there are no results for specified project' do
       let_it_be(:project_3) { create(:project) }
-      let(:subject) { described_class.new(project: project_3, from: from_date, to: to_date, user: user) }
+
+      subject { described_class.new(project: project_3, from: from_date, to: to_date, user: user) }
 
       it 'returns nothing' do
         expect(subject.execute).to be_empty

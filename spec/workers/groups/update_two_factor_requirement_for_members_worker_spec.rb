@@ -8,9 +8,10 @@ RSpec.describe Groups::UpdateTwoFactorRequirementForMembersWorker, feature_categ
   let(:worker) { described_class.new }
 
   describe '#perform' do
-    it 'calls #update_two_factor_requirement_for_members' do
-      allow(Group).to receive(:find_by_id).with(group.id).and_return(group)
-      expect(group).to receive(:update_two_factor_requirement_for_members)
+    it 'executes Authn::Groups::UpdateTwoFactorRequirementService for the group' do
+      expect_next_instance_of(Authn::Groups::UpdateTwoFactorRequirementService, group: group) do |service|
+        expect(service).to receive(:execute)
+      end
 
       worker.perform(group.id)
     end
@@ -22,7 +23,7 @@ RSpec.describe Groups::UpdateTwoFactorRequirementForMembersWorker, feature_categ
     end
 
     include_examples 'an idempotent worker' do
-      let(:subject) { described_class.new.perform(group.id) }
+      subject { described_class.new.perform(group.id) }
 
       it 'requires 2fa for group members correctly' do
         group.update!(require_two_factor_authentication: true)

@@ -31,6 +31,14 @@ module Resolvers
         required: false,
         description: 'Commits created after an ISO8601 formatted time or date.'
 
+      argument :first_parent, GraphQL::Types::Boolean,
+        required: false,
+        description: 'Follow only the first parent of merge commits.'
+
+      argument :order, Types::Repositories::CommitOrderEnum,
+        required: false,
+        description: 'Order the commits are returned in. Defaults to reverse chronological.'
+
       calls_gitaly!
 
       alias_method :repository, :object
@@ -50,7 +58,7 @@ module Resolvers
         end_cursor = Base64.strict_encode64(response.next_cursor) if has_next_page
 
         Gitlab::Graphql::ExternallyPaginatedArray.new(nil, end_cursor, *commits, has_next_page: has_next_page)
-      rescue Gitlab::Git::CommandError => e
+      rescue Gitlab::Git::CommandError, Gitlab::Git::Repository::CommitNotFound => e
         raise Gitlab::Graphql::Errors::BaseError.new(
           "ListCommits: Gitlab::Git::CommandError",
           extensions: { code: e.code, gitaly_code: e.status, service: e.service }
@@ -74,8 +82,14 @@ module Resolvers
           pagination_params[:page_token] = Base64.decode64(page_token) if page_token
         end
         arguments[:literal_pathspec] = true
+        arguments[:follow] = follow?(arguments[:path])
 
         arguments
+      end
+
+      def follow?(path)
+        path.present? &&
+          Feature.disabled?(:remove_file_commit_history_following, type: :ops) # rubocop:disable Gitlab/FeatureFlagWithoutActor -- Instance-level
       end
 
       def empty_result

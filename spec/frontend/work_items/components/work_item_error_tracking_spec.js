@@ -21,20 +21,25 @@ Vue.use(VueApollo);
 describe('WorkItemErrorTracking component', () => {
   let wrapper;
 
-  const queryHandler = jest.fn().mockResolvedValue(errorTrackingQueryResponseWithStackTrace);
+  const stackTraceNodes =
+    errorTrackingQueryResponseWithStackTrace.data.namespace.workItem.features.errorTracking
+      .stackTrace.nodes;
+  const queryResponse = getErrorTrackingQueryResponse({
+    nodes: stackTraceNodes,
+  });
+  const queryHandler = jest.fn().mockResolvedValue(queryResponse);
 
   const findCrudComponent = () => wrapper.findComponent(CrudComponent);
   const findAlert = () => wrapper.findComponent(GlAlert);
   const findStacktrace = () => wrapper.findComponent(Stacktrace);
 
-  const createComponent = ({ handler = queryHandler, provide = {} } = {}) => {
+  const createComponent = ({ handler = queryHandler } = {}) => {
     wrapper = shallowMount(WorkItemErrorTracking, {
       apolloProvider: createMockApollo([[workItemErrorTrackingQuery, handler]]),
       propsData: {
         fullPath: 'group/project',
         iid: '12345',
       },
-      provide,
     });
   };
 
@@ -50,7 +55,6 @@ describe('WorkItemErrorTracking component', () => {
     expect(queryHandler).toHaveBeenCalledWith({
       fullPath: 'group/project',
       iid: '12345',
-      useWorkItemFeatures: false,
     });
   });
 
@@ -58,9 +62,7 @@ describe('WorkItemErrorTracking component', () => {
     createComponent();
     await waitForPromises();
 
-    expect(findStacktrace().props('entries')).toEqual(
-      errorTrackingQueryResponseWithStackTrace.data.namespace.workItem.widgets[0].stackTrace.nodes,
-    );
+    expect(findStacktrace().props('entries')).toEqual(stackTraceNodes);
   });
 
   it('renders error message when there is a query error', async () => {
@@ -88,39 +90,5 @@ describe('WorkItemErrorTracking component', () => {
     await waitForPromises();
 
     expect(findAlert().text()).toBe('Error tracking service responded with an error.');
-  });
-
-  describe('when workItemFeaturesField feature flag is enabled', () => {
-    it('passes useWorkItemFeatures as true to the query', () => {
-      const handler = jest.fn().mockResolvedValue(errorTrackingQueryResponseWithStackTrace);
-      createComponent({
-        handler,
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-
-      expect(handler).toHaveBeenCalledWith({
-        fullPath: 'group/project',
-        iid: '12345',
-        useWorkItemFeatures: true,
-      });
-    });
-
-    it('renders Stacktrace component when data comes from features', async () => {
-      const responseWithFeatures = getErrorTrackingQueryResponse({
-        nodes:
-          errorTrackingQueryResponseWithStackTrace.data.namespace.workItem.widgets[0].stackTrace
-            .nodes,
-        withFeatures: true,
-      });
-      createComponent({
-        handler: jest.fn().mockResolvedValue(responseWithFeatures),
-        provide: { glFeatures: { workItemFeaturesField: true } },
-      });
-      await waitForPromises();
-
-      expect(findStacktrace().props('entries')).toEqual(
-        responseWithFeatures.data.namespace.workItem.features.errorTracking.stackTrace.nodes,
-      );
-    });
   });
 });

@@ -1,7 +1,7 @@
 ---
 stage: Analytics
 group: Knowledge Graph
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: REST APIを使用して、クエリを実行し、スキーマを取得する、クラスターのヘルスチェックをOrbitに対して行います。
 title: Orbit API
 ---

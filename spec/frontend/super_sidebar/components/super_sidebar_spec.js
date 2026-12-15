@@ -6,13 +6,23 @@ import { PortalTarget } from 'portal-vue';
 import { Mousetrap } from '~/lib/mousetrap';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
+import waitForPromises from 'helpers/wait_for_promises';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import superSidebarDataQuery from '~/super_sidebar/graphql/queries/super_sidebar.query.graphql';
+import updateSidebarNavigationModeMutation from '~/super_sidebar/graphql/mutations/update_sidebar_navigation_mode.mutation.graphql';
 import SuperSidebar from '~/super_sidebar/components/super_sidebar.vue';
-import HelpCenter from '~/super_sidebar/components/help_center.vue';
-import SidebarPortalTarget from '~/super_sidebar/components/sidebar_portal_target.vue';
+// OC Change: the sidebar renders the edition's help center
+import HelpCenter from 'oc_else_ce/super_sidebar/components/help_center.vue';
 import SidebarMenu from '~/super_sidebar/components/sidebar_menu.vue';
+import SidebarPreferences from '~/super_sidebar/components/sidebar_preferences.vue';
 import MenuSection from '~/super_sidebar/components/menu_section.vue';
+import {
+  SIDEBAR_NAV_MODE_COMPACT,
+  SIDEBAR_NAV_MODE_FULL,
+  SIDEBAR_NAV_MODE_STORAGE_KEY,
+} from '~/super_sidebar/constants';
 import IconOnlyToggle from '~/super_sidebar/components/icon_only_toggle.vue';
+import ManageOrganizationButton from '~/super_sidebar/components/manage_organization_button.vue';
 import { sidebarState } from '~/super_sidebar/state';
 import {
   toggleSuperSidebarCollapsed,
@@ -20,6 +30,7 @@ import {
   isCollapsed,
 } from '~/super_sidebar/super_sidebar_collapsed_state_manager';
 import { trackContextAccess } from '~/super_sidebar/utils';
+import { initSpotlightHover } from '~/super_sidebar/spotlight_hover';
 import { stubComponent } from 'helpers/stub_component';
 import { sidebarData as mockSidebarData, loggedOutSidebarData } from '../mock_data';
 
@@ -34,6 +45,7 @@ jest.mock('~/super_sidebar/super_sidebar_collapsed_state_manager', () => ({
   isDesktopBreakpoint: jest.requireActual('~/super_sidebar/super_sidebar_collapsed_state_manager')
     .isDesktopBreakpoint,
 }));
+jest.mock('~/super_sidebar/spotlight_hover');
 jest.mock('~/super_sidebar/utils', () => ({
   ...jest.requireActual('~/super_sidebar/utils'),
   trackContextAccess: jest.fn(),
@@ -50,25 +62,29 @@ describe('SuperSidebar component', () => {
 
   const findSidebar = () => wrapper.findByTestId('super-sidebar');
   const findNavContainer = () => wrapper.findByTestId('nav-container');
+  const findContextualNav = () => wrapper.find('.contextual-nav');
   const findHelpCenter = () => wrapper.findComponent(HelpCenter);
-  const findSidebarPortalTarget = () => wrapper.findComponent(SidebarPortalTarget);
   const findSettingsDisclosureTarget = () =>
     wrapper
       .findAllComponents(PortalTarget)
       .wrappers.find((w) => w.props('name') === 'super-sidebar-settings-disclosure');
   const findTrialWidget = () => wrapper.findByTestId(trialWidgetStubTestId);
   const findIconOnlyToggle = () => wrapper.findComponent(IconOnlyToggle);
+  const findManageOrganizationButton = () => wrapper.findComponent(ManageOrganizationButton);
   const findSidebarMenu = () => wrapper.findComponent(SidebarMenu);
   const findContextHeader = () => wrapper.find('#super-sidebar-context-header');
+  const findPreferences = () => wrapper.findComponent(SidebarPreferences);
 
   const createWrapper = ({
     provide = {},
     sidebarData = mockSidebarData,
     sidebarState: state = {},
+    apolloProvider,
   } = {}) => {
     Object.assign(sidebarState, state);
 
     wrapper = shallowMountExtended(SuperSidebar, {
+      apolloProvider,
       provide: {
         showTrialWidget: false,
         ...provide,
@@ -122,12 +138,9 @@ describe('SuperSidebar component', () => {
       expect(findSidebarMenu().props('items')).toBe(mockSidebarData.current_menu_items);
     });
 
-    it('renders SidebarPortalTarget', () => {
-      createWrapper();
-      expect(findSidebarPortalTarget().exists()).toBe(true);
-    });
-
     describe('settings disclosure portal target', () => {
+      const findContextHeaderPortalTarget = () => findContextHeader().findComponent(PortalTarget);
+
       it('is not rendered when hideUnpinnedSidebarItems is disabled', () => {
         createWrapper();
         expect(findSettingsDisclosureTarget()).toBeUndefined();
@@ -136,6 +149,90 @@ describe('SuperSidebar component', () => {
       it('is rendered when hideUnpinnedSidebarItems is enabled', () => {
         createWrapper({ provide: { glFeatures: { hideUnpinnedSidebarItems: true } } });
         expect(findSettingsDisclosureTarget()).not.toBeUndefined();
+      });
+
+      it('renders below the nav, not in the context header, when expanded', () => {
+        createWrapper({ provide: { glFeatures: { hideUnpinnedSidebarItems: true } } });
+
+        expect(findContextHeader().exists()).toBe(true);
+        expect(findContextHeaderPortalTarget().exists()).toBe(false);
+        expect(wrapper.findAllComponents(PortalTarget)).toHaveLength(1);
+      });
+
+      it('renders a single target when the sidebar is icon-only', () => {
+        createWrapper({
+          provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+          sidebarState: { isIconOnly: true },
+        });
+
+        expect(findContextHeader().exists()).toBe(false);
+        expect(findSettingsDisclosureTarget()).not.toBeUndefined();
+        expect(wrapper.findAllComponents(PortalTarget)).toHaveLength(1);
+      });
+
+      it('still renders a target when the panel has no context header', () => {
+        createWrapper({
+          sidebarData: { ...mockSidebarData, current_context_header: null },
+          provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+        });
+
+        expect(findContextHeader().exists()).toBe(false);
+        expect(findSettingsDisclosureTarget()).not.toBeUndefined();
+      });
+
+      // The target sits outside the scrollable nav container, at the top of
+      // the footer, so settings stays put as the nav scrolls.
+      it('renders outside the scrolling nav container, at the top of the footer', () => {
+        createWrapper({ provide: { glFeatures: { hideUnpinnedSidebarItems: true } } });
+
+        const target = findSettingsDisclosureTarget();
+
+        expect(findNavContainer().findComponent(PortalTarget).exists()).toBe(false);
+        expect(target.element.nextElementSibling).toBe(findHelpCenter().element);
+      });
+
+      it.each([false, true])(
+        'pads the target like the nav sections when isMobile is %s',
+        (isMobile) => {
+          createWrapper({
+            provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+            sidebarState: { isMobile },
+          });
+
+          expect(findSettingsDisclosureTarget().classes()).toContain('gl-px-3');
+        },
+      );
+
+      it('pads the mobile Help wrapper like the nav sections', () => {
+        createWrapper({
+          provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+          sidebarState: { isMobile: true },
+        });
+
+        expect(findHelpCenter().element.closest('.gl-px-3')).not.toBe(null);
+      });
+
+      // The trial widget and Manage organization button sit between Settings
+      // and Help when present, so Settings leads the footer rather than
+      // always sitting directly above Help.
+      it('stays at the top of the footer, above the trial and organization blocks', () => {
+        createWrapper({
+          sidebarData: { ...mockSidebarData, manage_organization_link: '/o/my-org/admin' },
+          provide: { glFeatures: { hideUnpinnedSidebarItems: true }, showTrialWidget: true },
+        });
+
+        const siblings = [...wrapper.find('.contextual-nav').element.children];
+        const positionOf = (element) => siblings.indexOf(element.closest('.contextual-nav > *'));
+
+        expect(positionOf(findSettingsDisclosureTarget().element)).toBeLessThan(
+          positionOf(findTrialWidget().element),
+        );
+        expect(positionOf(findTrialWidget().element)).toBeLessThan(
+          positionOf(findManageOrganizationButton().element),
+        );
+        expect(positionOf(findManageOrganizationButton().element)).toBeLessThan(
+          positionOf(findHelpCenter().element),
+        );
       });
     });
 
@@ -178,16 +275,288 @@ describe('SuperSidebar component', () => {
       expect(findIconOnlyToggle().exists()).toBe(true);
     });
 
+    it('does not render the manage organization button without a link', () => {
+      createWrapper();
+      expect(findManageOrganizationButton().exists()).toBe(false);
+    });
+
+    it('renders the manage organization button when a link is present', () => {
+      const manageOrganizationLink = '/o/my-org/admin';
+      createWrapper({
+        sidebarData: { ...mockSidebarData, manage_organization_link: manageOrganizationLink },
+      });
+
+      expect(findManageOrganizationButton().exists()).toBe(true);
+      expect(findManageOrganizationButton().props('href')).toBe(manageOrganizationLink);
+      expect(findManageOrganizationButton().props('isExit')).toBe(false);
+    });
+
+    it('puts the manage organization button in exit mode within the organization admin panel', () => {
+      createWrapper({
+        sidebarData: {
+          ...mockSidebarData,
+          manage_organization_link: '/o/my-org/-/overview',
+          panel_type: 'organization_admin',
+        },
+      });
+
+      expect(findManageOrganizationButton().props('isExit')).toBe(true);
+    });
+
     it('renders the context header', () => {
       createWrapper();
 
       expect(wrapper.text()).toContain('Your work');
     });
 
+    it('puts the labelling id on the title text only, not the whole header', () => {
+      // The non-static items list is labelled by this id. Keeping it on the
+      // title span (not the container that also holds the preferences dropdown)
+      // stops "Customize sidebar" leaking into that computed accessible name.
+      createWrapper();
+
+      const title = wrapper.find('#super-sidebar-context-header-title');
+
+      expect(title.exists()).toBe(true);
+      expect(title.text()).toBe('Your work');
+    });
+
     it('does not render a context header if it does not exist', () => {
       createWrapper({ sidebarData: { ...mockSidebarData, current_context_header: null } });
 
       expect(findContextHeader().exists()).toBe(false);
+    });
+
+    describe('sidebar preferences', () => {
+      // The preferences are persisted to localStorage, so clear it between
+      // tests to stop opted-in state leaking into later examples.
+      afterEach(() => {
+        localStorage.clear();
+      });
+
+      const createPinnablePanel = (provide = {}) =>
+        createWrapper({
+          sidebarData: { ...mockSidebarData, panel_type: 'project' },
+          provide: { glFeatures: { hideUnpinnedSidebarItems: true }, ...provide },
+        });
+
+      it('renders the control in the context header for a pinnable panel with the flag on', () => {
+        createPinnablePanel();
+
+        expect(findPreferences().exists()).toBe(true);
+      });
+
+      it('does not render the control when unpinned items are shown', () => {
+        createWrapper({
+          sidebarData: { ...mockSidebarData, panel_type: 'project' },
+          provide: { glFeatures: { hideUnpinnedSidebarItems: false } },
+        });
+
+        expect(findPreferences().exists()).toBe(false);
+      });
+
+      it('does not render the control on a non-pinnable panel', () => {
+        createPinnablePanel();
+        // your_work is the default mock panel_type and is not pinnable
+        createWrapper({ provide: { glFeatures: { hideUnpinnedSidebarItems: true } } });
+
+        expect(findPreferences().exists()).toBe(false);
+      });
+
+      describe('when logged in', () => {
+        let mutationHandler;
+
+        const mutationResponse = (errors = []) => ({
+          data: {
+            userPreferencesUpdate: {
+              __typename: 'UserPreferencesUpdatePayload',
+              errors,
+            },
+          },
+        });
+
+        const createLoggedInPanel = ({ mode, handler } = {}) => {
+          mutationHandler = handler || jest.fn().mockResolvedValue(mutationResponse());
+
+          createWrapper({
+            sidebarData: {
+              ...mockSidebarData,
+              panel_type: 'project',
+              sidebar_navigation_mode: mode,
+            },
+            provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+            apolloProvider: createMockApollo([
+              [updateSidebarNavigationModeMutation, mutationHandler],
+            ]),
+          });
+        };
+
+        it('seeds the mode from the user preference', () => {
+          createLoggedInPanel({ mode: 'all_categories' });
+
+          expect(findPreferences().props('mode')).toBe('all_categories');
+          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
+        });
+
+        it('ignores localStorage', () => {
+          localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, 'all_categories');
+          createLoggedInPanel({ mode: 'compact' });
+
+          expect(findPreferences().props('mode')).toBe('compact');
+        });
+
+        it.each([undefined, 'nonsense'])(
+          'defaults to compact when the preference is %s',
+          (mode) => {
+            createLoggedInPanel({ mode });
+
+            expect(findPreferences().props('mode')).toBe('compact');
+          },
+        );
+
+        it.each`
+          mode                        | initialMode                 | graphqlValue        | showOldCategories
+          ${SIDEBAR_NAV_MODE_FULL}    | ${SIDEBAR_NAV_MODE_COMPACT} | ${'ALL_CATEGORIES'} | ${true}
+          ${SIDEBAR_NAV_MODE_COMPACT} | ${SIDEBAR_NAV_MODE_FULL}    | ${'COMPACT'}        | ${false}
+        `(
+          'persists $mode as $graphqlValue through the user preferences mutation',
+          async ({ mode, initialMode, graphqlValue, showOldCategories }) => {
+            createLoggedInPanel({ mode: initialMode });
+            findPreferences().vm.$emit('select', mode);
+            await waitForPromises();
+
+            expect(mutationHandler).toHaveBeenCalledWith({ mode: graphqlValue });
+            expect(findPreferences().props('mode')).toBe(mode);
+            expect(findSidebarMenu().props('showOldCategories')).toBe(showOldCategories);
+            expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(mode);
+          },
+        );
+
+        it.each`
+          description                  | handler
+          ${'the request fails'}       | ${() => jest.fn().mockRejectedValue(new Error('Network error'))}
+          ${'the mutation has errors'} | ${() => jest.fn().mockResolvedValue(mutationResponse(['Invalid mode']))}
+        `('reports to Sentry and keeps the selection when $description', async ({ handler }) => {
+          jest.spyOn(Sentry, 'captureException');
+          createLoggedInPanel({ handler: handler() });
+          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+          await waitForPromises();
+
+          expect(Sentry.captureException).toHaveBeenCalledWith(expect.any(Error), {
+            tags: { feature_category: 'navigation' },
+          });
+          expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_FULL);
+        });
+
+        describe('when a selection is made while a request is in flight', () => {
+          let resolveFirst;
+          let handler;
+
+          beforeEach(() => {
+            handler = jest
+              .fn()
+              .mockReturnValueOnce(
+                new Promise((resolve) => {
+                  resolveFirst = resolve;
+                }),
+              )
+              .mockResolvedValue(mutationResponse());
+
+            createLoggedInPanel({ mode: SIDEBAR_NAV_MODE_COMPACT, handler });
+          });
+
+          it('sends the latest selection only after the in-flight request resolves', async () => {
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_COMPACT);
+            await waitForPromises();
+
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect(findPreferences().props('mode')).toBe(SIDEBAR_NAV_MODE_COMPACT);
+
+            resolveFirst(mutationResponse());
+            await waitForPromises();
+
+            expect(handler).toHaveBeenNthCalledWith(1, { mode: 'ALL_CATEGORIES' });
+            expect(handler).toHaveBeenNthCalledWith(2, { mode: 'COMPACT' });
+            expect(handler).toHaveBeenCalledTimes(2);
+          });
+
+          it('does not send again when the latest selection matches the in-flight one', async () => {
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_COMPACT);
+            findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+            resolveFirst(mutationResponse());
+            await waitForPromises();
+
+            expect(handler).toHaveBeenCalledTimes(1);
+            expect(handler).toHaveBeenCalledWith({ mode: 'ALL_CATEGORIES' });
+          });
+        });
+
+        it('does not send a request when the saved mode is selected', async () => {
+          createLoggedInPanel({ mode: SIDEBAR_NAV_MODE_FULL });
+          findPreferences().vm.$emit('select', SIDEBAR_NAV_MODE_FULL);
+          await waitForPromises();
+
+          expect(mutationHandler).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when logged out', () => {
+        let mutationHandler;
+
+        const createLoggedOutPanel = () => {
+          mutationHandler = jest.fn();
+
+          createWrapper({
+            sidebarData: { ...mockSidebarData, is_logged_in: false, panel_type: 'project' },
+            provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+            apolloProvider: createMockApollo([
+              [updateSidebarNavigationModeMutation, mutationHandler],
+            ]),
+          });
+        };
+
+        it('seeds the mode from localStorage', () => {
+          localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, 'all_categories');
+          createLoggedOutPanel();
+
+          expect(findPreferences().props('mode')).toBe('all_categories');
+          expect(findSidebarMenu().props('showOldCategories')).toBe(true);
+        });
+
+        it('defaults to compact when nothing is stored', () => {
+          createLoggedOutPanel();
+
+          expect(findPreferences().props('mode')).toBe('compact');
+          expect(findSidebarMenu().props('showOldCategories')).toBe(false);
+        });
+
+        // pinned_only and grouped_pins are retired modes from before compact existed.
+        it.each(['nonsense', 'pinned_only', 'grouped_pins'])(
+          'defaults to compact when localStorage holds %s',
+          (stored) => {
+            localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, stored);
+            createLoggedOutPanel();
+
+            expect(findPreferences().props('mode')).toBe('compact');
+          },
+        );
+
+        it.each`
+          mode                        | showOldCategories
+          ${SIDEBAR_NAV_MODE_FULL}    | ${true}
+          ${SIDEBAR_NAV_MODE_COMPACT} | ${false}
+        `('persists $mode to localStorage when selected', async ({ mode, showOldCategories }) => {
+          createLoggedOutPanel();
+          findPreferences().vm.$emit('select', mode);
+          await waitForPromises();
+
+          expect(localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY)).toBe(mode);
+          expect(findSidebarMenu().props('showOldCategories')).toBe(showOldCategories);
+          expect(mutationHandler).not.toHaveBeenCalled();
+        });
+      });
     });
 
     describe('item access tracking', () => {
@@ -322,6 +691,52 @@ describe('SuperSidebar component', () => {
     });
   });
 
+  describe('spotlight hover', () => {
+    describe('when the hideUnpinnedSidebarItems flag is disabled', () => {
+      beforeEach(() => {
+        createWrapper();
+      });
+
+      it('does not set up the spotlight', () => {
+        expect(initSpotlightHover).not.toHaveBeenCalled();
+        expect(findContextualNav().element.classList).not.toContain('super-sidebar-spotlight');
+      });
+    });
+
+    describe('when the hideUnpinnedSidebarItems flag is enabled', () => {
+      const destroySpotlightHover = jest.fn();
+
+      beforeEach(() => {
+        initSpotlightHover.mockReturnValue(destroySpotlightHover);
+        createWrapper({ provide: { glFeatures: { hideUnpinnedSidebarItems: true } } });
+      });
+
+      it('sets up the spotlight on the element that contains the nav items', () => {
+        expect(initSpotlightHover).toHaveBeenCalledTimes(1);
+        expect(initSpotlightHover).toHaveBeenCalledWith(findContextualNav().element);
+      });
+
+      it('enables the spotlight styles', () => {
+        expect(findContextualNav().element.classList).toContain('super-sidebar-spotlight');
+      });
+
+      it('tears the spotlight down when unmounted', () => {
+        wrapper.destroy();
+
+        expect(destroySpotlightHover).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    it('does not set up the spotlight when the sidebar has no menu items', () => {
+      createWrapper({
+        provide: { glFeatures: { hideUnpinnedSidebarItems: true } },
+        sidebarData: { ...mockSidebarData, current_menu_items: [] },
+      });
+
+      expect(initSpotlightHover).not.toHaveBeenCalled();
+    });
+  });
+
   describe('when a trial widget is active', () => {
     beforeEach(() => {
       createWrapper({ provide: { showTrialWidget: true } });
@@ -445,7 +860,6 @@ describe('SuperSidebar component', () => {
         stubs: {
           UserBar: true,
           HelpCenter: true,
-          SidebarPortalTarget: true,
           IconOnlyToggle: true,
           TrialWidget: true,
           PinnedSection: true,

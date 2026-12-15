@@ -2,12 +2,12 @@
 
 require "spec_helper"
 
-RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :design_system do
-  let_it_be(:user) { create(:user) }
-  let_it_be(:project) { create(:project) }
-  let_it_be(:group) { create(:group) }
+RSpec.describe Pajamas::AvatarComponent, feature_category: :design_system do
   let_it_be(:email) { Pajamas::AvatarEmail.new('kitty@cat.com') }
 
+  let(:user) { build_stubbed(:user) }
+  let(:project) { build_stubbed(:project) }
+  let(:group) { build_stubbed(:group) }
   let(:options) { {} }
 
   before do
@@ -86,6 +86,23 @@ RSpec.describe Pajamas::AvatarComponent, type: :component, feature_category: :de
         it "uses that size as param for image src and srcset" do
           expect(page).to have_css(
             "img.gl-avatar[src='/example.png?width=16'][srcset='/example.png?width=16 1x, /example.png?width=32 2x']"
+          )
+        end
+      end
+
+      context "when avatar_url already has query params" do
+        before do
+          allow(item).to receive(:avatar_url).and_return "/example.png?v=123"
+          render_inline(described_class.new(item, **options))
+        end
+
+        it "appends width with & separator" do
+          expect(page).to have_css "img.gl-avatar[src='/example.png?v=123&width=64']"
+        end
+
+        it "uses correct srcset with & separator" do
+          expect(page).to have_css(
+            "img.gl-avatar[srcset='/example.png?v=123&width=64 1x, /example.png?v=123&width=128 2x']"
           )
         end
       end

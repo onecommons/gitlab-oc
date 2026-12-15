@@ -25,7 +25,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     expect(page).to have_css("[data-testid='glql-facade']")
   end
 
-  context 'with a simple query displaying a table of issues' do
+  context 'with a simple query displaying a table of issues', feature_category: :glql do
     before_all do
       label = create(:label, project: project, name: 'glql')
       create_list(:issue, TOTAL_ISSUES, project: project, labels: [label])
@@ -44,23 +44,30 @@ RSpec.shared_examples 'embedded views (GLQL)' do
 
     it 'renders embedded views properly' do
       expect(page).to have_content('All issues with label glql')
-      expect(page).to have_css("[data-testid='list'] li", count: LIMIT)
+      # Use data-testid^='list-item-' to count only real items, not skeleton <li>s
+      expect(page).to have_css("[data-testid='list'] [data-testid^='list-item-']", count: LIMIT)
     end
 
     it 'loads more issues on clicking the load more button' do
+      # Wait for the load-more button to be in a stable (non-loading) state before clicking,
+      # to avoid ElementClickInterceptedError caused by skeleton <li>s shifting the button position.
+      expect(page).to have_button("Load #{LIMIT} more")
       click_on "Load #{LIMIT} more"
       wait_for_requests
-      expect(page).to have_css("[data-testid='list'] li", count: LIMIT * 2)
+      # Use data-testid^='list-item-' to count only real items, not skeleton <li>s,
+      # which would otherwise cause a transient count match during loading.
+      expect(page).to have_css("[data-testid='list'] [data-testid^='list-item-']", count: LIMIT * 2)
 
+      expect(page).to have_button("Load #{TOTAL_ISSUES - (LIMIT * 2)} more")
       click_on "Load #{TOTAL_ISSUES - (LIMIT * 2)} more"
       wait_for_requests
-      expect(page).to have_css("[data-testid='list'] li", count: TOTAL_ISSUES)
+      expect(page).to have_css("[data-testid='list'] [data-testid^='list-item-']", count: TOTAL_ISSUES)
 
       expect(page).not_to have_css('[data-testid="load-more-button"]')
     end
   end
 
-  context 'with a query displaying jobs' do
+  context 'with a query displaying jobs', feature_category: :glql do
     let_it_be(:ci_pipeline, freeze: false) { create(:ci_pipeline, :success, project: project) }
     let_it_be(:ci_build, freeze: false) { create(:ci_build, :success, pipeline: ci_pipeline, name: 'rspec unit') }
 
@@ -84,7 +91,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     end
   end
 
-  context 'with a query displaying pipelines' do
+  context 'with a query displaying pipelines', feature_category: :glql do
     let_it_be(:ci_pipeline, freeze: false) { create(:ci_pipeline, :success, project: project, name: 'Deploy pipeline') }
 
     before do
@@ -107,7 +114,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     end
   end
 
-  context 'with a query using aliased field names' do
+  context 'with a query using aliased field names', feature_category: :glql do
     before_all do
       label = create(:label, project: project, name: 'alias-test')
       create(:issue, project: project, title: 'Alias test issue', description: 'alias content', labels: [label])
@@ -136,7 +143,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     end
   end
 
-  context 'with a query using user-defined aliases' do
+  context 'with a query using user-defined aliases', feature_category: :glql do
     before_all do
       label = create(:label, project: project, name: 'custom-alias-test')
       create(:issue, project: project, title: 'Custom alias issue', description: 'custom content', labels: [label])
@@ -164,7 +171,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     end
   end
 
-  context 'with a query using labels() field function' do
+  context 'with a query using labels() field function', feature_category: :glql do
     before_all do
       label_backend = create(:label, project: project, name: 'backend')
       label_frontend = create(:label, project: project, name: 'frontend')
@@ -202,7 +209,7 @@ RSpec.shared_examples 'embedded views (GLQL)' do
     end
   end
 
-  context 'with a query displaying projects' do
+  context 'with a query displaying projects', feature_category: :glql do
     let_it_be(:group, freeze: false) { create(:group) }
     let_it_be(:group_project, freeze: false) { create(:project, namespace: group) }
 

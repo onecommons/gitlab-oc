@@ -43,6 +43,16 @@ module Gitlab
         info(project_id, message: 'stage finished', Labkit::Fields::GL_ORGANIZATION_ID => project.organization_id)
       rescue OAuth2::Error => e
         fail_import_for_non_retryable_error(project_id, e)
+      rescue Bitbucket::Error::InvalidResponse => e
+        fail_import_for_invalid_response(project_id, e)
+      rescue Gitlab::HTTP_V2::UrlBlocker::BlockedUrlError => e
+        Gitlab::Import::ImportFailureService.track(
+          project_id: project_id,
+          exception: StandardError.new("Blocked import URL: #{e.message}"),
+          error_source: self.class.name,
+          fail_import: true,
+          message: 'import failed due to a blocked URL'
+        )
       rescue StandardError => e
         Gitlab::Import::ImportFailureService.track(
           project_id: project_id,
@@ -90,6 +100,41 @@ module Gitlab
         message || exception.message
       rescue JSON::ParserError
         exception.message
+      end
+
+      def fail_import_for_invalid_response(project_id, exception)
+        http_status = exception.http_status
+
+        unless fail_fast_status?(http_status)
+          Gitlab::Import::ImportFailureService.track(
+            project_id: project_id,
+            exception: exception,
+            error_source: self.class.name,
+            fail_import: false,
+            message: 'retrying import due to transient Bitbucket API error',
+            extra_attributes: { http_status_code: http_status }.compact
+          )
+          raise exception
+        end
+
+        Gitlab::Import::ImportFailureService.track(
+          project_id: project_id,
+          exception: exception,
+          error_source: self.class.name,
+          fail_import: true,
+          message: 'import failed due to invalid Bitbucket API response',
+          extra_attributes: { http_status_code: http_status }.compact
+        )
+      end
+
+      # Client errors (4xx) will not fix themselves, except 408 and 429. Everything
+      # else is re-raised for Sidekiq to retry, including a nil status, which means
+      # a response that looked successful carried a body that was not a Hash.
+      def fail_fast_status?(status)
+        return false unless status
+
+        status.between?(400, 499) &&
+          Bitbucket::ExponentialBackoff::RETRYABLE_HTTP_STATUS_CODES.exclude?(status)
       end
 
       def info(project_id, extra = {})

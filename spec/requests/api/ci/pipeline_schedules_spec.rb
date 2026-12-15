@@ -17,6 +17,15 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
   describe 'GET /projects/:id/pipeline_schedules' do
     let(:url) { "/projects/#{project.id}/pipeline_schedules" }
 
+    describe 'mcp route setting' do
+      let(:user) { developer }
+
+      subject { get api(url, developer) }
+
+      it_behaves_like 'an endpoint with mcp route setting', :list_pipeline_schedules,
+        expected_params: [:id, :scope, :page, :per_page]
+    end
+
     context 'authenticated user with valid permissions' do
       let(:pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: developer) }
 
@@ -383,6 +392,24 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
           expect(response).to return_pipeline_schedule_pipelines_successfully
         end
 
+        it 'avoids N+1 queries' do
+          get api(url, user)
+
+          control = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(url, user) }
+
+          create_list(:ci_pipeline, 2, project: project, pipeline_schedule: pipeline_schedule, source: :schedule)
+
+          expect { get api(url, user) }.not_to exceed_all_query_limit(control)
+        end
+
+        it 'reuses the requested project for the pipelines' do
+          path_url = "/projects/#{CGI.escape(project.full_path)}/pipeline_schedules/#{pipeline_schedule.id}/pipelines"
+          recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { get api(path_url, user) }
+
+          # The request looks the project up by path, so a lookup by id is a pipeline loading it again
+          expect(recorder).not_to load_project_by_id
+        end
+
         context 'when sorting' do
           it 'allows to sort pipelines ascending' do
             get api("#{url}?sort=asc", user)
@@ -493,6 +520,24 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
   describe 'POST /projects/:id/pipeline_schedules' do
     let(:params) { attributes_for(:ci_pipeline_schedule) }
     let(:url) { "/projects/#{project.id}/pipeline_schedules" }
+
+    context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        post api(url, developer), params: params
+        expect(response).to have_gitlab_http_status(:created)
+
+        post api(url, developer), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(json_response['message']).to eq(_('This endpoint has been requested too many times. Try again later.'))
+      end
+    end
 
     context 'authenticated user with valid permissions' do
       context 'with required parameters' do
@@ -648,6 +693,24 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
     end
 
     let(:url) { "/projects/#{project.id}/pipeline_schedules/#{pipeline_schedule.id}" }
+
+    context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      before do
+        stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        put api(url, developer), params: { cron: '1 2 3 4 *' }
+        expect(response).to have_gitlab_http_status(:ok)
+
+        put api(url, developer), params: { cron: '2 2 3 4 *' }
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(pipeline_schedule.reload.cron).to eq('1 2 3 4 *')
+      end
+    end
 
     context 'authenticated user with valid permissions' do
       it 'updates cron' do
@@ -853,6 +916,26 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
 
     let(:url) { "/projects/#{project.id}/pipeline_schedules/#{pipeline_schedule.id}/take_ownership" }
 
+    context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      let(:other_pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: developer) }
+
+      before do
+        stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        post api("/projects/#{project.id}/pipeline_schedules/#{other_pipeline_schedule.id}/take_ownership", maintainer)
+        expect(response).to have_gitlab_http_status(:created)
+
+        post api(url, maintainer)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(pipeline_schedule.reload.owner).to eq(developer)
+      end
+    end
+
     context 'as an authenticated user with valid permissions' do
       it 'updates owner' do
         expect { post api(url, maintainer) }
@@ -860,6 +943,24 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
 
         expect(response).to have_gitlab_http_status(:created)
         expect(response).to match_response_schema('pipeline_schedule')
+      end
+
+      context 'when the owner cannot be changed' do
+        before do
+          allow_next_found_instance_of(Ci::PipelineSchedule) do |schedule|
+            allow(schedule).to receive(:update) do
+              schedule.errors.add(:owner, 'cannot be changed')
+              false
+            end
+          end
+        end
+
+        it 'responds with 400 Bad Request' do
+          post api(url, maintainer)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq('owner' => ['cannot be changed'])
+        end
       end
     end
 
@@ -901,6 +1002,26 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
 
     let(:url) { "/projects/#{project.id}/pipeline_schedules/#{pipeline_schedule.id}" }
 
+    context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+      :freeze_time do
+      let(:other_pipeline_schedule) { create(:ci_pipeline_schedule, project: project, owner: developer) }
+
+      before do
+        stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+      end
+
+      it 'responds with 429 Too Many Requests on the second request', :aggregate_failures do
+        delete api("/projects/#{project.id}/pipeline_schedules/#{other_pipeline_schedule.id}", maintainer)
+        expect(response).to have_gitlab_http_status(:no_content)
+
+        delete api(url, maintainer)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(response.headers['Retry-After']).to be_present
+        expect(Ci::PipelineSchedule.exists?(pipeline_schedule.id)).to be(true)
+      end
+    end
+
     context 'authenticated user with valid permissions' do
       it 'deletes pipeline_schedule' do
         expect do
@@ -914,6 +1035,39 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
         delete api("/projects/#{project.id}/pipeline_schedules/-5", maintainer)
 
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      context 'when the schedule cannot be destroyed' do
+        before do
+          allow_next_found_instance_of(Ci::PipelineSchedule) do |schedule|
+            allow(schedule).to receive(:destroy).and_return(false)
+          end
+        end
+
+        it 'responds with 400 Bad Request', :aggregate_failures do
+          delete api(url, maintainer)
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']).to eq("400 Bad request - #{_('Failed to remove the pipeline schedule')}")
+        end
+      end
+
+      context 'when the DestroyService returns a permissions error' do
+        before do
+          failure_response = instance_double(ServiceResponse, success?: false, reason: :forbidden,
+            message: 'Permissions error message')
+
+          allow_next_instance_of(::Ci::PipelineSchedules::DestroyService) do |instance|
+            allow(instance).to receive(:execute).and_return(failure_response)
+          end
+        end
+
+        it 'returns forbidden', :aggregate_failures do
+          delete api(url, maintainer)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+          expect(json_response['message']).to eq('403 Forbidden - Permissions error message')
+        end
       end
 
       it_behaves_like '412 response' do
@@ -946,7 +1100,8 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
     end
   end
 
-  describe 'POST /projects/:id/pipeline_schedules/:pipeline_schedule_id/play' do
+  describe 'POST /projects/:id/pipeline_schedules/:pipeline_schedule_id/play', :clean_gitlab_redis_rate_limiting,
+    :clean_gitlab_redis_queues do
     let_it_be(:pipeline_schedule) { create(:ci_pipeline_schedule, project: project) }
 
     let(:url) { "/projects/#{project.id}/pipeline_schedules/#{pipeline_schedule.id}/play" }
@@ -972,6 +1127,18 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
         post api(url, developer)
 
         expect(response).to have_gitlab_http_status(:internal_server_error)
+      end
+
+      context 'when the play rate limit is exceeded', :freeze_time do
+        it 'responds with too many requests on the second play in a minute', :aggregate_failures do
+          post api(url, developer)
+          expect(response).to have_gitlab_http_status(:created)
+
+          post api(url, developer)
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(response.headers['Retry-After']).to be_present
+        end
       end
     end
 
@@ -1020,7 +1187,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
         end
 
         shared_examples 'creates pipeline_schedule_variables' do
-          it do
+          it 'creates a file variable and returns it' do
             expect do
               post api(url, api_user),
                 params: params.merge(variable_type: 'file')
@@ -1035,7 +1202,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
         end
 
         shared_examples 'fails to create pipeline_schedule_variables' do
-          it do
+          it 'returns forbidden without creating a variable' do
             post api(url, api_user),
               params: params.merge(variable_type: 'file')
 
@@ -1112,6 +1279,39 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
 
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(json_response['message']).to have_key('key')
+        end
+      end
+
+      context 'when a plan limit is exceeded' do
+        before do
+          project.update!(ci_pipeline_variables_minimum_override_role: :developer)
+        end
+
+        it 'does not create the variable when the count limit is reached' do
+          create(:ci_pipeline_schedule_variable, pipeline_schedule: pipeline_schedule)
+          project.actual_limits.update!(ci_pipeline_schedule_variables_count: 1)
+
+          expect do
+            post api(url, developer), params: params
+          end.not_to change { pipeline_schedule.variables.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['base']).to contain_exactly(
+            a_string_including('The number of pipeline schedule variables exceeds the limit of 1')
+          )
+        end
+
+        it 'does not create the variable when the value size limit is exceeded' do
+          project.actual_limits.update!(ci_variable_value_size: 1)
+
+          expect do
+            post api(url, developer), params: params
+          end.not_to change { pipeline_schedule.variables.count }
+
+          expect(response).to have_gitlab_http_status(:bad_request)
+          expect(json_response['message']['base']).to contain_exactly(
+            a_string_including("Value for variable #{params[:key]} exceeds the 1 B limit")
+          )
         end
       end
 
@@ -1317,7 +1517,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
       end
 
       shared_examples 'updates pipeline_schedule_variable' do
-        it do
+        it 'updates the variable to the new value and file type' do
           put api(url, api_user), params: params
 
           expect(response).to have_gitlab_http_status(:ok)
@@ -1328,7 +1528,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
       end
 
       shared_examples 'fails to update pipeline_schedule_variable' do
-        it do
+        it 'returns forbidden' do
           put api(url, api_user), params: params
 
           expect(response).to have_gitlab_http_status(:forbidden)
@@ -1430,7 +1630,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
 
     context 'authenticated user with valid permissions' do
       shared_examples 'deletes pipeline_schedule_variable' do
-        it do
+        it 'deletes the variable and returns accepted' do
           expect do
             delete api(url, api_user)
           end.to change { pipeline_schedule.variables.count }.by(-1)
@@ -1441,7 +1641,7 @@ RSpec.describe API::Ci::PipelineSchedules, feature_category: :continuous_integra
       end
 
       shared_examples 'fails to delete pipeline_schedule_variable' do
-        it do
+        it 'returns forbidden without deleting the variable' do
           expect do
             delete api(url, api_user)
           end.not_to change { pipeline_schedule.variables.count }

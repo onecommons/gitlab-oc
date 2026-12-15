@@ -53,7 +53,9 @@ describe('commitDiffDiscussions store', () => {
     'saveNote',
     'destroyNote',
     'toggleAwardOnNote',
-    'setPositionDiscussionsHidden',
+    'expandLineDiscussions',
+    'collapseDiscussion',
+    'expandDiscussion',
   ])('exposes %s action', (action) => {
     expect(useCommitDiffDiscussions()[action]).toEqual(expect.any(Function));
   });
@@ -105,6 +107,48 @@ describe('commitDiffDiscussions store', () => {
           expect.arrayContaining([expect.objectContaining(discussion)]),
         );
       });
+
+      it('does not add a discussion when the response has none', async () => {
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+
+        await useCommitDiffDiscussions().createNewDiscussion({ note: '/tag v1.0' });
+
+        expect(useDiscussions().discussions).toHaveLength(0);
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+
+        await expect(
+          useCommitDiffDiscussions().createNewDiscussion({ note: '/tag v1.0' }),
+        ).resolves.toEqual(status);
+      });
+
+      it('returns undefined when the response has no quick actions status', async () => {
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { discussion: { id: 'd', notes: [] } });
+
+        await expect(
+          useCommitDiffDiscussions().createNewDiscussion({ note: 'test' }),
+        ).resolves.toBeUndefined();
+      });
+    });
+
+    describe('createImageDiscussion', () => {
+      it('posts the note with its position and returns the quick actions status', async () => {
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+
+        await expect(
+          useCommitDiffDiscussions().createImageDiscussion({
+            position: { x: 1, y: 2 },
+            noteBody: '/tag v1.0',
+          }),
+        ).resolves.toEqual(status);
+        expect(JSON.parse(mockAxios.history.post[0].data)).toEqual({
+          note: { note: '/tag v1.0', position: { x: 1, y: 2 } },
+        });
+      });
     });
 
     describe('createLineDiscussion', () => {
@@ -123,6 +167,34 @@ describe('commitDiffDiscussions store', () => {
         expect(useDiscussions().discussions).toEqual(
           expect.arrayContaining([expect.objectContaining(discussion)]),
         );
+      });
+
+      it('removes the form without adding a discussion when the response has none', async () => {
+        const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+        useDiffDiscussions().discussionForms.push(formDiscussion);
+
+        await useCommitDiffDiscussions().createLineDiscussion({
+          discussion: formDiscussion,
+          noteBody: '/tag v1.0',
+        });
+
+        expect(useDiffDiscussions().discussionForms).not.toContainEqual(formDiscussion);
+        expect(useDiscussions().discussions).toHaveLength(0);
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const formDiscussion = { id: 'form-1', isForm: true, position: { old_line: 1 } };
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+        useDiffDiscussions().discussionForms.push(formDiscussion);
+
+        await expect(
+          useCommitDiffDiscussions().createLineDiscussion({
+            discussion: formDiscussion,
+            noteBody: '/tag v1.0',
+          }),
+        ).resolves.toEqual(status);
       });
 
       it.each([
@@ -184,6 +256,28 @@ describe('commitDiffDiscussions store', () => {
         });
         expect(useDiscussions().discussions[0].id).toBe('disc-1');
         expect(useDiscussions().discussions[0].notes).toHaveLength(2);
+      });
+
+      it('keeps the existing discussion when the response has none', async () => {
+        const original = { id: 'disc-1', reply_id: 'reply-1', notes: [{ id: 1 }] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: {} });
+        useDiscussions().discussions = [original];
+
+        await useCommitDiffDiscussions().replyToDiscussion(original, '/tag v1.0');
+
+        expect(useDiscussions().discussions).toHaveLength(1);
+        expect(useDiscussions().discussions[0].notes).toHaveLength(1);
+      });
+
+      it('returns the quick actions status from the response', async () => {
+        const original = { id: 'disc-1', reply_id: 'reply-1', notes: [{ id: 1 }] };
+        const status = { messages: ['Tagged this commit to v1.0.'] };
+        mockAxios.onPost(endpoint).reply(HTTP_STATUS_OK, { quick_actions_status: status });
+        useDiscussions().discussions = [original];
+
+        await expect(
+          useCommitDiffDiscussions().replyToDiscussion(original, '/tag v1.0'),
+        ).resolves.toEqual(status);
       });
     });
 

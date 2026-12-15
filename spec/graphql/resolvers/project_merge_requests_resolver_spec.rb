@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Resolvers::ProjectMergeRequestsResolver do
+RSpec.describe Resolvers::ProjectMergeRequestsResolver, feature_category: :code_review_workflow do
   include GraphqlHelpers
 
   let_it_be_with_reload(:project) { create(:project, :repository) }
@@ -151,7 +151,7 @@ RSpec.describe Resolvers::ProjectMergeRequestsResolver do
 
   context 'with negated params' do
     context 'with negated assignee username' do
-      it do
+      it 'excludes merge requests assigned to that user' do
         result = resolve_mr(project, not: { assignee_usernames: [other_user.username] })
 
         expect(result).to contain_exactly(merge_request2)
@@ -159,7 +159,7 @@ RSpec.describe Resolvers::ProjectMergeRequestsResolver do
     end
 
     context 'with negated reviewer username' do
-      it do
+      it 'excludes merge requests with that user as a reviewer' do
         result = resolve_mr(project, not: { reviewer_username: reviewer.username })
 
         expect(result).to contain_exactly(merge_request2)
@@ -182,7 +182,7 @@ RSpec.describe Resolvers::ProjectMergeRequestsResolver do
         merge_request3.merge_request_reviewers.update_all(state: :requested_changes)
       end
 
-      it do
+      it 'returns only the merge request whose reviewer has not requested changes' do
         result = resolve_mr(project, not: { review_states: ['REQUESTED_CHANGES'] })
 
         expect(result).to contain_exactly(merge_request)

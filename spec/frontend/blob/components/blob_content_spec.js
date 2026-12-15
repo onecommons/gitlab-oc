@@ -7,7 +7,7 @@ import {
   BLOB_RENDER_EVENT_SHOW_SOURCE,
   BLOB_RENDER_ERRORS,
 } from '~/blob/components/constants';
-import { RichViewer, SimpleViewer } from '~/vue_shared/components/blob_viewers';
+import { RichViewer, SimpleViewer } from '~/blob/components/blob_viewers';
 import {
   Blob,
   RichViewerMock,
@@ -55,6 +55,15 @@ describe('Blob Content component', () => {
     it('passes isSnippet prop to the viewer', () => {
       createComponent({ isSnippet: true }, RichViewerMock);
       expect(wrapper.findComponent(RichViewer).props('isSnippet')).toBe(true);
+    });
+
+    it.each([true, false])('passes isSnippet=%s to the error component', (isSnippet) => {
+      createComponent(
+        { isSnippet },
+        { ...SimpleViewerMock, renderError: BLOB_RENDER_ERRORS.REASONS.COLLAPSED.id },
+      );
+
+      expect(wrapper.findComponent(BlobContentError).props('isSnippet')).toBe(isSnippet);
     });
 
     it.each`

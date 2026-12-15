@@ -23,6 +23,7 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
       'CI_MERGE_REQUEST_EVENT_TYPE' => 'merged_result',
       'CI_MERGE_REQUEST_DIFF_BASE_SHA' => 'base123sha456',
       'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA' => 'source123sha789',
+      'CI_MERGE_REQUEST_LABELS' => 'backend,pipeline:skip-undercoverage',
       'CI_COMMIT_REF_NAME' => 'my-feature-branch',
       'CI_SERVER_HOST' => 'gitlab.com'
     }
@@ -49,7 +50,8 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
   before do
     stub_env(required_env)
 
-    allow(Open3).to receive(:capture2e).with("git", "fetch", "origin", "base123sha456", "--depth=1")
+    allow(Open3).to receive(:capture2e)
+      .with("git", "fetch", "origin", "base123sha456", "--depth=1", "--filter=blob:none")
       .and_return(["", instance_double(Process::Status, success?: true)])
 
     allow(Open3).to receive(:capture2e).with("git", "diff", "--numstat", "base123sha456..source123sha789")
@@ -78,10 +80,12 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
         'commit_metrics',
         [hash_including(
           commit_sha: 'abc123def456',
+          source_sha: 'source123sha789',
           project_id: 278964,
           project_path: 'gitlab-org/gitlab',
           pipeline_id: 99,
           mr_iid: 42,
+          mr_labels: %w[backend pipeline:skip-undercoverage],
           ref: 'my-feature-branch',
           message: 'Fix user model',
           author_name: 'John Doe',
@@ -124,6 +128,21 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
       expect(exporter.execute).to be(true)
     end
 
+    context 'when the merge request has no labels' do
+      before do
+        stub_env('CI_MERGE_REQUEST_LABELS' => nil)
+      end
+
+      it 'exports an empty label list' do
+        exporter.execute
+
+        expect(clickhouse_client).to have_received(:insert_json_data).with(
+          'commit_metrics',
+          [hash_including(mr_labels: [])]
+        )
+      end
+    end
+
     context 'when a required env var is missing' do
       before do
         stub_env('CI_MERGE_REQUEST_IID' => '')
@@ -149,7 +168,7 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
     end
 
     include_examples 'returns false on git failure', 'git fetch fails',
-      "git", "fetch", "origin", "base123sha456", "--depth=1"
+      "git", "fetch", "origin", "base123sha456", "--depth=1", "--filter=blob:none"
 
     include_examples 'returns false on git failure', 'git diff --numstat fails',
       "git", "diff", "--numstat", "base123sha456..source123sha789"
@@ -177,7 +196,8 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
           'CI_MERGE_REQUEST_SOURCE_BRANCH_SHA' => ''
         )
 
-        allow(Open3).to receive(:capture2e).with("git", "fetch", "origin", "base123sha456", "--depth=1")
+        allow(Open3).to receive(:capture2e)
+          .with("git", "fetch", "origin", "base123sha456", "--depth=1", "--filter=blob:none")
           .and_return(["", instance_double(Process::Status, success?: true)])
 
         allow(Open3).to receive(:capture2e).with("git", "diff", "--numstat", "base123sha456..abc123def456")
@@ -196,6 +216,10 @@ RSpec.describe Tooling::DiffStatsExporter, feature_category: :tooling do
         expect(Open3).to have_received(:capture2e).with("git", "diff", "--numstat", "base123sha456..abc123def456")
         expect(Open3).to have_received(:capture2e).with("git", "log", "-1", "abc123def456",
           "--format=#{described_class::GIT_LOG_FORMAT}")
+        expect(clickhouse_client).to have_received(:insert_json_data).with(
+          'commit_metrics',
+          [hash_including(commit_sha: 'abc123def456', source_sha: 'abc123def456')]
+        )
       end
     end
 

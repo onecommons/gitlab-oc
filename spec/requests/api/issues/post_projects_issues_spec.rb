@@ -228,6 +228,22 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
       expect(json_response['confidential']).to be_falsy
       expect(json_response['assignee']['name']).to eq(user2.name)
       expect(json_response['assignees'].first['name']).to eq(user2.name)
+      expect(json_response['lock_version']).to be_an(Integer)
+    end
+
+    context 'when creating an issue with labels past the work item labels limit' do
+      before do
+        stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+      end
+
+      it 'returns 400 and does not create the issue', :aggregate_failures do
+        expect do
+          post api("/projects/#{project.id}/issues", user), params: { title: 'new issue', labels: 'one, two' }
+        end.not_to change { Issue.count }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response['message']).to include('Cannot add more than 1 labels')
+      end
     end
 
     it 'creates a new project issue with labels param as array' do
@@ -543,7 +559,7 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
 
     before do
       expect_next_instance_of(Issue) do |instance|
-        expect(instance).to receive(:check_for_spam).with(user: user, action: :create).and_call_original
+        expect(instance).to receive(:check_for_spam).with(user: user, action: :create, skip_rate_limit: false).and_call_original
       end
 
       expect_next_instance_of(Spam::AkismetService) do |akismet_service|
@@ -620,6 +636,68 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
 
         expect(response).to have_gitlab_http_status(:created)
         expect(json_response['project_id']).to eq(target_project.id)
+      end
+
+      context 'when the user reaches the work item move limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(work_item_move_limit: 1)
+        end
+
+        it 'returns 429 and keeps the issue in place' do
+          other_issue = create(:issue, project: project)
+
+          post api("/projects/#{project.id}/issues/#{other_issue.iid}/move", user), params: { to_project_id: target_project.id }
+          expect(response).to have_gitlab_http_status(:created)
+
+          post api(path, user), params: { to_project_id: target_project.id }
+
+          expect(response).to have_gitlab_http_status(:too_many_requests)
+          expect(json_response['message']['error'])
+            .to eq('This endpoint has been requested too many times. Try again later.')
+          expect(issue.reload.project).to eq(project)
+        end
+
+        it 'does not throttle another user' do
+          other_user = create(:user, reporter_of: project, maintainer_of: target_project)
+          other_issue = create(:issue, project: project)
+
+          post api(path, user), params: { to_project_id: target_project.id }
+          post api("/projects/#{project.id}/issues/#{other_issue.iid}/move", other_user),
+            params: { to_project_id: target_project.id }
+
+          expect(response).to have_gitlab_http_status(:created)
+        end
+      end
+
+      context 'when the author explicitly unsubscribed from the issue' do
+        before do
+          issue.unsubscribe(user, project)
+        end
+
+        it 'returns the destination issue subscription state' do
+          expect(issue.participant?(user)).to be(true)
+          expect(issue.subscribed?(user, project)).to be(false)
+
+          post api(path, user), params: { to_project_id: target_project.id }
+
+          expect(response).to have_gitlab_http_status(:created)
+          move_response = json_response.deep_dup
+          moved_issue = issue.reload.moved_to
+          moved_subscription = moved_issue.subscriptions.find_by!(user: user)
+
+          expect(move_response).to include(
+            'id' => moved_issue.id,
+            'project_id' => target_project.id,
+            'subscribed' => false
+          )
+          expect(moved_issue.participant?(user)).to be(true)
+          expect(moved_subscription).to have_attributes(project_id: target_project.id, subscribed: false)
+
+          get api("/projects/#{target_project.id}/issues/#{moved_issue.iid}", user)
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(json_response).to include('project_id' => target_project.id, 'subscribed' => false)
+        end
       end
 
       context 'when source and target projects are the same' do
@@ -737,6 +815,33 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
         context 'when the user can admin the target project' do
           it_behaves_like 'clones the issue' do
             let(:target_project) { valid_target_project }
+          end
+
+          context 'when the user reaches the work item move limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+            before do
+              stub_application_setting(work_item_move_limit: 1)
+            end
+
+            it 'returns 429 and does not clone the issue' do
+              post_clone_issue(user, issue, valid_target_project)
+              expect(response).to have_gitlab_http_status(:created)
+
+              expect { post_clone_issue(user, issue, valid_target_project) }
+                .not_to change { valid_target_project.issues.count }
+
+              expect(response).to have_gitlab_http_status(:too_many_requests)
+              expect(json_response['message']['error'])
+                .to eq('This endpoint has been requested too many times. Try again later.')
+            end
+
+            it 'does not throttle another user' do
+              other_user = create(:user, reporter_of: project, maintainer_of: valid_target_project)
+
+              post_clone_issue(user, issue, valid_target_project)
+              post_clone_issue(other_user, issue, valid_target_project)
+
+              expect(response).to have_gitlab_http_status(:created)
+            end
           end
 
           context 'when target project is the same source project' do
@@ -922,5 +1027,60 @@ RSpec.describe API::Issues, :aggregate_failures, feature_category: :team_plannin
   def post_clone_issue(current_user, issue, target_project)
     post api("/projects/#{issue.project.id}/issues/#{issue.iid}/clone", current_user),
       params: { to_project_id: target_project.id }
+  end
+
+  describe 'MCP tool input schemas', feature_category: :mcp_server do
+    it 'locks the full input schema of create_issue', unless: Gitlab.ee? do
+      expect(Mcp::Tools::Manager.new.get_tool(name: 'create_issue').input_schema).to eq({
+        type: 'object',
+        properties: {
+          'id' => {
+            type: 'string',
+            description: 'ID or URL-encoded path of the project.'
+          },
+          'title' => {
+            type: 'string',
+            description: 'Title of the issue.'
+          },
+          'description' => {
+            type: 'string',
+            description: 'Description of the issue. Limited to 1,048,576 characters.'
+          },
+          'assignee_ids' => {
+            type: 'array',
+            items: {
+              type: 'integer'
+            },
+            description: 'IDs of the users to assign to the issue. Set to `0` or leave empty to unassign all ' \
+              'assignees. Assigning more than one user is Premium and Ultimate only.'
+          },
+          'milestone_id' => {
+            type: 'integer',
+            description: 'Global ID of a milestone to assign to the issue. Set to `0` or leave empty to unassign the ' \
+              'milestone. To find the ID, retrieve an issue that has the milestone assigned and use its ' \
+              '`milestone.id` value.'
+          },
+          'milestone' => {
+            type: 'string',
+            description: 'The title of a project or ancestor-group milestone to assign the issue to. The title is ' \
+              'matched exactly and is case-sensitive.'
+          },
+          'labels' => {
+            type: 'string',
+            description: 'Comma-separated list of label names. `None` means no labels are assigned. `Any` means at ' \
+              'least one label is assigned. `No+Label` (deprecated) means no labels are assigned. Set to an empty ' \
+              'string to unassign all labels. If a label does not already exist, this creates a new project label ' \
+              'and assigns it to the issue. Predefined names are case-insensitive. An issue cannot have more than ' \
+              '100 labels.'
+          },
+          'confidential' => {
+            type: 'boolean',
+            description: 'If `true`, the issue is confidential. If not set, a new issue is not confidential.'
+          }
+        },
+        required: %w[id title],
+        additionalProperties: false
+      })
+    end
   end
 end

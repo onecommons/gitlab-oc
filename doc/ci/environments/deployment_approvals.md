@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Require approvals prior to deploying to a Protected Environment
 title: Deployment approvals
 ---
@@ -100,10 +100,10 @@ A GitLab administrator can approve or reject all deployments.
 
 To allow self-approval of a deployment job:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Settings** > **CI/CD**.
-1. Expand **Protected environments**.
-1. From the **Approval options**, select the **Allow pipeline triggerer to approve deployment** checkbox.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Settings" >}} > {{< ui text="CI/CD" >}}.
+1. Expand {{< ui text="Protected environments" >}}.
+1. From the {{< ui text="Approval options" >}}, select the {{< ui text="DeploymentApprovals|Allow pipeline triggerer to approve deployment." >}} checkbox.
 
 ## Approve or reject a deployment
 
@@ -118,12 +118,12 @@ Prerequisites:
 
 To approve or reject a deployment:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. Select the environment's name.
 1. Find the deployment and select its **Status badge**.
 1. Optional. Add a comment which describes your reason for approving or rejecting the deployment.
-1. Select **Approve** or **Reject**.
+1. Select {{< ui text="Deployment|Approve deployment" >}} or {{< ui text="Deployment|Reject" >}}.
 
 You can also [use the API](../../api/deployments.md#approve-or-reject-a-deployment).
 
@@ -145,8 +145,8 @@ granted.
 
 To view the approval details of a deployment:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. Select the environment's name.
 1. Find the deployment and select its **Status badge**.
 
@@ -163,8 +163,8 @@ Review the status of your deployments, including whether a deployment is blocked
 
 To view your deployments:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Operate** > **Environments**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Operate" >}} > {{< ui text="Environments" >}}.
 1. Select the environment being deployed to.
 
 A deployment with the **blocked** label is blocked.

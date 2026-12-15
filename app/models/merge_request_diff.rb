@@ -4,7 +4,6 @@ class MergeRequestDiff < ApplicationRecord
   include Sortable
   include Importable
   include ManualInverseAssociation
-  include EachBatch
   include Gitlab::Utils::StrongMemoize
   include BulkInsertableAssociations
   include ShaAttribute
@@ -40,7 +39,7 @@ class MergeRequestDiff < ApplicationRecord
   has_many :merge_request_diff_commits, ->(diff) {
     scope = order(:merge_request_diff_id, :relative_order)
 
-    if diff.project_id && MergeRequestDiffCommit.project_id_pruning_enabled?(diff.project_id)
+    if diff.project_id && MergeRequestDiffCommit.read_new_commits_table?(diff.project_id)
       scope = scope.where(project_id: diff.project_id)
     end
 
@@ -88,15 +87,9 @@ class MergeRequestDiff < ApplicationRecord
   scope :with_files, -> { without_states(:without_files, :empty) }
   scope :viewable, -> { without_state(:empty) }
   scope :by_head_commit_sha, ->(sha) { where(head_commit_sha: sha) }
+  scope :not_by_head_commit_sha, ->(sha) { where.not(head_commit_sha: sha) }
 
   scope :by_commit_sha, ->(target_project_id, sha) do
-    if Feature.enabled?(:commit_sha_scope_logger, type: :ops) # rubocop:disable Gitlab/FeatureFlagWithoutActor  -- TODO: No actor needed
-      Gitlab::AppLogger.info(
-        event: 'merge_request_diff_by_commit_sha_call',
-        message: "MergeRequestDiff.by_commit_sha called via #{caller_locations.reject { |line| line.path.include?('/gems/') }.first}"
-      )
-    end
-
     # Need to serialize the SHAs when querying `merge_request_commits_metadata`
     # table as `sha` column is binary and AR is not automatically serializing the SHA
     # in this case.
@@ -118,13 +111,11 @@ class MergeRequestDiff < ApplicationRecord
                        ).where(merge_request_commits_metadata: { sha: serialized_shas })
 
     if project_ids_list.all? { |id| MergeRequestDiffCommit.read_new_commits_table?(id) }
-      if project_ids_list.all? { |id| MergeRequestDiffCommit.project_id_pruning_enabled?(id) }
-        # `merge_request_diff_commits` is partitioned by `project_id` on the new table;
-        metadata_query = metadata_query.where(merge_request_diff_commits: { project_id: project_ids_list })
-      end
+      # `merge_request_diff_commits` is partitioned by `project_id` on the new table
+      metadata_query = metadata_query.where(merge_request_diff_commits: { project_id: project_ids_list })
 
       # `from_union` wraps the result in `FROM (...) merge_request_diffs`, which preserves
-      # outer chain context like the `EXISTS` correlation in `MergeRequest.by_commit_sha`.
+      # outer chain context like the `by_project_id` filter in `Projects::CleanupService`.
       next from_union([metadata_query]).reorder(nil)
     end
 
@@ -144,47 +135,6 @@ class MergeRequestDiff < ApplicationRecord
 
   scope :files_in_database, -> do
     where(stored_externally: [false, nil]).where(arel_table[:files_count].gt(0))
-  end
-
-  scope :not_latest_diffs, -> do
-    merge_requests = MergeRequest.arel_table
-    mr_diffs = arel_table
-
-    join_condition = merge_requests[:id].eq(mr_diffs[:merge_request_id])
-      .and(mr_diffs[:id].not_eq(merge_requests[:latest_merge_request_diff_id]))
-      .and(mr_diffs[:diff_type].eq(diff_types[:regular]))
-
-    arel_join = mr_diffs.join(merge_requests).on(join_condition)
-    joins(arel_join.join_sources)
-  end
-
-  scope :old_merged_diffs, ->(before) do
-    merge_requests = MergeRequest.arel_table
-    mr_metrics = MergeRequest::Metrics.arel_table
-    mr_diffs = arel_table
-
-    mr_join = mr_diffs
-      .join(merge_requests)
-      .on(mr_diffs[:merge_request_id].eq(merge_requests[:id]))
-
-    metrics_join_condition = mr_diffs[:merge_request_id]
-      .eq(mr_metrics[:merge_request_id])
-      .and(mr_metrics[:merged_at].not_eq(nil))
-
-    metrics_join = mr_diffs.join(mr_metrics).on(metrics_join_condition)
-
-    condition = MergeRequest.arel_table[:state_id].eq(MergeRequest.available_states[:merged])
-      .and(MergeRequest::Metrics.arel_table[:merged_at].lteq(before))
-      .and(MergeRequest::Metrics.arel_table[:merged_at].not_eq(nil))
-
-    joins(metrics_join.join_sources, mr_join.join_sources).where(condition)
-  end
-
-  scope :old_closed_diffs, ->(before) do
-    condition = MergeRequest.arel_table[:state_id].eq(MergeRequest.available_states[:closed])
-      .and(MergeRequest::Metrics.arel_table[:latest_closed_at].lteq(before))
-
-    joins(merge_request: :metrics).where(condition)
   end
 
   # This scope uses LATERAL JOIN to find the most recent MR diff association for the given merge requests.
@@ -234,24 +184,83 @@ class MergeRequestDiff < ApplicationRecord
       # Outdated is too complex to be a single SQL query, so split into three
       before = EXTERNAL_DIFF_CUTOFF.ago
 
-      ids = files_in_database
-        .old_merged_diffs(before)
-        .limit(limit)
-        .pluck(:id)
+      ids = old_merged_diff_ids(before, limit)
 
       return ids if ids.size >= limit
 
-      ids += files_in_database
-        .old_closed_diffs(before)
-        .limit(limit - ids.size)
-        .pluck(:id)
+      ids += old_closed_diff_ids(before, limit - ids.size)
 
       return ids if ids.size >= limit
 
-      ids + files_in_database
-        .not_latest_diffs
-        .limit(limit - ids.size)
-        .pluck(:id)
+      ids + not_latest_diff_ids(limit - ids.size)
+    end
+
+    private
+
+    # The diff tables are moving to their own database, so the merge request
+    # state in `merge_requests` / `merge_request_metrics` can no longer be
+    # resolved by a join: https://gitlab.com/groups/gitlab-org/-/work_items/23182
+    def old_merged_diff_ids(before, limit)
+      merged_at = MergeRequest::Metrics.arel_table[:merged_at]
+
+      batched_outdated_diff_ids(limit) do |batch|
+        pairs = batch.pluck(:id, :merge_request_id)
+
+        merge_request_ids = MergeRequest
+          .with_state(:merged)
+          .id_in(pairs.map(&:last).uniq)
+          .joins(:metrics)
+          .where(merged_at.lteq(before))
+          .ids.to_set
+
+        pairs.filter_map { |diff_id, mr_id| diff_id if merge_request_ids.include?(mr_id) }
+      end
+    end
+
+    def old_closed_diff_ids(before, limit)
+      latest_closed_at = MergeRequest::Metrics.arel_table[:latest_closed_at]
+
+      batched_outdated_diff_ids(limit) do |batch|
+        pairs = batch.pluck(:id, :merge_request_id)
+
+        merge_request_ids = MergeRequest
+          .with_state(:closed)
+          .id_in(pairs.map(&:last).uniq)
+          .joins(:metrics)
+          .where(latest_closed_at.lteq(before))
+          .ids.to_set
+
+        pairs.filter_map { |diff_id, mr_id| diff_id if merge_request_ids.include?(mr_id) }
+      end
+    end
+
+    def not_latest_diff_ids(limit)
+      batched_outdated_diff_ids(limit) do |batch|
+        pairs = batch.regular.pluck(:id, :merge_request_id)
+
+        latest_diff_ids = MergeRequest
+          .id_in(pairs.map(&:last).uniq)
+          .pluck(:id, :latest_merge_request_diff_id)
+          .to_h
+
+        # A NULL `latest_merge_request_diff_id` never satisfied the former
+        # SQL `!=` join condition, so skip those merge requests here too
+        pairs.filter_map do |diff_id, mr_id|
+          diff_id if latest_diff_ids[mr_id] && latest_diff_ids[mr_id] != diff_id
+        end
+      end
+    end
+
+    def batched_outdated_diff_ids(limit)
+      ids = []
+
+      files_in_database.each_batch(of: BATCH_SIZE) do |batch|
+        ids.concat(yield(batch))
+
+        break if ids.size >= limit
+      end
+
+      ids.take(limit)
     end
   end
 
@@ -264,25 +273,25 @@ class MergeRequestDiff < ApplicationRecord
   # It allows you to override variables like head_commit_sha before getting diff.
   after_create :save_git_content, unless: :importing?
   after_create_commit :enqueue_keep_around_commits, unless: :importing?
-  after_create_commit :set_patch_id_sha, unless: :importing?
+  after_create_commit :set_patch_id_sha, unless: [:importing?, :merge_head?]
   after_create_commit :set_as_latest_diff, unless: :importing?
   after_create_commit :trigger_diff_generated_subscription, unless: :importing?
 
   after_save :update_external_diff_store
-  after_save :set_count_columns
+  after_save :set_count_columns, unless: :count_columns_assigned?
+  after_commit :clear_count_columns_assigned
+  after_rollback :clear_count_columns_assigned
 
   def self.find_by_diff_refs(diff_refs)
     find_by(start_commit_sha: diff_refs.start_sha, head_commit_sha: diff_refs.head_sha, base_commit_sha: diff_refs.base_sha)
   end
 
-  # Batched counterpart to #includes_any_commits?: the Set of `merge_request_diffs.id`
-  # values containing at least one of `shas`. Resolving the shas once and matching
-  # every diff in the same query makes the cost independent of the diff count,
-  # instead of re-serializing the whole sha list once per diff per BATCH_SIZE chunk.
+  # The Set of `merge_request_diffs.id` values containing at least one of `shas`.
+  # Resolving the shas once and matching every diff in the same query keeps the
+  # cost independent of the diff count.
   #
-  # The two-step fallback must stay in step with #includes_any_commits?: while
-  # mr_diff_commits_read_new_table is not the read source, a commit may exist only
-  # on merge_request_diff_commits.sha.
+  # While mr_diff_commits_read_new_table is not the read source, a commit may
+  # exist only on merge_request_diff_commits.sha, hence the two-step fallback.
   def self.ids_including_any_commits(diff_ids, shas, project:)
     matched = Set.new
     return matched if diff_ids.blank? || shas.blank?
@@ -318,7 +327,7 @@ class MergeRequestDiff < ApplicationRecord
     relation = MergeRequestDiffCommit
       .where(merge_request_diff_id: diff_ids, merge_request_commits_metadata_id: metadata_ids)
 
-    relation = relation.where(project_id: project.id) if MergeRequestDiffCommit.project_id_pruning_enabled?(project.id)
+    relation = relation.where(project_id: project.id) if MergeRequestDiffCommit.read_new_commits_table?(project.id)
 
     # `distinct` gives a row per diff, not per matching commit, so the limit cannot
     # truncate: the distinct count never exceeds the candidates.
@@ -348,6 +357,8 @@ class MergeRequestDiff < ApplicationRecord
     compare_diffs_preloaded
 
     eager_load_diff_collection
+    store_external_diff_before_save
+    build_diff_file_rows_before_save
   end
 
   # Collect information about commits and diff from repository
@@ -355,15 +366,24 @@ class MergeRequestDiff < ApplicationRecord
   def save_git_content
     ensure_commit_shas
 
-    save_commits
-    save_diffs
+    commits_count = save_commits
+    files_count = save_diffs
+    assign_count_columns(commits_count, files_count)
 
-    # Another set of `after_save` hooks will be called here when we update the record
-    save
+    # Another set of `after_save` hooks will be called here when we update the record.
+    # If it fails, the outer `after_save` writes the counts as before.
+    clear_count_columns_assigned unless save
+
+    loaded_merge_request = association(:merge_request).target
+
     # We need to reset so that dirty tracking is reset when running the original set
     # of `after_save` hooks that come after this `after_create` hook. Otherwise, the
     # hooks that run when an attribute was changed are run twice.
     reset
+
+    # `reset` drops the association cache too. Putting the merge request back spares the
+    # `after_create_commit` hooks a re-select of it, its target project and its route.
+    association(:merge_request).target = loaded_merge_request
   end
 
   def set_patch_id_sha
@@ -372,7 +392,8 @@ class MergeRequestDiff < ApplicationRecord
 
     patch_id_sha = project.repository&.get_patch_id(
       base_commit_sha,
-      head_commit_sha
+      head_commit_sha,
+      whole_diff_hash: true
     )
 
     update_column(:patch_id_sha, patch_id_sha)
@@ -394,8 +415,8 @@ class MergeRequestDiff < ApplicationRecord
     return if merge_head?
 
     MergeRequest
-      .where('id = ? AND COALESCE(latest_merge_request_diff_id, 0) < ?', self.merge_request_id, self.id)
-      .update_all(latest_merge_request_diff_id: self.id)
+      .where('id = ? AND COALESCE(latest_merge_request_diff_id, 0) < ?', merge_request_id, id)
+      .update_all(latest_merge_request_diff_id: id)
   end
 
   def trigger_diff_generated_subscription
@@ -473,6 +494,19 @@ class MergeRequestDiff < ApplicationRecord
     end
   end
 
+  # Loads one window of commits from Gitaly, in stored order. The window is cut before the
+  # metadata join so deep offsets do not join every skipped row. A commit missing from Gitaly
+  # is nil, so every commit keeps its position in the window.
+  def commits_window(offset:, limit:)
+    window = MergeRequestDiffCommit.from(
+      merge_request_diff_commits.offset(offset).limit(limit), MergeRequestDiffCommit.table_name
+    )
+    shas = window.commit_shas_from_metadata(project_id: project.id, limit: nil)
+    commits = Commit.decorate(Gitlab::Git::Commit.batch_by_oid(repository, shas), project).index_by(&:id)
+
+    commits.values_at(*shas)
+  end
+
   def last_commit_sha
     commit_shas(limit: 1).first
   end
@@ -528,19 +562,6 @@ class MergeRequestDiff < ApplicationRecord
     return sorted_diff_commits.map { |dc| dc.merge_request_commits_metadata.sha } if read_new_commits_table?
 
     sorted_diff_commits.map(&:sha)
-  end
-
-  def includes_any_commits?(shas)
-    return false if shas.blank?
-
-    # when the number of shas is huge (1000+) we don't want
-    # to pass them all as an SQL param, let's pass them in batches
-    shas.each_slice(BATCH_SIZE).any? do |batched_shas|
-      next true if metadata_sha_exists?(batched_shas)
-      next false if read_new_commits_table?
-
-      merge_request_diff_commits.where(sha: batched_shas).exists?
-    end
   end
 
   def diff_refs=(new_diff_refs)
@@ -619,7 +640,8 @@ class MergeRequestDiff < ApplicationRecord
 
   def diffs_for_streaming_by_changed_paths(diff_options = {}, &)
     offset = diff_options[:offset_index].to_i || 0
-    repository.diffs_by_changed_paths(diff_refs, offset, &)
+    # Match the order of the file tree and first diffs slice, which use sorted MR diff files
+    repository.diffs_by_changed_paths(diff_refs, offset, sorted: true, &)
   end
 
   def diffs_in_batch(batch_page, batch_size, diff_options:)
@@ -666,8 +688,9 @@ class MergeRequestDiff < ApplicationRecord
       )
 
       if comparison
+        # The raw diffs carry the paths and modes this needs, without rendering the files.
         diff_options.merge!(
-          generated_files: comparison.generated_files(diffs: collection.diff_files),
+          generated_files: comparison.generated_files(diffs: collection.diffs),
           paths: collection.diff_paths,
           page: collection.current_page,
           per_page: collection.limit_value,
@@ -690,7 +713,13 @@ class MergeRequestDiff < ApplicationRecord
         comparison.diffs(diff_options)
       else
         reorder_diff_files!
-        diffs_collection(diff_options)
+        collection = diffs_collection(diff_options)
+        next collection unless diff_options&.dig(:fallback_on_overflow) && overflow?
+
+        paths = diff_options[:paths]
+        next collection unless paths.present? && paths.all?(&:present?) && collection.diffs.empty?
+
+        comparison_for_diff_refs&.diffs(diff_options.merge(include_stats: false)) || collection
       end
     end
   end
@@ -717,7 +746,7 @@ class MergeRequestDiff < ApplicationRecord
   end
 
   def latest?
-    self.id == merge_request.latest_merge_request_diff_id
+    id == merge_request.latest_merge_request_diff_id
   end
 
   def modified_paths(fallback_on_overflow: false)
@@ -777,7 +806,7 @@ class MergeRequestDiff < ApplicationRecord
     # Perform carrierwave activity before entering the database transaction.
     # This is safe as until the `external_diff_store` column is changed, we will
     # continue to consult the in-database content.
-    self.external_diff.store!
+    external_diff.store!
 
     transaction do
       MergeRequestDiffFile.where(merge_request_diff_id: id).delete_all
@@ -843,9 +872,9 @@ class MergeRequestDiff < ApplicationRecord
   end
 
   def read_new_commits_table?
-    return false unless merge_request&.target_project
+    return false unless project_id
 
-    Feature.enabled?(:mr_diff_commits_read_new_table, merge_request.target_project)
+    MergeRequestDiffCommit.read_new_commits_table?(project_id)
   end
   strong_memoize_attr :read_new_commits_table?
 
@@ -899,7 +928,9 @@ class MergeRequestDiff < ApplicationRecord
   def build_external_merge_request_diff_files(rows)
     tempfile = build_external_diff_tempfile(rows)
 
-    self.external_diff = tempfile
+    # A new record has no id yet, so the object name can't depend on it.
+    # Reads resolve the object from the stored `external_diff` identifier.
+    self.external_diff = { tempfile: tempfile, filename: "diff-#{id || SecureRandom.uuid}" }
     self.stored_externally = true
 
     rows
@@ -907,11 +938,37 @@ class MergeRequestDiff < ApplicationRecord
     tempfile&.unlink
   end
 
-  def create_merge_request_diff_files(rows)
-    rows = build_external_merge_request_diff_files(rows) if use_external_diff?
+  def merge_request_diff_file_rows
+    strong_memoize(:merge_request_diff_file_rows) do
+      rows = build_merge_request_diff_files(compare_diffs_preloaded)
+      rows = build_external_merge_request_diff_files(rows) if use_external_diff?
+      rows
+    end
+  end
 
-    # Faster inserts
-    ApplicationRecord.legacy_bulk_insert('merge_request_diff_files', rows) # rubocop:disable Gitlab/BulkInsert
+  # Uploads the external diff before the caller opens the save! transaction,
+  # so the object storage round trip doesn't hold a connection idle in
+  # transaction.
+  def store_external_diff_before_save
+    ensure_project_id
+    return unless new_record? && use_external_diff?
+    return if compare.commits.empty? || compare_diffs_preloaded.empty?
+
+    merge_request_diff_file_rows
+    external_diff.store!
+    self.external_diff_store = external_diff.object_store
+  end
+
+  # Builds the diff file rows before the caller opens the save! transaction, so
+  # converting every diff doesn't hold the transaction idle. External diffs are
+  # built by store_external_diff_before_save.
+  def build_diff_file_rows_before_save
+    ensure_project_id
+    return unless new_record?
+    return if use_external_diff?
+    return if compare.commits.empty? || compare_diffs_preloaded.blank?
+
+    merge_request_diff_file_rows
   end
 
   def build_external_diff_tempfile(rows)
@@ -932,9 +989,9 @@ class MergeRequestDiff < ApplicationRecord
     sort_diffs(diffs).map.with_index do |diff, index|
       diff_hash = diff.to_hash.merge(
         binary: false,
-        merge_request_diff_id: self.id,
+        merge_request_diff_id: id,
         relative_order: index,
-        project_id: self.project_id
+        project_id: project_id
       )
 
       diff_hash[:new_path] = diff.new_path == diff.old_path ? nil : diff.new_path
@@ -961,13 +1018,13 @@ class MergeRequestDiff < ApplicationRecord
     # Can be read as: fetch the persisted diffs if yielded without the
     # Compare object.
     return yield unless without_files? || diff_options[:ignore_whitespace_change]
-    return yield unless diff_refs&.complete?
 
-    comparison = diff_refs.compare_in(repository.project)
+    yield(comparison_for_diff_refs)
+  end
 
-    return yield unless comparison
-
-    yield(comparison)
+  def comparison_for_diff_refs
+    refs = diff_refs
+    refs.compare_in(repository.project) if refs&.complete?
   end
 
   def use_external_diff?
@@ -1001,7 +1058,7 @@ class MergeRequestDiff < ApplicationRecord
       .limit(1)
       .pick(:latest_merge_request_diff_id)
 
-    latest_id && self.id < latest_id
+    latest_id && id && id < latest_id
   end
 
   def load_diffs(options)
@@ -1014,7 +1071,9 @@ class MergeRequestDiff < ApplicationRecord
         collection = collection.where('old_path IN (?) OR new_path IN (?)', paths, paths)
       end
 
-      Gitlab::Git::DiffCollection.new(collection.map(&:to_hash), options)
+      Gitlab::Git::DiffCollection.new(
+        collection.map(&:to_hash), options.merge(skip_charset_detection: true)
+      )
     end
   end
 
@@ -1035,8 +1094,10 @@ class MergeRequestDiff < ApplicationRecord
       .new(merge_request.target_project, commits, merge_request.target_branch, page: page.to_i, per_page: limit, count: commits_count)
   end
 
+  # @return [Integer] the number of diff file rows inserted
   def save_diffs
     new_attributes = {}
+    files_count = 0
 
     if compare.commits.empty?
       new_attributes[:state] = :empty
@@ -1047,8 +1108,11 @@ class MergeRequestDiff < ApplicationRecord
       if diff_collection.any?
         new_attributes[:state] = :collected
 
-        rows = build_merge_request_diff_files(diff_collection)
-        create_merge_request_diff_files(rows)
+        rows = merge_request_diff_file_rows.each { |row| row[:merge_request_diff_id] = id }
+        # Faster inserts
+        ApplicationRecord.legacy_bulk_insert('merge_request_diff_files', rows) # rubocop:disable Gitlab/BulkInsert
+        files_count = rows.size
+        clear_memoization(:merge_request_diff_file_rows)
         new_attributes[:sorted] = true
         self.class.uncached { merge_request_diff_files.reset }
       end
@@ -1062,6 +1126,8 @@ class MergeRequestDiff < ApplicationRecord
     end
 
     assign_attributes(new_attributes)
+
+    files_count
   end
 
   def reversed_compare_commits_preloaded
@@ -1073,7 +1139,7 @@ class MergeRequestDiff < ApplicationRecord
   def compare_diffs_preloaded
     strong_memoize(:compare_diffs) do
       options = Commit.max_diff_options
-      options[:generated_files] = compare.generated_files
+      options[:generated_files] = compare.generated_files(merge_base: base_commit_sha)
 
       compare.diffs(options)
     end
@@ -1084,9 +1150,12 @@ class MergeRequestDiff < ApplicationRecord
     collection.size if collection
   end
 
+  # @return [Integer] the number of diff commit rows inserted
   def save_commits
-    MergeRequestDiffCommit.create_bulk(self.id, reversed_compare_commits_preloaded, project, skip_commit_data: Feature.enabled?(:optimized_commit_storage, project))
+    commits_count = MergeRequestDiffCommit.create_bulk(id, reversed_compare_commits_preloaded, project, skip_commit_data: Feature.enabled?(:optimized_commit_storage, project))
     self.class.uncached { merge_request_diff_commits.reset }
+
+    commits_count
   end
 
   def set_count_columns
@@ -1094,6 +1163,30 @@ class MergeRequestDiff < ApplicationRecord
       commits_count: merge_request_diff_commits.size,
       files_count: [FILES_COUNT_SENTINEL, merge_request_diff_files.size].min
     )
+  end
+
+  # Counts the rows save_git_content just inserted, so its save writes the counts in the
+  # same UPDATE and set_count_columns doesn't query for them again before the commit.
+  #
+  # @param commits_count [Integer] the number of diff commit rows inserted
+  # @param files_count [Integer] the number of diff file rows inserted
+  # @return [void]
+  def assign_count_columns(commits_count, files_count)
+    assign_attributes(
+      commits_count: commits_count,
+      files_count: [FILES_COUNT_SENTINEL, files_count].min
+    )
+    @count_columns_assigned = true
+
+    nil
+  end
+
+  def count_columns_assigned?
+    !!@count_columns_assigned
+  end
+
+  def clear_count_columns_assigned
+    @count_columns_assigned = false
   end
 
   def ensure_project_id
@@ -1182,29 +1275,12 @@ class MergeRequestDiff < ApplicationRecord
   def external_diff_cache_dir
     File.join(
       Dir.tmpdir,
-      EXTERNAL_DIFFS_CACHE_TMPDIR % { project_id: project.id, mr_id: merge_request_id, id: id }
+      format(EXTERNAL_DIFFS_CACHE_TMPDIR, project_id: project.id, mr_id: merge_request_id, id: id)
     )
   end
 
-  def metadata_sha_exists?(shas)
-    diff_commits_relation = MergeRequestDiffCommit.where(merge_request_diff_id: id)
-    if MergeRequestDiffCommit.project_id_pruning_enabled?(project_id)
-      diff_commits_relation = diff_commits_relation.where(project_id: project_id)
-    end
-
-    MergeRequest::CommitsMetadata
-      .where(project: project, sha: shas)
-      .where_exists(
-        diff_commits_relation
-          .where(
-            MergeRequestDiffCommit.arel_table[:merge_request_commits_metadata_id]
-                                  .eq(MergeRequest::CommitsMetadata.arel_table[:id])
-          )
-      ).exists?
-  end
-
   def commit_shas_from_metadata(limit)
-    diff_commits_relation = if MergeRequestDiffCommit.project_id_pruning_enabled?(project_id)
+    diff_commits_relation = if MergeRequestDiffCommit.read_new_commits_table?(project_id)
                               MergeRequestDiffCommit.for_merge_request_diff(id, project_id)
                             else
                               MergeRequestDiffCommit.for_merge_request_diff(id)

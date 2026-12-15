@@ -3,18 +3,22 @@
 require 'spec_helper'
 
 RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
-  let(:project) { create(:project, :public) }
-  let(:board) { create(:board, project: project) }
-  let(:user) { create(:user) }
-  let(:label) { create(:label, project: project) }
-  let!(:list1) { create(:list, board: board, label: label, position: 0) }
-  let!(:issue1) { create(:labeled_issue, project: project, title: 'testing 1', labels: [label], relative_position: 3) }
-  let!(:issue2) { create(:labeled_issue, project: project, title: 'testing 2', labels: [label], relative_position: 2) }
-  let!(:issue3) { create(:labeled_issue, project: project, title: 'testing 3', labels: [label], relative_position: 1) }
+  include BoardHelpers
+
+  let_it_be(:project) { create(:project, :public) }
+  let_it_be(:board, freeze: false) { create(:board, project: project) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:label, freeze: false) { create(:label, project: project) }
+  let_it_be(:list1) { create(:list, board: board, label: label, position: 0) }
+  let_it_be(:issue1) { create(:labeled_issue, project: project, title: 'testing 1', labels: [label], relative_position: 3) }
+  let_it_be(:issue2) { create(:labeled_issue, project: project, title: 'testing 2', labels: [label], relative_position: 2) }
+  let_it_be(:issue3) { create(:labeled_issue, project: project, title: 'testing 3', labels: [label], relative_position: 1) }
+
+  before_all do
+    project.add_maintainer(user)
+  end
 
   before do
-    project.add_maintainer(user)
-
     sign_in(user)
   end
 
@@ -30,7 +34,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
 
     it 'has un-ordered issue as last issue' do
       page.within(find('[data-testid="board-list"]:nth-child(2)')) do
-        expect(all('.board-card').last).to have_content(issue4.title)
+        expect(page).to have_selector('.board-card:last-child', text: issue4.title)
       end
     end
 
@@ -40,7 +44,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       wait_for_requests
 
       page.within(find('[data-testid="board-list"]:nth-child(2)')) do
-        expect(first('.board-card')).to have_content(issue4.title)
+        expect(page).to have_selector('.board-card:first-child', text: issue4.title)
       end
     end
   end
@@ -61,7 +65,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       wait_for_requests
 
       page.within(find('[data-testid="board-list"]:nth-child(3)')) do
-        first, second, third = all('.board-card').to_a
+        first, second, third = all('.board-card', count: 3).to_a
 
         expect(first).to have_content(issue7.title)
         expect(second).to have_content(issue8.title)
@@ -83,23 +87,23 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
 
       wait_for_requests
 
-      expect(first('.board-card')).to have_content(issue2.title)
+      expect(page).to have_selector('.board-card:first-child', text: issue2.title)
     end
 
     it 'moves from middle to bottom' do
-      drag(from_index: 1, to_index: 2)
+      drag(from_index: 1, to_index: 2, drop_on: '.board-card-footer')
 
       wait_for_requests
 
-      expect(all('.board-card').last).to have_content(issue2.title)
+      expect(page).to have_selector('.board-card:last-child', text: issue2.title)
     end
 
     it 'moves from top to bottom' do
-      drag(from_index: 0, to_index: 2)
+      drag(from_index: 0, to_index: 2, drop_on: '.board-card-footer')
 
       wait_for_requests
 
-      expect(all('.board-card').last).to have_content(issue3.title)
+      expect(page).to have_selector('.board-card:last-child', text: issue3.title)
     end
 
     it 'moves from bottom to top' do
@@ -107,7 +111,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
 
       wait_for_requests
 
-      expect(first('.board-card')).to have_content(issue1.title)
+      expect(page).to have_selector('.board-card:first-child', text: issue1.title)
     end
 
     it 'moves from top to middle' do
@@ -115,7 +119,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
 
       wait_for_requests
 
-      expect(first('.board-card')).to have_content(issue2.title)
+      expect(page).to have_selector('.board-card:first-child', text: issue2.title)
     end
 
     it 'moves from bottom to middle' do
@@ -123,7 +127,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
 
       wait_for_requests
 
-      expect(all('.board-card').last).to have_content(issue2.title)
+      expect(page).to have_selector('.board-card:last-child', text: issue2.title)
     end
   end
 
@@ -133,19 +137,6 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
     before do
       visit project_board_path(project, board)
       wait_for_requests
-    end
-
-    it 'moves to end of list' do
-      expect(all('.board-card').first).to have_content(issue3.title)
-
-      page.within(find('[data-testid="board-list"]:nth-child(2)')) do
-        first('.board-card').hover
-        move_to_position.click
-
-        click_button 'Move to end of list'
-
-        expect(page).to have_selector('.board-card:last-child', text: issue3.title)
-      end
     end
 
     it 'moves to start of list' do
@@ -161,7 +152,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       end
     end
 
-    it 'shows toast notification when moving to end of list', :aggregate_failures do
+    it 'moves to end of list and shows toast notification', :aggregate_failures do
       expect(find('.board-card:first-child')).to have_content(issue3.title)
 
       page.within(find('[data-testid="board-list"]:nth-child(2)')) do
@@ -180,9 +171,9 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
   context 'ordering when changing list' do
     let(:label2) { create(:label, project: project) }
     let!(:list2) { create(:list, board: board, label: label2, position: 1) }
-    let!(:issue4) { create(:labeled_issue, project: project, title: 'testing 4', labels: [label2], relative_position: 3.0) }
-    let!(:issue5) { create(:labeled_issue, project: project, title: 'testing 5', labels: [label2], relative_position: 2.0) }
-    let!(:issue6) { create(:labeled_issue, project: project, title: 'testing 6', labels: [label2], relative_position: 1.0) }
+    let!(:issue4) { create(:labeled_issue, project: project, title: 'testing 4', labels: [label2], relative_position: 3) }
+    let!(:issue5) { create(:labeled_issue, project: project, title: 'testing 5', labels: [label2], relative_position: 2) }
+    let!(:issue6) { create(:labeled_issue, project: project, title: 'testing 6', labels: [label2], relative_position: 1) }
 
     before do
       visit project_board_path(project, board)
@@ -200,20 +191,15 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       expect(all('.board')[2]).to have_selector('.board-card', count: 4)
 
       page.within(all('.board')[2]) do
-        expect(first('.board-card')).to have_content(issue3.title)
+        expect(page).to have_selector('.board-card:first-child', text: issue3.title)
       end
     end
 
     it 'moves to bottom of another list' do
-      lists = all('.board-list')
-      from_list = lists.at(1)
-      from_item = from_list.all('.board-card').at(0)
-      to_list = lists.at(2)
-
       # drag to the footer of the last card to ensure from_item is dropped below
-      to_item = to_list.all('.board-card').last.find('.board-card-footer')
+      to_item = board_list(2).all('.board-card', minimum: 3).last.find('.board-card-footer')
 
-      from_item.drag_to(to_item)
+      board_card(1, 0).drag_to(to_item)
 
       wait_for_requests
 
@@ -221,7 +207,7 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       expect(all('.board')[2]).to have_selector('.board-card', count: 4)
 
       page.within(all('.board')[2]) do
-        expect(all('.board-card').last).to have_content(issue3.title)
+        expect(page).to have_selector('.board-card:last-child', text: issue3.title)
       end
     end
 
@@ -234,19 +220,15 @@ RSpec.describe 'Issue Boards', :js, feature_category: :planning_views do
       expect(all('.board')[2]).to have_selector('.board-card', count: 4)
 
       page.within(all('.board')[2]) do
-        expect(all('.board-card')[1]).to have_content(issue3.title)
+        expect(page).to have_selector('.board-card:nth-child(2)', text: issue3.title)
       end
     end
   end
 
-  def drag(selector: '.board-list', list_from_index: 1, from_index: 0, to_index: 0, list_to_index: 1)
-    lists = all(selector)
-    from_list = lists.at(list_from_index)
-    from_item = from_list.all('.board-card').at(from_index)
-    to_list = lists.at(list_to_index)
+  # Dropping on a card's centre lets Sortable insert before or after it, so aim at the half we expect.
+  def drag(list_from_index: 1, from_index: 0, to_index: 0, list_to_index: 1, drop_on: '.board-card-title')
+    drop_zone = board_card(list_to_index, to_index).find(drop_on)
 
-    to_item = to_list.all('.board-card').at(to_index)
-
-    from_item.drag_to(to_item)
+    board_card(list_from_index, from_index).drag_to(drop_zone)
   end
 end

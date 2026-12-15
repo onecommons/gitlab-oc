@@ -19,7 +19,7 @@ RSpec.describe Notes::PostProcessService, feature_category: :team_planning do
       @note = Notes::CreateService.new(project, user, note_opts).execute
     end
 
-    it do
+    it 'executes project hooks, integrations, and the group mention service' do
       expect(project).to receive(:execute_hooks)
       expect(project).to receive(:execute_integrations)
       expect_next_instance_of(Integrations::GroupMentionService) do |group_mention_service|

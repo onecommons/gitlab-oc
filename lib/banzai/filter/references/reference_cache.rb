@@ -77,7 +77,7 @@ module Banzai
 
         attr_accessor :filter, :result
 
-        delegate :project, :group, :parent, :parent_type, to: :filter
+        delegate :project, :group, :parent, :parent_type, :reference_resolver, to: :filter
 
         # Loads all object references (e.g. issue IDs) per
         # project/group they belong to.
@@ -194,11 +194,13 @@ module Banzai
         def objects_for_paths(paths, absolute_path)
           search_paths = absolute_path ? paths.pluck(1..-1) : paths
 
-          Route.by_paths(search_paths).preload(source: [:route, { namespace: :route }]).map(&:source)
+          reference_resolver.routes_by_paths(search_paths)
+            .preload(source: [:route, { namespace: :route }])
+            .map(&:source)
         end
 
         def refs_cache
-          Gitlab::SafeRequestStore[:"banzai_#{parent_type}_refs"] ||= {}
+          Gitlab::SafeRequestStore[reference_resolver.request_store_key(:"banzai_#{parent_type}_refs")] ||= {}
         end
 
         def prepare_doc_for_scan

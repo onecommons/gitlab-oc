@@ -26,14 +26,12 @@ import {
 } from '~/work_items/components/design_management/constants';
 
 import {
-  designCollectionResponse,
   designCollectionFeaturesResponse,
   mockDesign,
   mockDesign2,
   mockArchiveDesignMutationResponse,
   mockMoveDesignMutationResponse,
   mockMoveDesignMutationErrorResponse,
-  allDesignsArchivedResponse,
 } from './mock_data';
 
 jest.mock('~/lib/utils/common_utils');
@@ -60,15 +58,17 @@ describe('DesignWidget', () => {
   let wrapper;
   const workItemId = 'gid://gitlab/WorkItem/1';
 
-  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionResponse());
+  const oneDesignQueryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse());
   const twoDesignsQueryHandler = jest
     .fn()
-    .mockResolvedValue(designCollectionResponse([mockDesign, mockDesign2]));
+    .mockResolvedValue(designCollectionFeaturesResponse([mockDesign, mockDesign2]));
   const archiveDesignSuccessMutationHandler = jest
     .fn()
     .mockResolvedValue(mockArchiveDesignMutationResponse);
   const archiveDesignMutationError = jest.fn().mockRejectedValue(new Error('Mutation failed'));
-  const allDesignsArchivedQueryHandler = jest.fn().mockResolvedValue(allDesignsArchivedResponse());
+  const allDesignsArchivedQueryHandler = jest
+    .fn()
+    .mockResolvedValue(designCollectionFeaturesResponse([]));
   const moveDesignSuccessMutationHandler = jest
     .fn()
     .mockResolvedValue(mockMoveDesignMutationResponse);
@@ -113,7 +113,6 @@ describe('DesignWidget', () => {
     canAddDesign = true,
     canUpdateDesign = true,
     canPasteDesign = false,
-    glFeatures = {},
     stubs = {},
   } = {}) {
     wrapper = shallowMountExtended(DesignWidget, {
@@ -143,7 +142,6 @@ describe('DesignWidget', () => {
       },
       provide: {
         fullPath: 'gitlab-org/gitlab-shell',
-        glFeatures,
       },
       stubs: {
         RouterView: true,
@@ -187,7 +185,6 @@ describe('DesignWidget', () => {
       expect(oneDesignQueryHandler).toHaveBeenCalledWith({
         id: workItemId,
         atVersion: null,
-        useWorkItemFeatures: false,
       });
     });
 
@@ -305,7 +302,6 @@ describe('DesignWidget', () => {
     expect(oneDesignQueryHandler).toHaveBeenCalledWith({
       id: workItemId,
       atVersion: `gid://gitlab/DesignManagement::Version/${PREVIOUS_VERSION_ID}`,
-      useWorkItemFeatures: false,
     });
   });
 
@@ -629,6 +625,25 @@ describe('DesignWidget', () => {
         expect(wrapper.emitted('upload')[0][0][0].name).toBe('custom.png');
       });
 
+      it.each`
+        name             | type
+        ${'custom.webp'} | ${'image/webp'}
+        ${'custom.avif'} | ${'image/avif'}
+      `('uploads a pasted $type image', async ({ name, type }) => {
+        await waitForPromises();
+
+        const event = new Event('paste');
+        event.clipboardData = {
+          files: [new File([new Blob()], name, { type })],
+          getData: () => name,
+        };
+        event.preventDefault = jest.fn();
+
+        document.dispatchEvent(event);
+
+        expect(wrapper.emitted('upload')[0][0][0].name).toBe(name);
+      });
+
       it('renames a design with timestamp if it has default image.png filename', async () => {
         await waitForPromises();
 
@@ -740,59 +755,6 @@ describe('DesignWidget', () => {
       await waitForPromises();
 
       expect(wrapper.findByTestId('crud-body').isVisible()).toBe(true);
-    });
-  });
-
-  describe('workItemFeaturesField feature flag', () => {
-    describe('when the feature flag is disabled', () => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        queryHandler = jest.fn().mockResolvedValue(designCollectionResponse([mockDesign]));
-        createComponent({ designCollectionQueryHandler: queryHandler });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures as false to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemId,
-          atVersion: null,
-          useWorkItemFeatures: false,
-        });
-      });
-
-      it('renders designs from the widgets field', () => {
-        expect(findAllDesignItems()).toHaveLength(1);
-        expect(findAllDesignItems().at(0).props('id')).toBe(mockDesign.id);
-      });
-    });
-
-    describe('when the feature flag is enabled', () => {
-      let queryHandler;
-
-      beforeEach(async () => {
-        // Use a distinct design so the assertion proves the rendered data comes
-        // from the features field rather than the widgets field.
-        queryHandler = jest.fn().mockResolvedValue(designCollectionFeaturesResponse([mockDesign2]));
-        createComponent({
-          designCollectionQueryHandler: queryHandler,
-          glFeatures: { workItemFeaturesField: true },
-        });
-        await waitForPromises();
-      });
-
-      it('passes useWorkItemFeatures as true to the query', () => {
-        expect(queryHandler).toHaveBeenCalledWith({
-          id: workItemId,
-          atVersion: null,
-          useWorkItemFeatures: true,
-        });
-      });
-
-      it('renders designs from the features field', () => {
-        expect(findAllDesignItems()).toHaveLength(1);
-        expect(findAllDesignItems().at(0).props('id')).toBe(mockDesign2.id);
-      });
     });
   });
 });

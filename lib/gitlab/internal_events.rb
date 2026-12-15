@@ -2,7 +2,6 @@
 
 module Gitlab
   module InternalEvents
-    SNOWPLOW_EMITTER_BUFFER_SIZE = 100
     DEFAULT_BUFFER_SIZE = 1
     KEY_EXPIRY_LENGTH = Gitlab::UsageDataCounters::HLLRedisCounter::KEY_EXPIRY_LENGTH
 
@@ -45,7 +44,7 @@ module Gitlab
         if Gitlab.com? || Gitlab.dev_or_test_env? # rubocop:disable Gitlab/AvoidGitlabInstanceChecks -- not a feature, need to process errors on SM instances differently
           Gitlab::ErrorTracking.track_and_raise_for_dev_exception(e, **error_payload)
         else
-          Gitlab::AppLogger.warn(e, **error_payload)
+          Gitlab::ErrorTracking.log_exception(e, **error_payload)
         end
 
         nil

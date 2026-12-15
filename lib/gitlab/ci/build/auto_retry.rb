@@ -12,7 +12,11 @@ class Gitlab::Ci::Build::AutoRetry
     no_matching_runner: 0,
     missing_dependency_failure: 0,
     forward_deployment_failure: 0,
-    environment_creation_failure: 0
+    environment_creation_failure: 0,
+    pipeline_variables_file_missing: 0,
+    secrets_manager_source_not_accessible: 0,
+    runtime_environment_unavailable: 0,
+    rules_parse_failure: 0
   }.freeze
 
   def initialize(build)

@@ -43,6 +43,7 @@ Asana
 Asciidoctor
 asdf
 Assembla
+Astra
 Astro
 async
 Atlassian
@@ -60,6 +61,7 @@ autoloaded
 autoloader
 autoloading
 automatable
+automations
 autoscale
 autoscaled
 autoscaler
@@ -207,6 +209,7 @@ Configs
 Consul
 containerd
 Contentful
+Corepack
 Corosync
 corpuses
 Cosign
@@ -433,8 +436,10 @@ gitlabsos
 Gitleaks
 Gitpod
 Gitter
+Gitway
 glab
 GLab
+GLM
 globals
 globbing
 globstar
@@ -458,6 +463,7 @@ Grafana
 Grafonnet
 gravatar
 Grayson
+Groq
 Grype
 GUIs
 Gzip
@@ -567,6 +573,7 @@ keytabs
 Kibana
 kibibyte
 kibibytes
+Kimi
 Kinesis
 Kiro
 Klar
@@ -668,6 +675,7 @@ mitigations
 mitmproxy
 mixin
 mixins
+Mixtral
 MLflow
 MLOps
 Mmap
@@ -715,6 +723,7 @@ NVMe
 nyc
 OAuth
 OCP
+OCaml
 Octokit
 offboarded
 offboarding
@@ -745,6 +754,7 @@ packfile
 packfiles
 Packwerk
 paginator
+Pandoc
 parallelization
 parallelizations
 parsable
@@ -756,6 +766,7 @@ passwordless
 Patroni
 PDFs
 performant
+pg_ash
 PgBouncer
 pgFormatter
 pgLoader
@@ -839,6 +850,7 @@ Python
 Qualys
 queryable
 Quicktime
+Qwen
 Rackspace
 railties
 Raspbian
@@ -1009,6 +1021,7 @@ Sobelow
 Solargraph
 Solarized
 Sourcegraph
+Sourcetree
 Spamcheck
 spammable
 sparkline
@@ -1033,6 +1046,8 @@ strikethrough
 strikethroughs
 stunnel
 stylelint
+subagent
+subagents
 subchart
 subcharts
 subcommand
@@ -1107,6 +1122,7 @@ tcpdump
 teardown
 Telesign
 templated
+Tencent
 Thanos
 thoughtbot
 throughputs
@@ -1280,6 +1296,7 @@ URIs
 URL
 userland
 UUIDs
+uv
 Vagrantfile
 validator
 validators
@@ -1294,6 +1311,7 @@ virtualizing
 Vite
 VMs
 VPCs
+VRAM
 VSCodium
 Vue
 Vuex

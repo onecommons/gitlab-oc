@@ -124,5 +124,35 @@ RSpec.describe WorkerContext, feature_category: :sidekiq do
         expect(project).to eq(a_project)
       end
     end
+
+    context 'when the context contains an organization' do
+      let_it_be(:organization) { create(:organization) }
+
+      it 'sets Current.organization and the application context for the block' do
+        worker.new.with_context(organization: organization) do
+          expect(Current.organization).to eq(organization)
+          expect(Gitlab::ApplicationContext.current).to include('meta.organization_id' => organization.id)
+        end
+
+        expect(Current.organization_assigned).to be_nil
+      end
+
+      it 'overrides an already assigned organization only for the block' do
+        other_organization = create(:organization)
+        Current.organization = other_organization
+
+        worker.new.with_context(organization: organization) do
+          expect(Current.organization).to eq(organization)
+        end
+
+        expect(Current.organization).to eq(other_organization)
+      end
+
+      it 'does not assign Current.organization when the organization is nil' do
+        worker.new.with_context(organization: nil) do
+          expect(Current.organization_assigned).to be_nil
+        end
+      end
+    end
   end
 end

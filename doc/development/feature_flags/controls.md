@@ -1,7 +1,7 @@
 ---
 stage: none
 group: unassigned
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use ChatOps to enable and disable feature flags
 ---
 
@@ -267,6 +267,13 @@ for GitLab team members with the `gitlab_team_members`
 /chatops gitlab run feature set --feature-group=gitlab_team_members some_feature true
 ```
 
+For GitLab Duo in Slack features, use the `friends_of_the_slack_app` feature group
+instead to enable a user-scoped flag for the early-access roster only:
+
+```shell
+/chatops gitlab run feature set --feature-group=friends_of_the_slack_app some_feature true
+```
+
 You can use the `--group` flag to enable a feature flag for a specific group:
 
 ```shell
@@ -279,6 +286,13 @@ generic namespace (including groups) use `--namespace`:
 ```shell
 /chatops gitlab run feature set --namespace=gitlab-org some_feature true
 /chatops gitlab run feature set --namespace=myusername some_feature true
+```
+
+You can use the `--organization` flag to enable a feature flag for a specific [organization](../organization/_index.md), by path or numeric ID:
+
+```shell
+/chatops gitlab run feature set --organization=my-org some_feature true
+/chatops gitlab run feature set --organization=1 some_feature true
 ```
 
 Actor-based gates are applied before percentages. For example, considering the
@@ -307,16 +321,18 @@ You can mix project paths and numeric project IDs:
 /chatops gitlab run feature set --group=gitlab-org,example-org some_feature true
 
 /chatops gitlab run feature set --namespace=gitlab-org,example-org some_feature true
+
+/chatops gitlab run feature set --organization=my-org,other-org some_feature true
 ```
 
 Lastly, to verify that the feature is deemed stable in as many cases as possible,
-you should fully roll out the feature by enabling the flag **globally** by running:
+you should fully roll out the feature by enabling the flag globally by running:
 
 ```shell
 /chatops gitlab run feature set some_feature true
 ```
 
-This changes the feature flag state to be **enabled** always, which overrides the
+This changes the feature flag state to be enabled always, which overrides the
 existing gates (for example, `--group=gitlab-org`) in the above processes.
 
 Note, that if an actor based feature gate is present, switching the
@@ -437,15 +453,29 @@ It is recommended to determine the necessary extent of monitoring before initiat
 
 #### ChatOps level
 
-Any feature flag change that affects GitLab.com (production) via [ChatOps](https://gitlab.com/gitlab-com/chatops)
-is automatically logged in an issue.
+Any feature flag change made with [ChatOps](https://gitlab.com/gitlab-com/chatops),
+in any environment (for example, staging or production), is automatically logged in an issue.
 
 The issue is created in the
 [gl-infra/feature-flag-log](https://gitlab.com/gitlab-com/gl-infra/feature-flag-log/-/issues?scope=all&state=closed)
-project, and it will at minimum log the Slack handle of person enabling
-a feature flag, the time, and the name of the flag being changed.
+project. It logs at minimum the GitLab username of the person changing the flag,
+the time, the environment, and the name of the flag.
 
-The issue is then also posted to the GitLab internal
+When you set a feature flag value, and the flag's YAML definition has a
+[`rollout_issue_url`](_index.md#feature-flag-definition-and-validation)
+that points to an issue or work item, ChatOps also:
+
+- Posts a note on the rollout issue with the new value, the environment, and a link to the log issue.
+- Adds the log issue as a linked item on the rollout issue.
+- For production changes, adds a state label to the rollout issue:
+  `feature flag state::enabled`, `feature flag state::disabled`, or `feature flag state::rolling out`.
+  ChatOps uses `rolling out` for percentage values and for changes scoped to actors,
+  projects, groups, or other scopes.
+
+ChatOps skips these steps when `rollout_issue_url` is empty or points to a group item, such as an epic.
+Deleting a feature flag is logged, but doesn't update the rollout issue.
+
+The log issue is then also posted to the GitLab internal
 [Grafana dashboard](https://dashboards.gitlab.net/) as an annotation
 marker to make the change even more visible.
 
@@ -516,7 +546,7 @@ For flags that do not gate data writes, cache keys, or state transitions (for ex
 pure UI or behavior toggles), this multi-milestone pattern is not required, but still recommended
 as good practice.
 
-To remove a feature flag, open **one merge request** to make the changes. In the MR:
+To remove a feature flag, open one merge request to make the changes. In the MR:
 
 1. Add the ~"feature flag" label so release managers are aware of the removal.
 1. If the merge request has to be backported into the current version, follow the

@@ -442,7 +442,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       end
     end
 
-    context 'when workflow rules is used' do
+    context 'when workflow rules is used with a last rule containing only `when`' do
       let(:workflow) { double('workflow', 'has_rules?' => true) }
 
       before do
@@ -476,7 +476,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
       with_them do
         let(:config) { { script: 'ls', resource_group: resource_group }.compact }
 
-        it do
+        it 'sets resource_group to the configured value' do
           entry.compose!(deps)
 
           expect(entry.resource_group).to eq(result)
@@ -579,7 +579,7 @@ RSpec.describe Gitlab::Ci::Config::Entry::Processable, feature_category: :pipeli
         it 'sets interruptible to the value' do
           entry.compose!(deps)
 
-          expect(entry.value[:interruptible]).to eq(true)
+          expect(entry.value[:interruptible]).to be(true)
         end
       end
     end

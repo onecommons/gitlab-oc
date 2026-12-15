@@ -12,11 +12,11 @@ RSpec.describe Packages::Policies::DependencyProxy::GroupPolicy, feature_categor
 
   describe 'dependency proxy' do
     shared_examples 'disallows dependency proxy read access' do
-      it { is_expected.to be_disallowed(:read_dependency_proxy) }
+      it { expect_disallowed(:read_dependency_proxy) }
     end
 
     shared_examples 'allows dependency proxy read access' do
-      it { is_expected.to be_allowed(:read_dependency_proxy) }
+      it { expect_allowed(:read_dependency_proxy) }
     end
 
     context 'with feature disabled' do

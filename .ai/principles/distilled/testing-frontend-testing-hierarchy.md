@@ -1,6 +1,6 @@
 ---
-source_checksum: 604755dfbe2cc540
-distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
+source_checksum: ee388bf7d8816cc5
+distilled_at_sha: 181e757c6115422b6b78d6e0052f22b5b2b0f8bc
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -10,34 +10,30 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 
 ### Test Type Decision
 
-Use this decision order. Stop at the first match.
+- Choose the test type for each behavior, not for each file; start at the lowest level that can prove the behavior (unit/component, then frontend integration, then Capybara), and expect a merge request to need more than one type.
+- Use an end-to-end test in `qa/qa/specs/` for a golden user journey that requires a fully running GitLab instance.
+- DO NOT use a unit or component test to prove an interaction between components, because child-component mocks cannot prove that interaction. DO NOT use a frontend integration test when a unit or component test can prove the behavior.
+- Use a unit or component test for behavior that depends on polling or another timer interval (fake timers let the test advance time); DO NOT use a frontend integration test for it (it uses real timers, so the test must wait the full interval).
+- Use a unit or component test for an edge case or error state of logic that a higher-level test already covers once.
+- Use a frontend integration test for UI that depends on a permission level (for example, a hidden button or read-only view); record a fixture variant as a user with that permission level.
+- DO NOT write a Capybara feature spec that needs only an authenticated user and factory records; fixtures supply both.
 
-1. **Single Vue component in isolation?** → Unit/component test in
-   `spec/frontend/` using Jest.
-2. **Full page or Vue app with GraphQL (multiple components working together)?**
-   → MSW integration test in `spec/frontend/msw_integration/`.
-3. **HAML template with no frontend logic?** → Skip frontend tests entirely;
-   rely on the existing Rails view spec.
-4. **Needs real DB, auth, session, or cross-page navigation?** → Capybara
-   feature spec in `spec/features/`.
-5. **Golden user journey** → End-to-end "golden journey" coverage against the full running application
-   belongs to the QA suites in `qa/qa/specs/`.
-6. **None of the above?** → Default to a unit test.
+### Existing Capybara Specs
 
-- DO NOT write a Capybara feature spec for a flow that is entirely
-  frontend-rendered (Vue + GraphQL). Use an MSW integration test instead.
-- DO NOT write a unit test for a multi-component interaction; use an MSW
-  integration test so the real component tree is exercised.
+To find Capybara feature specs that can move to frontend integration tests,
+run `tooling/bin/fe_test_janitor <spec_file_or_directory>`. Its labels are
+suggestions. Check each label against
+[Find tests to move](https://docs.gitlab.com/development/testing_guide/frontend_testing/#find-tests-to-move)
+before you move a test.
 
 ### How to Write Each Test Type
 
 See `.ai/principles/distilled/testing-jest.md` for the full how-to on all three
-layers: unit/component tests, MSW integration tests, and Capybara feature
+layers: unit/component tests, frontend integration tests, and Capybara feature
 tests.
 
-For MSW-specific additions not covered in `testing-jest.md` (run command, handler
-registration pattern, GraphQL request counting), see
-`.ai/principles/distilled/testing-msw.md`.
+For frontend integration setup, handlers, fixtures, and request counting, see
+[Frontend integration tests](https://docs.gitlab.com/development/testing_guide/frontend_testing/#frontend-integration-tests).
 
 ### Unit Tests
 
@@ -60,13 +56,14 @@ registration pattern, GraphQL request counting), see
 
 ### Feature Tests (Frontend)
 
-- Use an MSW integration test (`spec/frontend/msw_integration/`) when the test covers multi-component interaction on a single page, backend responses can be represented with fixtures, and you do not need to verify database state, authorization, server-side validations, or real-time updates; use a Capybara feature test (`spec/features/`) only when the test requires a real backend, cross-page navigation, backend state not representable with fixtures, or multiple Vue applications on the same page — Capybara tests are significantly slower.
+- Use a frontend integration test (`ee/spec/frontend/integration/`, EE-only) when the test covers multi-component interaction on a single page and backend responses can be represented with fixtures, including recorded unlicensed payloads. Use a Capybara feature test (`spec/features/`) when the test requires database state, authorization, server-side validations, real-time updates, backend license enforcement, cross-page navigation, backend state not representable with fixtures, multiple Vue applications on the same page, an accessibility scan with `be_axe_clean`, drag and drop, file upload, or session/cookie state.
 - Add `:js` metadata to RSpec feature specs that require JavaScript; DO NOT omit it when the test depends on JavaScript execution.
 - Before asserting on backend attributes in a Capybara spec, assert on a visible page element first to confirm the operation completed; DO NOT use `wait_for_requests` as a substitute (race conditions can occur).
+- When moving a Capybara spec that checks the database after a UI action (for example, `.reload` or `Model.count`), keep it in Capybara if the database change is the point of the test; if the check only stands in for what the user sees, assert the UI result instead, then move it to a frontend integration test. The Capybara criteria above still take precedence.
 
 ### Test File Placement
 
-- Place Jest unit, component, and integration tests in `spec/frontend/`; place MSW integration tests in `spec/frontend/msw_integration/`; place Capybara feature tests in `spec/features/`.
+- Place Jest unit and component tests in `spec/frontend/`; place frontend integration tests in `ee/spec/frontend/integration/` (EE-only — adding any file under `spec/frontend/integration/` fails ESLint); place Capybara feature tests in `spec/features/`.
 - Place EE-specific tests under the `ee/spec` folder following the same structure.
 
 ## Authoritative sources

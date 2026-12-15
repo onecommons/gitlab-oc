@@ -12,6 +12,9 @@ mutation createWikiPageNote(
       discussion {
         id
         resolvable
+        userPermissions {
+          resolveNote
+        }
         notes {
           nodes {
             ...WikiPageNote

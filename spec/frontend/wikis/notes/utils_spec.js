@@ -1,6 +1,5 @@
 import { createNoteErrorMessages, getIdFromGid, getAutosaveKey } from '~/wikis/wiki_notes/utils';
 import { COMMENT_FORM } from '~/notes/i18n';
-import { sprintf } from '~/locale';
 import * as utils from '~/graphql_shared/utils';
 
 describe('createNoteErrorMessages', () => {
@@ -18,11 +17,8 @@ describe('createNoteErrorMessages', () => {
     };
     const actualMessage = createNoteErrorMessages(err)[0];
 
-    const expectedMessage = sprintf(
-      COMMENT_FORM.error,
-      { reason: 'An unexpected error occurred trying to submit your comment. Please try again.' },
-      false,
-    );
+    const expectedMessage =
+      'An unexpected error occurred trying to submit your comment. Please try again.';
 
     expect(actualMessage).toBe(expectedMessage);
   });

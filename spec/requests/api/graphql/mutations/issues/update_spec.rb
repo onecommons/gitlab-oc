@@ -55,6 +55,21 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
       expect(mutation_response['issue']).to include('discussionLocked' => true)
     end
 
+    it_behaves_like 'an update mutation checking lockVersion' do
+      let(:issuable) { issue }
+      let(:mutation_name) { :update_issue }
+      let(:object_field) { 'issue' }
+      let(:base_input) { { 'projectPath' => project.full_path, 'iid' => issue.iid.to_s } }
+      let(:update_service_class) { Issues::UpdateService }
+      let(:conflict_message) do
+        'Someone edited this issue at the same time you did. Read it again and reapply your changes.'
+      end
+
+      def description_input(description)
+        { 'description' => description }
+      end
+    end
+
     context 'when setting milestone with a global id' do
       let_it_be(:milestone) { create(:milestone, project: project) }
 
@@ -94,11 +109,36 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
           issue.reload
         end.to change { issue.work_item_type.base_type }.from('issue').to('incident')
       end
+
+      context 'when the type change is not allowed' do
+        let(:input) { { 'iid' => issue.iid.to_s, 'type' => 'TASK', 'title' => 'Rejected title' } }
+        let(:mutation) do
+          graphql_mutation(:update_issue, input_params) do
+            <<~FIELDS
+              errors
+              issue { title workItemType { name } }
+            FIELDS
+          end
+        end
+
+        it 'returns the persisted issue in the payload' do
+          original_title = issue.title
+
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          response = graphql_mutation_response(:update_issue)
+          expect(response['errors']).to be_present
+          expect(response['issue']).to include('title' => original_title, 'workItemType' => { 'name' => 'Issue' })
+        end
+      end
     end
 
     context 'setting labels' do
       before do
-        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(106)
+        # Was 106. Storing the label event reference adds two queries.
+        # 108 -> 112: inserting the dates source row before save adds four queries.
+        # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266079
+        allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(112)
       end
 
       let(:mutation) do
@@ -116,10 +156,30 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
         end
       end
 
+      context 'when adding labels past the work item labels limit' do
+        let(:input_params) { input.merge(extra_params).merge({ addLabelIds: [label1.id, label2.id] }) }
+
+        before do
+          stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+        end
+
+        it 'returns the error as mutation errors without persisting the labels' do
+          post_graphql_mutation(mutation, current_user: current_user)
+
+          expect(response).to have_gitlab_http_status(:success)
+          expect(mutation_response['errors'].first).to include('Cannot add more than 1 labels')
+          expect(issue.reload.labels).to be_empty
+        end
+      end
+
       context 'reset labels' do
         let(:input_params) { input.merge(extra_params).merge({ labelIds: [label1.id, label2.id] }) }
 
         it 'resets labels' do
+          # 106 -> 112: extra work_item_positions reads from the position write-cutover (MR !254713).
+          # 112 -> 114: storing the label event reference adds two queries.
+          allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(114)
+
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(response).to have_gitlab_http_status(:success)
@@ -155,6 +215,11 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
           let(:input_params) { input.merge(extra_params).merge({ labelIds: [label1.to_global_id.to_s, label2.to_global_id.to_s] }) }
 
           it 'resets labels' do
+            # 106 -> 107: the position write-cutover reads work_item_positions (MR !254713); 107 -> 109: the label
+            # event reference adds two queries; 109 -> 113: the dates source row insert adds four.
+            # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/266079
+            allow(Gitlab::QueryLimiting::Transaction).to receive(:threshold).and_return(113)
+
             post_graphql_mutation(mutation, current_user: current_user)
 
             expect(response).to have_gitlab_http_status(:success)
@@ -196,6 +261,18 @@ RSpec.describe 'Update of an existing issue', feature_category: :team_planning d
     it_behaves_like 'updating time estimate' do
       let(:resource) { issue }
       let(:mutation_name) { 'updateIssue' }
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :work_item_update, graphql: true do
+      let_it_be(:other_reporter) { create(:user, reporter_of: project) }
+
+      def request
+        post_graphql_mutation(mutation, current_user: reporter)
+      end
+
+      def request_with_second_scope
+        post_graphql_mutation(mutation, current_user: other_reporter)
+      end
     end
 
     it_behaves_like 'authorizing granular token permissions for GraphQL', :update_issue do

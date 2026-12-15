@@ -102,15 +102,13 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
             .and_return(project.commit)
 
           if changes_method == :branch_changes
-            allow_any_instance_of(Repository).to receive(:branch_exists?) { true }
+            allow_any_instance_of(Repository).to receive(:branch_exists?).and_return(true)
           end
 
-          if changes_method == :tag_changes
-            allow_any_instance_of(Repository).to receive(:tag_exists?) { true }
-          end
+          allow_any_instance_of(Repository).to receive(:tag_exists?).and_return(true) if changes_method == :tag_changes
 
-          allow_any_instance_of(Repository).to receive(:ref_exists?) { true }
-          allow(Gitlab::Git::Commit).to receive(:between) { [] }
+          allow_any_instance_of(Repository).to receive(:ref_exists?).and_return(true)
+          allow(Gitlab::Git::Commit).to receive_messages(between: [], find_commit: project.commit.raw.raw_commit)
         end
 
         context 'with a git_push_pipeline_limit value that has not reached the limit' do
@@ -174,13 +172,63 @@ RSpec.describe Git::ProcessRefChangesService, feature_category: :source_code_man
             .to receive(:commit)
             .and_return(project.commit)
 
-          allow_any_instance_of(Repository).to receive(:ref_exists?) { true }
-          allow(Gitlab::Git::Commit).to receive(:between) { [] }
+          allow_any_instance_of(Repository).to receive(:ref_exists?).and_return(true)
+          allow(Gitlab::Git::Commit).to receive_messages(between: [], find_commit: project.commit.raw.raw_commit)
         end
 
         it 'does not create a pipeline' do
           expect { subject.execute }.not_to change { Ci::Pipeline.count }
         end
+      end
+    end
+
+    context 'with pipeline_creation_requests param' do
+      let(:ref_under_limit) { changes.first[:ref] }
+      let(:ref_over_limit) { changes.second[:ref] }
+      let(:fake_request_under) { { 'key' => 'under_key', 'id' => 'under_id' } }
+      let(:fake_request_over) { { 'key' => 'over_key', 'id' => 'over_id' } }
+      let(:params) do
+        {
+          changes: git_changes,
+          pipeline_creation_requests: {
+            ref_under_limit => fake_request_under,
+            ref_over_limit => fake_request_over
+          }
+        }
+      end
+
+      before do
+        stub_application_setting(git_push_pipeline_limit: 1)
+        allow(push_service_class).to receive(:new).and_return(service)
+      end
+
+      it 'passes each ref its pipeline_creation_request and leaves the limit to the push service' do
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_including(create_pipelines: true, pipeline_creation_request: fake_request_under))
+          .and_return(service)
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_including(create_pipelines: false, pipeline_creation_request: fake_request_over))
+          .and_return(service)
+
+        subject.execute
+      end
+    end
+
+    context 'without pipeline_creation_requests param' do
+      before do
+        allow(push_service_class).to receive(:new).and_return(service)
+      end
+
+      it 'does not include pipeline_creation_request in push service options' do
+        expect(push_service_class)
+          .to receive(:new)
+          .with(project, user, hash_not_including(:pipeline_creation_request))
+          .exactly(changes.count).times
+          .and_return(service)
+
+        subject.execute
       end
     end
 

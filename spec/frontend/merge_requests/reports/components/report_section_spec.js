@@ -14,6 +14,7 @@ describe('ReportSection', () => {
   const findActionButtons = () => wrapper.findComponent(ActionButtons);
   const findHelpPopover = () => wrapper.findComponent(HelpPopover);
   const findSummary = () => wrapper.findByTestId('summary');
+  const findSummarySubtitle = () => wrapper.findByTestId('summary-subtitle');
   const findLoadingText = () => wrapper.findByTestId('loading-text');
   const findSections = () => wrapper.findByTestId('sections');
   const findAllSections = () => wrapper.findAllByTestId('section');
@@ -80,6 +81,15 @@ describe('ReportSection', () => {
       createComponent({ summary: {} });
 
       expect(findSummary().exists()).toBe(false);
+    });
+
+    it('renders the styling tags in the summary subtitle', () => {
+      createComponent({
+        summary: { title: 'A title', subtitle: '%{danger_start}2 degraded%{danger_end}, 1 same' },
+      });
+
+      expect(findSummarySubtitle().text()).toBe('2 degraded, 1 same');
+      expect(findSummarySubtitle().find('.gl-text-danger').text()).toBe('2 degraded');
     });
   });
 
@@ -221,12 +231,10 @@ describe('ReportSection', () => {
       it('renders item status icon with correct level', () => {
         createComponent({ sections: MOCK_SECTIONS });
 
-        const itemIcons = wrapper
-          .findAllComponents(StatusIcon)
-          .filter((w) => w.props('name') === 'ReportItem');
+        const itemIcon = findAllSectionItems().at(0).findComponent(StatusIcon);
 
-        expect(itemIcons.at(0).props('level')).toBe(SECTION_ITEM_LEVEL);
-        expect(itemIcons.at(0).props('iconName')).toBe(MOCK_DENIED_SECTION.children[0].icon.name);
+        expect(itemIcon.props('level')).toBe(SECTION_ITEM_LEVEL);
+        expect(itemIcon.props('iconName')).toBe(MOCK_DENIED_SECTION.children[0].icon.name);
       });
 
       it('renders item links', () => {
@@ -256,6 +264,17 @@ describe('ReportSection', () => {
 
         expect(supportingText.text()).toBe('<strong>hello</strong>');
         expect(supportingText.find('strong').exists()).toBe(false);
+      });
+
+      it('renders the styling tags in supporting text', () => {
+        createComponent({
+          sections: [{ children: [{ supportingText: '%{small_start}ID: 1%{small_end}' }] }],
+        });
+
+        const supportingText = wrapper.findByTestId('item-supporting-text');
+
+        expect(supportingText.text()).toBe('ID: 1');
+        expect(supportingText.find('.gl-text-sm').text()).toBe('ID: 1');
       });
 
       it('renders item text when text is provided', () => {

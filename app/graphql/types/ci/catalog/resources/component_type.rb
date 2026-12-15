@@ -8,6 +8,10 @@ module Types
         class ComponentType < BaseObject
           graphql_name 'CiCatalogResourceComponent'
 
+          include ::Types::Ci::Catalog::ComponentInputs
+
+          authorize_granular_token parent_authorizes: :read_catalog_resource
+
           field :id, ::Types::GlobalIDType[::Ci::Catalog::Resources::Component], null: false,
             description: 'ID of the component.'
 
@@ -29,26 +33,6 @@ module Types
 
           def description
             object.spec['description']
-          end
-
-          def inputs
-            object.spec.fetch('inputs', {}).map do |key, value|
-              input_hash(key, value)
-            end
-          end
-
-          private
-
-          def input_hash(key, value)
-            {
-              name: key,
-              required?: !value&.key?('default'),
-              default: value&.dig('default'),
-              description: value&.dig('description'),
-              regex: value&.dig('regex'),
-              type: value&.dig('type') || 'string',
-              rules: value&.dig('rules')
-            }
           end
         end
       end

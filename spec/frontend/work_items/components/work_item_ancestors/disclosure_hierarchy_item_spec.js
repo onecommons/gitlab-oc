@@ -7,7 +7,7 @@ import {
   mockDisclosureHierarchyItemsWithNoPermission,
 } from './mock_data';
 
-describe('DisclosurePathItem', () => {
+describe('DisclosureHierarchyItem', () => {
   let wrapper;
 
   const findIcon = () => wrapper.findComponent(GlIcon);

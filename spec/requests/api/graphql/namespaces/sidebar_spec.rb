@@ -70,6 +70,30 @@ RSpec.describe 'Namespace.sidebar', feature_category: :navigation do
         })
       end
     end
+
+    context 'when merge request count query times out' do
+      before do
+        allow_next_instance_of(::Groups::MergeRequestsCountService) do |service|
+          allow(service).to receive(:count).and_raise(ActiveRecord::QueryCanceled)
+        end
+      end
+
+      it 'logs the error and returns a null merge request count' do
+        expect(Gitlab::ErrorTracking).to receive(:log_exception).with(
+          ActiveRecord::QueryCanceled, group_id: namespace.id, query: 'group_sidebar_merge_requests_count'
+        ).and_call_original
+
+        post_graphql(query, current_user: reporter)
+
+        expect(response).to have_gitlab_http_status(:ok)
+
+        expect(graphql_data_at(:namespace, :sidebar)).to eq({
+          'openIssuesCount' => 3,
+          'openMergeRequestsCount' => nil,
+          'openWorkItemsCount' => 3
+        })
+      end
+    end
   end
 
   context 'with a ProjectNamespace' do

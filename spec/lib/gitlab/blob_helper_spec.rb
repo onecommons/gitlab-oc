@@ -5,10 +5,11 @@ require 'spec_helper'
 RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
   include FakeBlobHelpers
 
-  let(:project) { create(:project) }
+  let(:project) { build_stubbed(:project, organization: build_stubbed(:organization)) }
   let(:blob) { fake_blob(path: 'file.txt') }
   let(:bmp_blob) { fake_blob(path: 'file.bmp') }
   let(:webp_blob) { fake_blob(path: 'file.webp') }
+  let(:avif_blob) { fake_blob(path: 'file.avif') }
   let(:large_blob) { fake_blob(path: 'test.pdf', size: 2.megabytes, binary: true) }
 
   describe '#extname' do
@@ -81,6 +82,12 @@ RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
         expect(webp_blob.image?).to be_truthy
       end
     end
+
+    context 'with a .avif file' do
+      it 'returns true' do
+        expect(avif_blob.image?).to be_truthy
+      end
+    end
   end
 
   describe '#mime_type' do
@@ -129,7 +136,7 @@ RSpec.describe Gitlab::BlobHelper, feature_category: :source_code_management do
 
   describe '#encoding' do
     it 'returns UTF-8' do
-      expect(blob.ruby_encoding).to eq('UTF-8')
+      expect(blob.encoding).to eq('UTF-8')
     end
   end
 

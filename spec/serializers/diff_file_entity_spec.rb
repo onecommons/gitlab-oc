@@ -22,9 +22,8 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
   end
 
   context 'when there is a merge request' do
-    let_it_be(:merge_request) { create(:merge_request, source_project: project, target_project: project) }
-
-    let(:user) { create(:user) }
+    let(:merge_request) { build_stubbed(:merge_request, source_project: project, target_project: project) }
+    let(:user) { build_stubbed(:user) }
     let(:code_navigation_path) { Gitlab::CodeNavigationPath.new(project, project.commit.sha) }
     let(:request) { EntityRequest.new(project: project, current_user: user) }
     let(:entity) { described_class.new(diff_file, options.merge(request: request, merge_request: merge_request, code_navigation_path: code_navigation_path)) }
@@ -47,7 +46,7 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
     end
 
     it 'exposes load_collapsed_diff_url if the file viewer is collapsed' do
-      allow(diff_file.viewer).to receive(:collapsed?) { true }
+      allow(diff_file.viewer).to receive(:collapsed?).and_return(true)
 
       expect(subject).to include(:load_collapsed_diff_url)
     end
@@ -103,6 +102,24 @@ RSpec.describe DiffFileEntity, feature_category: :code_review_workflow do
       # #diff_lines_for_serializer gets called in #fully_expanded? and whitespace_only as well so we expect three calls
       expect(diff_file).to receive(:diff_lines_for_serializer).exactly(3).times.and_return([])
       expect(subject[:highlighted_diff_lines]).to eq([])
+    end
+  end
+
+  describe '#viewer' do
+    context 'when the external diff is missing' do
+      before do
+        allow(diff_file).to receive_messages(
+          external_diff_missing?: true,
+          diff_lines_for_serializer: nil,
+          added_lines: 3,
+          removed_lines: 1
+        )
+      end
+
+      it 'reports the missing diff instead of a whitespace-only change', :aggregate_failures do
+        expect(subject[:viewer][:whitespace_only]).to be(false)
+        expect(subject[:viewer][:error]).to eq(:external_diff_missing)
+      end
     end
   end
 

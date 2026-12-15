@@ -7,6 +7,8 @@ module Types
       class JobType < BaseObject
         graphql_name 'CiConfigJobV2'
 
+        authorize_granular_token parent_authorizes: :validate_ci_config
+
         field :after_script,
           [GraphQL::Types::String],
           null: true,

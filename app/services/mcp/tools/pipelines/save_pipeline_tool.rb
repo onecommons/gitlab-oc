@@ -4,46 +4,50 @@ module Mcp
   module Tools
     module Pipelines
       class SavePipelineTool < Mcp::Tools::Base::GraphqlTool
+        extend ::Gitlab::Utils::Override
         include Gitlab::Utils::StrongMemoize
+        include Mcp::Tools::Concerns::CiVariables
         include Mcp::Tools::Concerns::ResourceFinder
         include Mcp::Tools::Concerns::UrlParser
 
         PARENT_PARAMS = %i[url project_id].freeze
-        ACTIONS = %w[retry cancel].freeze
+        ACTIONS = %w[retry cancel update].freeze
 
         OPERATIONS = {
           create: {
-            operation_name: 'pipelineCreate',
             graphql_operation: load_graphql('pipelines/create_pipeline.mutation.graphql')
           },
           retry: {
-            operation_name: 'pipelineRetry',
             graphql_operation: load_graphql('pipelines/retry_pipeline.mutation.graphql')
           },
           cancel: {
-            operation_name: 'pipelineCancel',
             graphql_operation: load_graphql('pipelines/cancel_pipeline.mutation.graphql')
           }
         }.freeze
 
         register_version VERSIONS[:v0_1_0], {}
 
+        # The mutations' GlobalID::Locator lookup raises for a missing pipeline.
+        override :execute
+        def execute
+          super
+        rescue ActiveRecord::RecordNotFound
+          ::Mcp::Tools::Base::Response.error(
+            ::Gitlab::Graphql::Authorize::AuthorizeResource::RESOURCE_ACCESS_ERROR,
+            reason: ::Mcp::Tools::Base::Response::Reason::NOT_FOUND
+          )
+        end
+
+        def governed_containers
+          params[:pipeline_id].blank? ? [project] : []
+        end
+
         def graphql_operation
           OPERATIONS.fetch(operation)[:graphql_operation]
         end
 
-        def operation_name
-          OPERATIONS.fetch(operation)[:operation_name]
-        end
-
         def build_variables
           { input: operation == :create ? create_input : { id: pipeline_gid } }
-        end
-
-        protected
-
-        def build_variables_v0_1_0
-          build_variables
         end
 
         private
@@ -56,7 +60,7 @@ module Mcp
           action = params[:action].to_s
 
           unless ACTIONS.include?(action)
-            raise ArgumentError, 'Provide action: "retry" or "cancel" when pipeline_id is set'
+            raise ArgumentError, 'Provide action: "retry", "cancel", or "update" when pipeline_id is set'
           end
 
           action.to_sym
@@ -71,40 +75,25 @@ module Mcp
 
         def create_input
           {
-            projectPath: project_full_path,
+            projectPath: project.full_path,
             ref: params[:ref],
             variables: ci_variables,
             inputs: ci_inputs
           }.compact
         end
 
-        def project_full_path
+        def project
           provided = PARENT_PARAMS.select { |key| params[key].present? }
 
           raise ArgumentError, 'Provide exactly one of: url or project_id' unless provided.one?
 
           identifier = provided.first == :url ? parse_parent_url(params[:url])[:path] : params[:project_id]
 
-          find_parent_by_id_or_path!(:project, identifier).full_path
+          find_parent_by_id_or_path!(:project, identifier)
         end
 
         def pipeline_gid
           ::Gitlab::GlobalId.as_global_id(params[:pipeline_id], model_name: 'Ci::Pipeline').to_s
-        end
-
-        def ci_variables
-          variables = params[:variables]
-          return if variables.blank?
-
-          variables.map do |variable|
-            variable = variable.with_indifferent_access
-
-            {
-              key: variable[:key],
-              value: variable[:value],
-              variableType: variable[:variable_type]&.upcase
-            }.compact
-          end
         end
 
         def ci_inputs
@@ -115,13 +104,21 @@ module Mcp
         end
 
         def process_result(result)
+          if resource_access_denied?(result)
+            return ::Mcp::Tools::Base::Response.error(
+              extract_error_messages(result['errors']).join(', '), reason: ::Mcp::Tools::Base::Response::Reason::UNAUTHORIZED
+            )
+          end
+
           processed_result = super
 
           return processed_result if processed_result[:isError]
 
           pipeline = processed_result[:structuredContent]&.dig('pipeline')
 
-          return ::Mcp::Tools::Base::Response.error('Operation returned no data') if pipeline.blank?
+          if pipeline.blank?
+            return mutation_response_without_details('Operation returned no data', retry_warning: operation == :create)
+          end
 
           payload = format_pipeline(pipeline)
 

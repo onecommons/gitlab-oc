@@ -12,6 +12,8 @@ const KEPT_LINKS = ['help', 'support', 'gitlab_documentation'];
 export default {
   name: 'HelpCenter',
   extends: CeHelpCenter,
+  // Vue 3 test stubs read props from the component itself, not from what it extends
+  props: CeHelpCenter.props,
   computed: {
     // eslint-disable-next-line vue/no-unused-properties -- Overrides CE itemGroups
     itemGroups() {

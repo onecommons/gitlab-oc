@@ -90,6 +90,13 @@ RSpec.describe Groups::GroupLinks::CreateService, '#execute', feature_category: 
 
           subject.execute
         end
+
+        it_behaves_like 'leaves the membership refresh to the refresh queue' do
+          let(:refresh_action) { subject.execute }
+          let(:queued_refresh_event) do
+            { target_type: :group_group_link, target_id: shared_with_group.id, scope_id: group.id }
+          end
+        end
       end
 
       context 'project authorizations' do

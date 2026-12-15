@@ -60,7 +60,7 @@ describe('IntegrationForm', () => {
 
     wrapper = mountFn(IntegrationForm, {
       provide,
-      pinia,
+      global: { plugins: [pinia] },
       stubs: {
         OverrideDropdown,
         ActiveCheckbox,
@@ -439,6 +439,24 @@ describe('IntegrationForm', () => {
           });
         },
       );
+
+      describe('when the user saves after "test settings" returns an error', () => {
+        beforeEach(async () => {
+          mockAxios.onPut(mockTestPath).replyOnce(HTTP_STATUS_OK, {
+            error: true,
+            message: 'an error',
+          });
+          jest.spyOn(findGlForm().element, 'submit');
+
+          findFormActions().vm.$emit('test');
+          await waitForPromises();
+          await wrapper.findByTestId('save-changes-button').trigger('click');
+        });
+
+        it('submits the form', () => {
+          expect(findGlForm().element.submit).toHaveBeenCalledTimes(1);
+        });
+      });
     });
   });
 
@@ -563,6 +581,47 @@ describe('IntegrationForm', () => {
           expect(findAlert().exists()).toBe(shouldShowAlert);
         },
       );
+    });
+
+    describe('upgrade alert copy', () => {
+      const createSlackComponent = (customStateProps) =>
+        createComponent({
+          customStateProps: {
+            type: INTEGRATION_FORM_TYPE_SLACK,
+            sections: [mockSectionConnection],
+            ...customStateProps,
+          },
+        });
+
+      it('shows the GitLab Duo reinstall alert when only Duo scopes are missing', () => {
+        createSlackComponent({ shouldUpgradeSlack: false, shouldUpgradeSlackForDuo: true });
+
+        expect(findAlert().props('title')).toBe('Reinstall GitLab for Slack to use GitLab Duo');
+        expect(findAlert().props('secondaryButtonText')).toBe('');
+      });
+
+      it('links to the app update docs when the instance runs its own Slack app', () => {
+        createSlackComponent({
+          shouldUpgradeSlack: false,
+          shouldUpgradeSlackForDuo: true,
+          slackAppUpdateHelpPath: '/help/update',
+        });
+
+        expect(findAlert().props()).toMatchObject({
+          title: 'Reinstall GitLab for Slack to use GitLab Duo',
+          secondaryButtonText: 'How to update the app',
+          secondaryButtonLink: '/help/update',
+        });
+        expect(findAlert().text()).toContain('an administrator must first update');
+      });
+
+      it('shows the notifications upgrade alert when notification scopes are missing', () => {
+        createSlackComponent({ shouldUpgradeSlack: true, shouldUpgradeSlackForDuo: true });
+
+        expect(findAlert().props('title')).toBe(
+          'Update to the latest version of GitLab for Slack to get notifications',
+        );
+      });
     });
   });
 

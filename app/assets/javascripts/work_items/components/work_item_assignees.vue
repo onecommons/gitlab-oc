@@ -14,7 +14,6 @@ import WorkItemSidebarDropdownWidget from '~/work_items/components/shared/work_i
 import { s__, sprintf, __ } from '~/locale';
 import Tracking from '~/tracking';
 import { ISSUE_MR_CHANGE_ASSIGNEE } from '~/behaviors/shortcuts/keybindings';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import updateWorkItemMutation from '../graphql/update_work_item.mutation.graphql';
 import { i18n, TRACKING_CATEGORY_SHOW, VIEW_CONTEXT } from '../constants';
 
@@ -27,7 +26,7 @@ export default {
     GlButton,
     UncollapsedAssigneeList,
   },
-  mixins: [glFeatureFlagsMixin(), Tracking.mixin()],
+  mixins: [Tracking.mixin()],
   inject: {
     viewContext: { default: VIEW_CONTEXT.fullScreen },
   },
@@ -72,7 +71,7 @@ export default {
       default: () => [],
     },
   },
-  emits: ['assigneesUpdated', 'error', 'update-widget-draft'],
+  emits: ['assignees-updated', 'error', 'update-widget-draft'],
   data() {
     return {
       localAssigneeIds: [],
@@ -312,7 +311,6 @@ export default {
                 assigneeIds: localAssigneeIds,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
         });
         if (errors.length > 0) {
@@ -320,7 +318,7 @@ export default {
           return;
         }
         this.track('updated_assignees');
-        this.$emit('assigneesUpdated', localAssigneeIds);
+        this.$emit('assignees-updated', localAssigneeIds);
       } catch {
         this.throwUpdateError();
       } finally {
@@ -380,7 +378,7 @@ export default {
     @dropdown-shown="onDropdownShown"
     @search-started="setSearchKey"
     @update-value="handleAssigneesInput"
-    @updateSelected="handleAssigneeClick"
+    @update-selected="handleAssigneeClick"
     @dropdown-hidden="onDropdownHide"
   >
     <template #list-item="{ item }">

@@ -210,6 +210,47 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
   subject { described_class.new(diff_file, position) }
 
+  context 'when the old blob no longer resolves at the recorded base_sha' do
+    let(:position) { build(:text_diff_position, old_line: 43, new_line: 40) }
+
+    before do
+      allow(diff_file).to receive(:old_blob).and_return(nil)
+    end
+
+    it 'bails instead of raising', :aggregate_failures do
+      expect { subject }.not_to raise_error
+      expect(subject.unfold_required?).to be(false)
+      expect(subject.unfolded_diff_lines).to be_nil
+    end
+
+    context 'when the unfold_diff_note_large_blob feature flag is enabled' do
+      before do
+        stub_feature_flags(unfold_diff_note_large_blob: true)
+      end
+
+      it 'bails instead of raising', :aggregate_failures do
+        expect { subject }.not_to raise_error
+        expect(subject.unfold_required?).to be(false)
+        expect(subject.unfolded_diff_lines).to be_nil
+      end
+    end
+
+    # The flag is stubbed explicitly so this keeps exercising the
+    # BlobHelper#lines fallback, which is the branch that used to raise,
+    # even once the flag defaults to enabled.
+    context 'when the unfold_diff_note_large_blob feature flag is disabled' do
+      before do
+        stub_feature_flags(unfold_diff_note_large_blob: false)
+      end
+
+      it 'treats the missing blob as empty instead of raising', :aggregate_failures do
+        expect { subject }.not_to raise_error
+        expect(subject.unfold_required?).to be(false)
+        expect(subject.unfolded_diff_lines).to be_nil
+      end
+    end
+  end
+
   context 'when the old blob is larger than 1 MB (BlobHelper#lines is empty)' do
     let(:old_blob) { Blob.decorate(Gitlab::Git::Blob.new(data: raw_old_blob, size: 2.megabytes)) }
     let(:position) { build(:text_diff_position, old_line: 43, new_line: 40) }
@@ -280,6 +321,56 @@ RSpec.describe Gitlab::Diff::LinesUnfolder, feature_category: :code_review_workf
 
       it 'falls back to BlobHelper#lines, whose \r over-count keeps old_line 3 in range' do
         expect(subject.unfold_required?).to be(true)
+      end
+    end
+  end
+
+  describe 'extend_to' do
+    subject(:unfolder) { described_class.new(diff_file, position, extend_to: extend_to) }
+
+    let(:unfolded_old_lines) { unfolder.blob_lines.map(&:old_line) }
+
+    context 'when it is below the position inside the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 30, new_line: 27) }
+      let(:extend_to) { 40 }
+
+      it 'unfolds from the position down to it, with context' do
+        expect(unfolded_old_lines).to eq((27..43).to_a)
+      end
+    end
+
+    context 'when it is past the end of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 50, new_line: 47) }
+      let(:extend_to) { 63 }
+
+      it 'unfolds to the end of the gap and drops the bottom match line', :aggregate_failures do
+        expect(unfolded_old_lines).to eq((47..61).to_a)
+
+        lines = unfolder.unfolded_diff_lines
+        line_62 = lines.index { |line| line.type != 'match' && line.old_pos == 62 }
+        expect(lines[line_62 - 1]).to have_attributes(old_pos: 61, new_pos: 58, type: nil)
+      end
+    end
+
+    context 'when it is not a valid line number below the last hunk' do
+      let(:position) { build(:text_diff_position, old_line: 107, new_line: 99) }
+      let(:unfolded_without_extend_to) { described_class.new(diff_file, position).blob_lines.map(&:old_line) }
+
+      where(:extend_to) { [2**64, 0, '120'] }
+
+      with_them do
+        it 'unfolds around the position only' do
+          expect(unfolded_old_lines).to eq(unfolded_without_extend_to)
+        end
+      end
+    end
+
+    context 'when it is before the start of the folded gap' do
+      let(:position) { build(:text_diff_position, old_line: 20, new_line: 17) }
+      let(:extend_to) { 5 }
+
+      it 'unfolds from the start of the gap' do
+        expect(unfolded_old_lines).to eq((16..23).to_a)
       end
     end
   end

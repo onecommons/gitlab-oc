@@ -15,7 +15,7 @@ import { ROOT_NAMESPACE } from '~/import_entities/import_groups/constants';
 import ImportTable from '~/import_entities/import_groups/components/import_table.vue';
 import ImportStatus from '~/import_entities/import_groups/components/import_status.vue';
 import ImportTargetCell from '~/import_entities/import_groups/components/import_target_cell.vue';
-import ImportHistoryLink from '~/import_entities/import_groups/components//import_history_link.vue';
+import ImportHistoryLink from '~/import_entities/import_groups/components/import_history_link.vue';
 import importGroupsMutation from '~/import_entities/import_groups/graphql/mutations/import_groups.mutation.graphql';
 import PaginationBar from '~/vue_shared/components/pagination_bar/pagination_bar.vue';
 import PaginationLinks from '~/vue_shared/components/pagination_links.vue';
@@ -686,8 +686,10 @@ describe('import table', () => {
       await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('0 selected');
       await triggerSelectAllCheckbox();
+      await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('2 selected');
       await triggerSelectAllCheckbox(false);
+      await waitForPromises();
       expect(findSelectionCount().text()).toMatchInterpolatedText('0 selected');
     });
 
@@ -715,6 +717,7 @@ describe('import table', () => {
       await waitForPromises();
 
       await selectRow(0);
+      await waitForPromises();
 
       expect(findImportAllSelectedDropdown().props().disabled).toBe(false);
     });

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 gitlab_dedicated: yes
 title: CI/CDの設定
 ---
@@ -90,7 +90,7 @@ Auto DevOps、インスタンスRunner、ジョブアーティファクトなど
 1. 右上隅で、**管理者**を選択します。
 1. 左側のサイドバーで、**CI/CD** > **Runner**を選択します。
 1. 編集するRunnerを選択します。
-1. 右上隅で、**編集**（{{< icon name="pencil" >}}）を選択します。
+1. 右上隅にある**編集**（{{< icon name="pencil" >}}）を選択します。
 1. **このRunnerのプロジェクトを制限する**で、プロジェクトを検索します。
 1. プロジェクトの左側にある**有効**を選択します。
 1. 追加の各プロジェクトに対して、このプロセスを繰り返します。
@@ -114,13 +114,16 @@ Auto DevOps、インスタンスRunner、ジョブアーティファクトなど
 
 #### 最後に成功したパイプラインからのアーティファクトを保持する {#keep-artifacts-from-latest-successful-pipelines}
 
-有効期限に関係なく、Git ref（ブランチまたはタグ）ごとに、最後に成功したパイプラインからのアーティファクトを保持します。
+各Git参照（ブランチまたはタグ）について、GitLabは以下からアーティファクトを保持します:
 
-この設定はデフォルトで有効になっています。
+- 参照の最新のパイプライン（失敗した場合や手動ジョブによってブロックされている場合も含む）。
+- 最新のパイプラインとは異なる場合、直近の成功したパイプライン。
+
+デフォルトでは、これらのアーティファクトは有効期限に関係なく保持されます。
 
 この設定は、[プロジェクトの設定](../../ci/jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)よりも優先されます。インスタンスに対して無効になっている場合、個々のプロジェクトに対して有効にすることはできません。
 
-この機能が無効になっている場合、既存の保持されているアーティファクトはすぐには期限切れになりません。アーティファクトを期限切れにするには、新しい成功したパイプラインをブランチに対して実行する必要があります。
+この機能が無効になっている場合、既存の保持されているアーティファクトはすぐには期限切れになりません。それらのアーティファクトが期限切れになる前に、ブランチ上の新しいパイプラインが完了するか、手動ジョブによってブロックされる必要があります。
 
 > [!note]
 > すべてのアプリケーション設定には、[カスタマイズ可能なキャッシュ有効期限間隔](../application_settings_cache.md)があり、設定変更の影響を遅らせる可能性があります。
@@ -204,17 +207,6 @@ GitLab.comについては、[パイプラインアーカイブ](../../user/gitla
 1. **変更を保存**を選択します。
 
 個々のプロジェクトでこのインスタンスデフォルトをオーバーライドするには、[カスタムCI/CD設定ファイルを指定](../../ci/pipelines/settings.md#specify-a-custom-cicd-configuration-file)します。
-
-#### パイプライン提案バナーを表示または非表示にする {#display-or-hide-the-pipeline-suggestion-banner}
-
-パイプラインがないマージリクエストにガイダンスバナーを表示するかどうかを制御します。このバナーは、`.gitlab-ci.yml`ファイルの追加方法に関するチュートリアルを示します。
-
-![バナーには、GitLabパイプラインの開始方法に関するガイダンスが表示されます。](img/suggest_pipeline_banner_v14_5.png)
-
-パイプライン提案バナーはデフォルトで表示されます。非表示にするには、次の手順に従います。
-
-1. **パイプライン提案バナーを有効にする**チェックボックスをオフにします。
-1. **変更を保存**を選択します。
 
 #### Jenkins移行バナーを表示または非表示にする {#display-or-hide-the-jenkins-migration-banner}
 
@@ -334,12 +326,6 @@ Runnerのバージョン管理と登録の設定を行います。
 
 ### Runner登録を制御する {#control-runner-registration}
 
-{{< history >}}
-
-- **Runner登録トークンを許可**設定は、GitLab 16.11で[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/147559)されました。
-
-{{< /history >}}
-
 Runnerを登録できるユーザーと、登録トークンを許可するかどうかを制御します。
 
 > [!warning]
@@ -397,7 +383,7 @@ CI/CDジョブトークンがプロジェクトにアクセスする方法を制
 この設定を有効にすると、次のようになります:
 
 - CI/CDジョブトークンは、トークンのソースプロジェクトが許可リストに追加されている場合にのみ、プロジェクトにアクセスできます。
-- The [CI/CDジョブトークンスコープAPI](../../api/project_job_token_scopes.md#update-the-cicd-job-token-access-settings-for-a-project)は、ユーザーが許可リストを無効にしようとするとエラーを返します。
+- [CI/CDジョブトークンスコープAPI](../../api/project_job_token_scopes.md#update-the-cicd-job-token-access-settings-for-a-project)は、ユーザーが許可リストを無効にしようとするとエラーを返します。
 
 詳細については、[プロジェクトへのジョブトークンアクセスを制御する](../../ci/jobs/ci_job_token.md#control-job-token-access-to-your-project)を参照してください。
 
@@ -406,15 +392,59 @@ CI/CDジョブトークンがプロジェクトにアクセスする方法を制
 1. **認証されたグループとプロジェクト**で、**全プロジェクトでジョブトークンの許可リストを有効にして適用する**チェックボックスをオンにします。
 1. **変更を保存**を選択します。
 
+## 再利用されたプロジェクトパスに対するJWT制限 {#jwt-restriction-for-reclaimed-project-paths}
+
+{{< history >}}
+
+- この制限は、GitLab 19.1で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/600358)されました。
+- `block_jwt_for_reclaimed_paths`アプリケーション設定は、GitLab 19.4で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/623356)されました。
+
+{{< /history >}}
+
+GitLabは、以前に使用されていたネームスペースパスに名前変更または移動されたプロジェクトのCI/CDパイプラインで、JWTおよびOIDCトークンの生成をブロックします。この制限により、ネームスペース再取得による認証バイパス攻撃を防止します。
+
+移動または名前変更されたプロジェクトでCI/CDパイプラインがブロックされる場合、管理者はこの制限を無効にできますが、これはセキュリティリスクとなります。
+
+> [!warning]
+> この制限を無効にすると、ネームスペース再取得による認証バイパス攻撃を防止するセキュリティ制御が解除されます。インサイダー脅威のリスクを理解し、受け入れられる場合にのみ、この設定を無効にしてください。この制限はデフォルトで有効になっており、ほとんどのインスタンスで有効のままにしておく必要があります。
+
+再利用パスのJWT制限を無効にするには、次の手順に従います:
+
+1. 右上隅で、**管理者**を選択します。
+1. 左サイドバーで、**設定** > **CI/CD**を選択します。
+1. **継続的インテグレーションとデプロイ**を展開します。
+1. **再取得したプロジェクトパスでのJWT生成をブロック**チェックボックスをオフにします。
+1. **変更を保存**を選択します。
+
+有効にすると、次のエラーによりCI/CDジョブでトークンの生成が失敗します:
+
+- ``ID token issuance is disabled in CI because a project path in the `sub` claim was previously used by a different project.``
+
 ## ジョブログ設定にアクセスする {#access-job-log-settings}
 
-CI/CDジョブログの保存と処理の方法を制御します。
+CI/CDジョブログの保存、処理、更新の方法を制御します。
 
 これらの設定にアクセスするには、次の手順に従います。
 
 1. 右上隅で、**管理者**を選択します。
 1. 左サイドバーで、**設定** > **CI/CD**を選択します。
 1. **ジョブログ**を展開します。
+
+### ジョブログの更新頻度を設定する {#configure-the-frequency-of-job-log-updates}
+
+{{< history >}}
+
+- GitLab 19.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/565373)されました。
+
+{{< /history >}}
+
+ジョブの実行中にジョブログの更新を送信する頻度を設定します。間隔を短くするとジョブログがより早く表示されますが、トレース更新リクエストの数が増加します。ジョブログを開いているときに使用される間隔は、ジョブログを開いていないときに使用される間隔以下である必要があります。
+
+ジョブログの更新間隔を設定するには、次の手順に従います:
+
+1. **ジョブのログが更新される間隔**に値を入力します。
+1. **ジョブのログ表示時の更新間隔**に値を入力します。
+1. **変更を保存**を選択します。
 
 ### 増分ログの生成を設定する {#configure-incremental-logging}
 
@@ -501,9 +531,8 @@ CI/CDカタログ公開許可リストを設定するには:
 
 {{< history >}}
 
-- GitLab 15.9で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/389467)になりました。
 - GitLab 17.0で[削除](https://gitlab.com/gitlab-org/gitlab/-/issues/389467)されました。
-- GitLab 17.4で`required_pipelines`[フラグ](../feature_flags/_index.md)を使用して[再度追加](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165111)されました。デフォルトでは無効になっています。
+- GitLab 17.4で、無効をデフォルトとする`required_pipelines`という名前の[機能フラグを使用して](../feature_flags/_index.md)、[再度追加](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/165111)されました。デフォルトでは無効になっています。
 
 {{< /history >}}
 

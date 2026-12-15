@@ -11,7 +11,7 @@ RSpec.describe WorkItems::PrepareImportCsvService, feature_category: :team_plann
   let(:uploader) { double }
   let(:upload) { double }
 
-  let(:subject) do
+  subject do
     described_class.new(project, user, file: file).execute
   end
 

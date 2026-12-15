@@ -16,6 +16,10 @@ module Gitlab
             stage_seeds.flat_map(&:errors).compact.presence
           end
 
+          def rules_parse_failure_seeds
+            stage_seeds.flat_map(&:seeds).select(&:rules_parse_failure?)
+          end
+
           def stages
             stage_seeds.map(&:to_resource)
           end

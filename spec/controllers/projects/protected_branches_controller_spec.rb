@@ -17,6 +17,10 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
   end
 
   describe "GET #show" do
+    it_behaves_like 'hides the settings search bar' do
+      subject { get(:show, params: base_params) }
+    end
+
     it 'returns a list of matching branches' do
       get(:show, params: base_params)
 
@@ -33,6 +37,23 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
         )
       end
     end
+
+    context "when the user cannot update protected branches on the project" do
+      it "returns not found" do
+        disallow(:update_protected_branch, project)
+
+        get(:show, params: base_params)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it "does not load the protected branch" do
+        disallow(:update_protected_branch, project)
+        expect(controller).not_to receive(:find_protected_ref)
+
+        get(:show, params: base_params)
+      end
+    end
   end
 
   describe "GET #index" do
@@ -40,6 +61,26 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
       get(:index, params: { namespace_id: empty_project.namespace.to_param, project_id: empty_project })
 
       expect(response).to redirect_to(project_settings_repository_path(empty_project))
+    end
+
+    context "when the user cannot update protected branches on the project" do
+      it "returns not found" do
+        disallow(:update_protected_branch, project)
+
+        get(:index, params: project_params)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
+
+    context "when the project is archived" do
+      it "returns not found" do
+        project.update!(archived: true)
+
+        get(:index, params: project_params)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
     end
   end
 
@@ -84,6 +125,17 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
         expect(ProtectedBranch.count).to eq 0
       end
     end
+
+    context "when the user cannot create protected branches on the project" do
+      it "returns not found" do
+        disallow(:create_protected_branch, project)
+
+        post(:create, params: project_params.merge(protected_branch: create_params))
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(ProtectedBranch.count).to eq 0
+      end
+    end
   end
 
   describe "PUT #update" do
@@ -118,6 +170,16 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
         expect(protected_branch.reload.name).to eq(old_name)
       end
     end
+
+    context "when the user cannot update protected branches on the project" do
+      it "returns not found" do
+        disallow(:update_protected_branch, project)
+
+        put(:update, params: base_params.merge(protected_branch: update_params))
+
+        expect(response).to have_gitlab_http_status(:not_found)
+      end
+    end
   end
 
   describe "DELETE #destroy" do
@@ -139,11 +201,22 @@ RSpec.describe Projects::ProtectedBranchesController, feature_category: :source_
 
     context 'when a policy restricts rule deletion' do
       it "prevents deletion of the protected branch rule" do
-        disallow(:destroy_protected_branch, protected_branch)
+        disallow(:delete_protected_branch, protected_branch)
 
         delete(:destroy, params: base_params)
 
         expect(response).to have_gitlab_http_status(:forbidden)
+      end
+    end
+
+    context "when the user cannot delete protected branches on the project" do
+      it "returns not found" do
+        disallow(:delete_protected_branch, project)
+
+        delete(:destroy, params: base_params)
+
+        expect(response).to have_gitlab_http_status(:not_found)
+        expect(ProtectedBranch.exists?(protected_branch.id)).to be(true)
       end
     end
   end

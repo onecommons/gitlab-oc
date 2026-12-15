@@ -19,15 +19,20 @@ import {
   TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_REQUESTED,
   TODO_ACTION_TYPE_REVIEW_SUBMITTED,
+  TODO_ACTION_TYPE_REVIEW_APPROVED,
+  TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED,
   TODO_ACTION_TYPE_UNMERGEABLE,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRED,
   TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON,
   DUO_ACCESS_GRANTED_ACTIONS,
+  ACCESS_GRANTED_ACTIONS,
   TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED,
   TODO_NOTE_PREVIEW_SAFE_HTML_CONFIG,
   TODO_ACTION_TYPE_TRANSFER_FAILED,
+  TODO_UNMERGEABLE_REASONS,
 } from '../constants';
 import {
+  getTransferFailedReason,
   getTransferFailedRetryUrl,
   getTransferFailedSource,
   getTransferFailedSourceUrl,
@@ -61,10 +66,19 @@ export default {
       required: false,
       default: false,
     },
+    hideTargetName: {
+      type: Boolean,
+      required: false,
+      default: false,
+    },
   },
   computed: {
+    isUnmergeable() {
+      return this.todo.action === TODO_ACTION_TYPE_UNMERGEABLE;
+    },
     noteText() {
-      if (!this.todo.note) {
+      // Unmergeable to-dos show a translated reason instead of the English system note.
+      if (!this.todo.note || this.isUnmergeable) {
         return null;
       }
       return this.todo.note.bodyFirstLineHtml;
@@ -78,7 +92,7 @@ export default {
         this.todo.action !== TODO_ACTION_TYPE_SSH_KEY_EXPIRING_SOON &&
         this.todo.action !== TODO_ACTION_TYPE_DUO_WORKFLOW_INPUT_REQUIRED &&
         this.todo.action !== TODO_ACTION_TYPE_TRANSFER_FAILED &&
-        !DUO_ACCESS_GRANTED_ACTIONS.includes(this.todo.action)
+        !ACCESS_GRANTED_ACTIONS.includes(this.todo.action)
       );
     },
     showAvatarOnNote() {
@@ -92,11 +106,14 @@ export default {
     titleComponent() {
       return this.isHiddenBySaml ? TodoItemTitleHiddenBySaml : TodoItemTitle;
     },
+    titleProps() {
+      return this.isHiddenBySaml ? {} : { todo: this.todo, hideTargetName: this.hideTargetName };
+    },
     author() {
       if (this.isHiddenBySaml) {
         return {
           name: s__('Todos|Someone'),
-          webUrl: this.todo.targetUrl,
+          webPath: this.todo.targetUrl,
           avatarUrl: gon.default_avatar_url,
         };
       }
@@ -108,11 +125,23 @@ export default {
     authorOnNote() {
       return this.userIsAuthor ? s__('Todos|You') : this.author.name;
     },
+    noteAuthor() {
+      return this.todo.note?.author ?? null;
+    },
+    showCommentAuthor() {
+      return (
+        !this.isHiddenBySaml &&
+        this.userIsAuthor &&
+        this.todo.action === TODO_ACTION_TYPE_MARKED &&
+        Boolean(this.noteAuthor) &&
+        this.noteAuthor.id !== this.todo.author.id
+      );
+    },
     actionSubject() {
       return this.userIsAuthor && !this.isHiddenBySaml ? s__('Todos|yourself') : s__('Todos|you');
     },
     actionName() {
-      if (this.todo.note) {
+      if (this.todo.note && !this.isUnmergeable) {
         return null;
       }
 
@@ -150,8 +179,10 @@ export default {
         name = s__('Todos|created a merge request you can approve');
       }
 
-      if (this.todo.action === TODO_ACTION_TYPE_UNMERGEABLE) {
-        name = s__('Todos|Could not merge');
+      if (this.isUnmergeable) {
+        name =
+          TODO_UNMERGEABLE_REASONS[this.todo.note?.systemNoteMetadata?.action] ??
+          s__('Todos|Could not merge');
       }
 
       if (this.todo.action === TODO_ACTION_TYPE_MERGE_TRAIN_REMOVED) {
@@ -169,6 +200,14 @@ export default {
         name = s__('Todos|reviewed your merge request');
       }
 
+      if (this.todo.action === TODO_ACTION_TYPE_REVIEW_APPROVED) {
+        name = s__('Todos|approved your merge request');
+      }
+
+      if (this.todo.action === TODO_ACTION_TYPE_REVIEW_CHANGES_REQUESTED) {
+        name = s__('Todos|requested changes to your merge request');
+      }
+
       if (this.todo.action === TODO_ACTION_TYPE_OKR_CHECKIN_REQUESTED) {
         name = sprintf(s__('Todos|requested an OKR update for %{which}'), {
           which: this.todo.targetEntity.name,
@@ -183,7 +222,7 @@ export default {
         name = s__('Todos|Your SSH key is expiring soon');
       }
 
-      if (DUO_ACCESS_GRANTED_ACTIONS.includes(this.todo.action)) {
+      if (ACCESS_GRANTED_ACTIONS.includes(this.todo.action)) {
         name = this.todo.body;
       }
 
@@ -218,19 +257,23 @@ export default {
     transferFailedRetryUrl() {
       return getTransferFailedRetryUrl(this.todo);
     },
-    transferFailedMessage() {
-      return sprintf(this.$options.i18n.transferFailedMessage, {
-        source: this.transferFailedSource,
-        target: this.transferFailedTarget,
-      });
+    transferFailedReason() {
+      return getTransferFailedReason(this.todo);
     },
-  },
-  i18n: {
-    removed: s__('Todos|(removed)'),
-    retryTransferError: s__('Todos|Failed to retry transfer. Please try again.'),
-    transferFailedMessage: s__(
-      'Todos|Failed to transfer %{source} to %{target}. %{retryLinkStart}Try again.%{retryLinkEnd}',
-    ),
+    transferFailedReasonText() {
+      // Reasons come from the transfer services. Most are already full sentences, a few are not,
+      // so strip any trailing punctuation and let the message supply it.
+      return this.transferFailedReason.replace(/[.!?]$/, '');
+    },
+    transferFailedMessage() {
+      return this.transferFailedReason
+        ? s__(
+            'Todos|Failed to transfer %{source} to %{target}: %{reason}. %{retryLinkStart}Try again.%{retryLinkEnd}',
+          )
+        : s__(
+            'Todos|Failed to transfer %{source} to %{target}. %{retryLinkStart}Try again.%{retryLinkEnd}',
+          );
+    },
   },
   methods: {
     async retryTransfer() {
@@ -242,7 +285,7 @@ export default {
         const response = await axios.put(this.transferFailedRetryUrl);
         visitUrl(response?.request?.responseURL || this.transferFailedSourceUrl);
       } catch {
-        createAlert({ message: this.$options.i18n.retryTransferError });
+        createAlert({ message: s__('Todos|Failed to retry transfer. Please try again.') });
       }
     },
   },
@@ -261,7 +304,13 @@ export default {
       >
         <gl-icon name="error" :size="16" class="gl-fill-status-danger" />
       </div>
-      <gl-avatar-link v-else :href="author.webUrl" aria-hidden="true" tabindex="-1" class="gl-mt-1">
+      <gl-avatar-link
+        v-else
+        :href="author.webPath"
+        aria-hidden="true"
+        tabindex="-1"
+        class="gl-mt-1"
+      >
         <gl-avatar :size="32" :src="author.avatarUrl" role="none" />
       </gl-avatar-link>
     </div>
@@ -269,24 +318,47 @@ export default {
     <div class="gl-flex gl-min-w-0 gl-flex-col gl-gap-1">
       <component
         :is="titleComponent"
-        :todo="todo"
+        v-bind="titleProps"
         class="gl-flex gl-min-w-0 gl-items-center gl-gap-1 gl-overflow-hidden gl-whitespace-nowrap gl-text-sm gl-text-subtle"
       />
 
       <div>
-        <div v-if="showAuthorOnNote" class="gl-inline-flex gl-font-bold">
+        <span v-if="showCommentAuthor" data-testid="todo-comment-author-content">
+          <gl-sprintf
+            :message="
+              s__(
+                'Todos|%{linkStart}You%{linkEnd} added a to-do item for a comment by %{noteAuthor}:',
+              )
+            "
+          >
+            <template #link="{ content }">
+              <gl-link :href="author.webPath" class="gl-font-bold !gl-text-default">{{
+                content
+              }}</gl-link>
+            </template>
+            <template #noteAuthor>
+              <gl-link :href="noteAuthor.webPath" class="gl-font-bold !gl-text-default">{{
+                noteAuthor.name
+              }}</gl-link>
+            </template>
+          </gl-sprintf>
+        </span>
+        <div v-else-if="showAuthorOnNote" class="gl-inline-flex gl-font-bold">
           <gl-link
             v-if="author"
-            :href="author.webUrl"
+            :href="author.webPath"
             class="!gl-text-default"
             data-testid="todo-author-name-content"
             >{{ authorOnNote }}</gl-link
           >
-          <span v-else>{{ $options.i18n.removed }}</span>
+          <span v-else>{{ s__('Todos|(removed)') }}</span>
           <span v-if="todo.note">:</span>
         </div>
         <template v-if="isTransferFailedAction">
           <gl-sprintf :message="transferFailedMessage">
+            <template #source>{{ transferFailedSource }}</template>
+            <template #target>{{ transferFailedTarget }}</template>
+            <template #reason>{{ transferFailedReasonText }}</template>
             <template #retryLink="{ content }">
               <gl-button
                 v-if="transferFailedRetryUrl"

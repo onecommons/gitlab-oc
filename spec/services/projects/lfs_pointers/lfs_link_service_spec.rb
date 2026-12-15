@@ -68,13 +68,20 @@ RSpec.describe Projects::LfsPointers::LfsLinkService, feature_category: :source_
       expect(linked.size).to eq 3
     end
 
+    it 'sets oid on the newly linked rows' do
+      subject.execute(new_oid_list.keys)
+
+      new_links = project.lfs_objects_projects.where(lfs_object: new_lfs_object)
+      expect(new_links.pluck(:oid)).to contain_exactly(new_lfs_object.oid)
+    end
+
     it 'returns linked oids' do
       linked = lfs_objects_project.map(&:lfs_object).map(&:oid) << new_lfs_object.oid
 
       expect(Gitlab::Metrics::Lfs).to receive_message_chain(:validate_link_objects_error_rate, :increment).with(
         error: false, labels: {})
 
-      expect(subject.execute(new_oid_list.keys)).to contain_exactly(*linked)
+      expect(subject.execute(new_oid_list.keys)).to match_array(linked)
     end
 
     it 'links in batches' do

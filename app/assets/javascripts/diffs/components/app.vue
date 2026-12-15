@@ -1,7 +1,8 @@
 <script>
-import { GlLoadingIcon, GlKeysetPagination, GlSprintf, GlAlert } from '@gitlab/ui';
+import { GlLoadingIcon, GlKeysetPagination, GlSprintf, GlAlert, hideGlTooltip } from '@gitlab/ui';
 import { debounce, throttle } from 'lodash-es';
 import { mapState, mapActions } from 'pinia';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import FindingsDrawer from 'ee_component/diffs/components/shared/findings_drawer.vue';
 import {
   keysFor,
@@ -16,10 +17,9 @@ import {
 import { PanelBreakpointInstance } from '~/panel_breakpoint_instance';
 import { createAlert } from '~/alert';
 import { InternalEvents } from '~/tracking';
-import { helpPagePath } from '~/helpers/help_page_helper';
 import { getScrollingElement } from '~/lib/utils/panels';
-import { parseBoolean, handleLocationHash, getCookie } from '~/lib/utils/common_utils';
-import { BV_HIDE_TOOLTIP, DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
+import { handleLocationHash, getCookie } from '~/lib/utils/common_utils';
+import { DEFAULT_DEBOUNCE_AND_THROTTLE_MS } from '~/lib/utils/constants';
 import { Mousetrap } from '~/lib/mousetrap';
 import { updateHistory, getLocationHash } from '~/lib/utils/url_utility';
 import { __ } from '~/locale';
@@ -162,6 +162,7 @@ export default {
       linkedFileStatus: '',
       codequalityData: {},
       sastData: {},
+      diffHeadSha: '',
       keydownTime: undefined,
       listenersAttached: false,
       toggledFile: false,
@@ -193,6 +194,7 @@ export default {
 
         const { codequalityReportsComparer, sastReport } = data.project.mergeRequest;
         this.activeProject = data.project.mergeRequest.project;
+        this.diffHeadSha = data.project.mergeRequest.diffHeadSha ?? '';
 
         if (
           (sastReport?.status === FINDINGS_STATUS_PARSED || !this.sastReportAvailable) &&
@@ -312,7 +314,7 @@ export default {
     hideTooltips() {
       const hide = () => {
         if (!this.shouldShow) return;
-        this.$root.$emit(BV_HIDE_TOOLTIP);
+        hideGlTooltip();
       };
       return throttle(hide, 100);
     },
@@ -430,7 +432,7 @@ export default {
       },
     );
   },
-  beforeDestroy() {
+  beforeUnmount() {
     diffsApp.deinstrument();
     this.unsubscribeFromEvents();
     this.removeEventListeners();
@@ -498,8 +500,8 @@ export default {
       notesEventHub.$once('fetchDiffData', this.fetchData);
       notesEventHub.$on('refetchDiffData', this.refetchDiffData);
       notesEventHub.$on('fetchedNotesData', this.rereadNoteHash);
-      notesEventHub.$on('noteFormAddToReview', this.handleReviewTracking);
-      notesEventHub.$on('noteFormStartReview', this.handleReviewTracking);
+      notesEventHub.$on('note-form-add-to-review', this.handleReviewTracking);
+      notesEventHub.$on('note-form-start-review', this.handleReviewTracking);
       diffsEventHub.$on('diffFilesModified', this.setDiscussions);
       diffsEventHub.$on('doneLoadingBatches', this.autoScroll);
       diffsEventHub.$on('set-file-active', this.setFileActive);
@@ -511,8 +513,8 @@ export default {
       diffsEventHub.$off(EVT_MR_PREPARED, this.fetchData);
       diffsEventHub.$off('doneLoadingBatches', this.autoScroll);
       diffsEventHub.$off('diffFilesModified', this.setDiscussions);
-      notesEventHub.$off('noteFormStartReview', this.handleReviewTracking);
-      notesEventHub.$off('noteFormAddToReview', this.handleReviewTracking);
+      notesEventHub.$off('note-form-start-review', this.handleReviewTracking);
+      notesEventHub.$off('note-form-add-to-review', this.handleReviewTracking);
       notesEventHub.$off('fetchedNotesData', this.rereadNoteHash);
       notesEventHub.$off('refetchDiffData', this.refetchDiffData);
       notesEventHub.$off('fetchDiffData', this.fetchData);
@@ -633,7 +635,7 @@ export default {
       }
 
       if (!this.isNotesFetched) {
-        notesEventHub.$emit('fetchNotesData');
+        notesEventHub.$emit('fetch-notes-data');
       }
     },
     setDiscussions() {
@@ -767,8 +769,8 @@ export default {
     },
     handleReviewTracking(event) {
       const trackingTypes = {
-        noteFormStartReview: 'merge_request_click_start_review_on_changes_tab',
-        noteFormAddToReview: 'merge_request_click_add_to_review_on_changes_tab',
+        'note-form-start-review': 'merge_request_click_start_review_on_changes_tab',
+        'note-form-add-to-review': 'merge_request_click_add_to_review_on_changes_tab',
       };
 
       if (this.shouldShow && trackingTypes[event.name]) {
@@ -811,15 +813,17 @@ export default {
       this.goToFile({ path: file.path });
     },
   },
-  howToMergeDocsPath: helpPagePath('user/project/merge_requests/merge_request_troubleshooting.md', {
-    anchor: 'check-out-merge-requests-locally-through-the-head-ref',
-  }),
 };
 </script>
 
 <template>
   <div v-show="shouldShow">
-    <findings-drawer :project="activeProject" :drawer="activeDrawer" @close="closeDrawer" />
+    <findings-drawer
+      :project="activeProject"
+      :drawer="activeDrawer"
+      :branch-ref="diffHeadSha"
+      @close="closeDrawer"
+    />
     <div v-if="isLoading || isLoadingFileBrowser" class="loading">
       <gl-loading-icon size="lg" />
     </div>
@@ -867,7 +871,7 @@ export default {
             variant="danger"
             :dismissible="false"
             :primary-button-text="__('Reload page')"
-            @primaryAction="reloadPage"
+            @primary-action="reloadPage"
           >
             {{ gitalyErrorMessage || __("Error: Couldn't load some or all of the changes.") }}
           </gl-alert>

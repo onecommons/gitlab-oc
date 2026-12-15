@@ -7,9 +7,10 @@ title: CI configuration performance
 
 ## Interruptible pipelines
 
-By default, all jobs are [interruptible](../../ci/yaml/_index.md#interruptible), except the
-`dont-interrupt-me` job which runs automatically on `main`, and is `manual`
-otherwise.
+All jobs in the `gitlab-org/gitlab` repository are intentionally [interruptible](../../ci/yaml/_index.md#interruptible),
+so a new pipeline on the same ref can cancel them.
+The one exception is `dont-interrupt-me`, which sets `interruptible: false`
+and is a manual job in merge request pipelines.
 
 If you want a running pipeline to finish even if you push new commits to a merge
 request, be sure to start the `dont-interrupt-me` job before pushing.
@@ -25,6 +26,18 @@ This works well for the following reasons:
 - The pack-objects cache is enabled on all Gitaly servers on GitLab.com.
 - The CI/CD [Git strategy setting](../../ci/pipelines/settings.md#choose-the-default-git-strategy) for `gitlab-org/gitlab` is **Git clone**,
   causing all jobs to fetch the same data, which maximizes the cache hit ratio.
+  On runners with a per-VM Git object pool, fetches send haves from the pool, so requests can vary between VMs.
+  `GLCI_GIT_OBJECT_POOL` in `.gitlab-ci.yml` controls whether a job may seed the pool, and is `"false"` until
+  the runners that have a pool are deployed. A runner that has a pool sets only `GLCI_GIT_OBJECT_POOL_DIR`, for
+  example `/cache/git-object-pools`, which names where pools live. The seeding hook in `.gitlab-ci.yml` seeds a
+  bare clone of the default branch at `$GLCI_GIT_OBJECT_POOL_DIR$CI_PROJECT_DIR/.git` on the first job of each VM.
+  When the pool is usable, the hook writes an `objects/info/alternates` file into the Git template directory
+  that the runner passes to `git init`, so only the job's checkout borrows objects from the pool, through its
+  own `.git/objects/info/alternates`. Other repositories the job creates, such as the test fixture repositories,
+  do not see it.
+  A job that uploads `.git` as an artifact sets `GLCI_GIT_OBJECT_POOL_ATTACH` to `"false"` to opt out.
+  The pool needs no feature flags and no change to `GIT_STRATEGY`. Child-pipeline jobs don't run the hook,
+  so they don't borrow from the pool.
 - We use [shallow clone](../../ci/pipelines/settings.md#limit-the-number-of-changes-fetched-during-clone) to avoid downloading the full Git
   history for every job.
 
@@ -77,6 +90,10 @@ Caches in GitLab CI/CD pipelines must follow these criteria:
 - **Sync stage placement**: Cache update jobs should be defined in the `sync` stage to run at the very start of the pipeline.
 - **Reusable definitions**: Reusable cache key definitions are placed in `.gitlab/ci/global.gitlab-ci.yml` file for consistency across the project.
 
+### Exception for pull-push default
+
+Some caches are only pushed from the default branch and pulled in non-default branch pipelines. Such caches must use `unprotect: true` to be pulled correctly in non-default branch pipelines.
+
 ### Complex checksum calculation
 
 In cases when cache keys require complex multiple file checksum calculation, a specific job should be added in the `sync` stage which calculates the cache checksum and makes it available via environment variable by saving it as a dotenv type report artifact. This ensures that all subsequent jobs can use the pre-calculated checksum for consistent cache key generation across the pipeline.
@@ -89,23 +106,33 @@ We limit the artifacts that are saved and retrieved by jobs to the minimum to re
 
 By default, `setup-test-env` creates an artifact which contains stripped
 binaries to [save storage and speed-up artifact downloads](https://gitlab.com/gitlab-org/gitlab/-/issues/442029#note_1775193538) of subsequent CI jobs.
+The Gitaly, Workhorse, and Zoekt/indexer caches also store the stripped binaries.
 
-To make debugging a crash from stripped binaries easier, comment the line with
-`strip_executable_binaries` in the `setup_test_env` function in `scripts/gitlab_component_helpers.sh` shell script and start a new pipeline.
+To get binaries with symbols for debugging a crash, in a merge request:
+
+1. In the `setup_test_env` function in `scripts/gitlab_component_helpers.sh`, comment out the line with `strip_executable_binaries`.
+1. In `.gitlab/ci/global.gitlab-ci.yml`, change the cache key of the component you need
+   (`.gitaly-binaries-cache`, `.workhorse-cache`, or `.zoekt-elasticsearch-indexer-cache`),
+   so that `setup-test-env` builds it again instead of restoring stripped binaries from the cache.
+   For example, add `-debug` to the key or its prefix.
+1. For the Git binaries bundled in Gitaly, also remove `GIT_APPEND_MESON_BUILD_OPTIONS=-Ddebug=false`
+   from `GitalySetup#build_gitaly` in `spec/support/helpers/gitaly_setup.rb`.
+1. Start a new pipeline.
+
+Rebuilding Gitaly makes `setup-test-env` take about 10 minutes, and rebuilding Zoekt and the indexer adds about three minutes.
 
 ## Skip pipelines in merge request titles
 
-When using [merged results pipelines](../../ci/pipelines/merged_results_pipelines.md),
-you can add `[ci skip]` or `[skip ci]` to your merge request title to skip pipelines.
-This works because merged results pipelines create a virtual commit that includes the MR title
-in the commit message, causing the skip flag to be detected.
+> [!flag]
+> The availability of this feature is controlled by a feature flag.
+> For more information, see the [feature history](../../ci/pipelines/_index.md#skip-a-pipeline).
 
-> [!note]
-> This is an undocumented side effect and only works with merged results pipelines enabled.
-> It does not work with basic merge request pipelines or when there are merge conflicts.
-> This approach is primarily used internally on GitLab.com to reduce pipeline load.
+Add `[ci skip]` or `[skip ci]` to a merge request title to skip all merge request pipeline types,
+including basic, merged results, and merge train pipelines.
+The directive also applies when the merge request has conflicts.
+A skipped merge train pipeline removes the merge request from the train because the pipeline is not
+successful.
 
-To skip pipelines:
-
-- Add `[ci skip]` or `[skip ci]` to your merge request title. Pipelines are skipped until you remove the flag from the title.
-- Add `[ci skip]` or `[skip ci]` to your commit message. Only the pipeline for that specific commit is skipped.
+The title directive skips each merge request pipeline until you remove it.
+To then run a pipeline, on the **Pipelines** tab of the merge request, select **Run pipeline**.
+A directive in a commit message applies only to the pipeline for that commit.

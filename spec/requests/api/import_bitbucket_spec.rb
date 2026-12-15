@@ -6,7 +6,7 @@ RSpec.describe API::ImportBitbucket, :with_current_organization, feature_categor
   let_it_be(:user) { create(:user) }
   let_it_be(:project) { create(:project) }
 
-  describe 'POST /import/bitbucket' do
+  describe 'POST /import/bitbucket', :clean_gitlab_redis_rate_limiting do
     it_behaves_like 'authorizing granular token permissions', :create_bitbucket_import do
       before do
         allow_next_instance_of(Import::BitbucketService) do |service|
@@ -148,6 +148,26 @@ RSpec.describe API::ImportBitbucket, :with_current_organization, feature_categor
 
       it_behaves_like 'bitbucket import endpoint'
 
+      describe 'request_channel' do
+        it 'defaults to :api' do
+          expect_next_instance_of(Import::BitbucketService) do |service|
+            expect(service).to receive(:request_channel=).with(:api)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api('/import/bitbucket', user), params: params
+        end
+
+        it 'is :congregate when the caller identifies as Congregate' do
+          expect_next_instance_of(Import::BitbucketService) do |service|
+            expect(service).to receive(:request_channel=).with(:congregate)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api('/import/bitbucket', user), params: params, headers: { 'User-Agent' => 'GitLabApiClient' }
+        end
+      end
+
       context 'when missing required credentials' do
         it 'returns validation error' do
           post api('/import/bitbucket', user), params: {
@@ -158,6 +178,56 @@ RSpec.describe API::ImportBitbucket, :with_current_organization, feature_categor
           expect(response).to have_gitlab_http_status(:bad_request)
           expect(response.body).to include('bitbucket_email is missing')
         end
+      end
+    end
+
+    context 'when the endpoint rate limit is reached' do
+      let_it_be(:other_user) { create(:user) }
+      let(:params) do
+        {
+          bitbucket_email: 'user@example.com',
+          bitbucket_api_token: 'token123',
+          repo_path: 'path/to/repo',
+          target_namespace: 'namespace'
+        }
+      end
+
+      before do
+        allow(Import::BitbucketService).to receive(:new).and_return(
+          instance_double(Import::BitbucketService, :request_channel= => nil,
+            execute: { status: :success, project: project })
+        )
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :project_import do
+        let(:current_user) { user }
+
+        def request
+          post api('/import/bitbucket', user), params: params
+        end
+
+        def request_with_second_scope
+          post api('/import/bitbucket', other_user), params: params
+        end
+      end
+
+      it 'does not call the import service' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect(Import::BitbucketService).not_to receive(:new)
+
+        post api('/import/bitbucket', user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'returns 429 once the project import limit is reached', :freeze_time do
+        stub_application_setting(project_import_limit: 2)
+
+        2.times { post api("/import/bitbucket", user), params: params }
+        post api("/import/bitbucket", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
 

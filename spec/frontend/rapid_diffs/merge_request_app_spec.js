@@ -1,17 +1,28 @@
+import MockAdapter from 'axios-mock-adapter';
 import { createTestingPinia } from '@pinia/testing';
 import { nextTick } from 'vue';
 import { createMergeRequestRapidDiffsApp } from '~/rapid_diffs/merge_request_app';
+import { RapidDiffsFacade } from '~/rapid_diffs/app';
 import { setHTMLFixture } from 'helpers/fixtures';
+import waitForPromises from 'helpers/wait_for_promises';
+import axios from '~/lib/utils/axios_utils';
+import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { initFileBrowser } from '~/rapid_diffs/app/file_browser';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { useCodeReview } from '~/diffs/stores/code_review';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useMergeRequestDiscussions } from '~/merge_request/stores/merge_request_discussions';
+import { useMergeRequestVersions } from '~/merge_request/stores/merge_request_versions';
+import { useDiscussions } from '~/notes/store/discussions';
 import { DiffFile } from '~/rapid_diffs/web_components/diff_file';
+import { settledScroll } from '~/rapid_diffs/utils/settled_scroll_into_view';
+import { scrollPastCoveringElements } from '~/lib/utils/sticky';
 import { initCompareVersions } from '~/rapid_diffs/app/init_compare_versions';
 import { initNewDiscussionToggle } from '~/rapid_diffs/app/init_new_discussions_toggle';
 import { initLineRangeSelection } from '~/rapid_diffs/app/init_line_range_selection';
+import { initHotkeys } from '~/rapid_diffs/app/init_hotkeys';
+import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { pinia } from '~/pinia/instance';
 
@@ -24,20 +35,24 @@ jest.mock('~/rapid_diffs/app/quirks/content_visibility_fix');
 jest.mock('~/rapid_diffs/app/init_compare_versions');
 jest.mock('~/rapid_diffs/app/init_new_discussions_toggle');
 jest.mock('~/rapid_diffs/app/init_line_range_selection');
+jest.mock('~/rapid_diffs/app/init_hotkeys');
+jest.mock('~/rapid_diffs/app/init_file_finder');
+jest.mock('~/rapid_diffs/utils/settled_scroll_into_view');
+jest.mock('~/lib/utils/sticky');
 
 describe('Merge Request Rapid Diffs app', () => {
   let app;
+  let mockAxios;
 
   const appData = {
     diffsStreamUrl: '/stream',
     reloadStreamUrl: '/reload',
-    diffsStatsEndpoint: '/stats',
     diffFilesEndpoint: '/diff-files-metadata',
     shouldSortMetadataFiles: true,
     lazy: false,
   };
 
-  const buildApp = (data = {}) => {
+  const buildApp = (data = {}, options = {}) => {
     setHTMLFixture(
       `
       <main>
@@ -61,7 +76,7 @@ describe('Merge Request Rapid Diffs app', () => {
       </main>
       `,
     );
-    app = createMergeRequestRapidDiffsApp();
+    app = createMergeRequestRapidDiffsApp(options);
   };
 
   beforeAll(() => {
@@ -75,7 +90,10 @@ describe('Merge Request Rapid Diffs app', () => {
     window.gon = { current_user_id: 1 };
     createTestingPinia({ plugins: [globalAccessorPlugin] });
     useLegacyDiffs();
-    useDiffsView().loadDiffsStats.mockResolvedValue();
+    mockAxios = new MockAdapter(axios);
+    mockAxios
+      .onGet(appData.diffFilesEndpoint)
+      .reply(HTTP_STATUS_OK, { diff_files: [], diffs_stats: {} });
     useDiffsList().reloadDiffs.mockResolvedValue();
     useDiffsList().streamRemainingDiffs.mockResolvedValue();
     useMergeRequestDiscussions().fetchNotesAndDrafts.mockResolvedValue();
@@ -83,6 +101,7 @@ describe('Merge Request Rapid Diffs app', () => {
   });
 
   afterEach(() => {
+    mockAxios.restore();
     window.gon = {};
   });
 
@@ -96,6 +115,182 @@ describe('Merge Request Rapid Diffs app', () => {
     buildApp();
     await app.init();
     expect(initFileBrowser).toHaveBeenCalled();
+  });
+
+  describe('unresolvedThreads', () => {
+    const diffRefs = { base_sha: 'base', head_sha: 'head', start_sha: 'start' };
+    const file = { fileHash: 'file-1', filePaths: { old: 'a.js', new: 'a.js' } };
+    const position = { old_path: 'a.js', new_path: 'a.js', position_type: 'text', ...diffRefs };
+
+    const getUnresolvedThreads = async () => {
+      buildApp();
+      await app.init();
+      return initFileBrowser.mock.calls[0][0].provide.unresolvedThreads;
+    };
+
+    const loadVersions = () => {
+      useMergeRequestVersions().commit = { diff_refs: diffRefs };
+    };
+
+    describe('count', () => {
+      beforeEach(() => {
+        useDiscussions().discussions = [
+          {
+            id: '1',
+            diff_discussion: true,
+            resolvable: true,
+            resolved: false,
+            position,
+            notes: [],
+          },
+          { id: '2', diff_discussion: true, resolvable: true, resolved: true, position, notes: [] },
+          { id: '3', diff_discussion: true, resolvable: false, position, notes: [] },
+        ];
+      });
+
+      it('returns 0 until versions are loaded', async () => {
+        const unresolvedThreads = await getUnresolvedThreads();
+
+        expect(unresolvedThreads.count(file)).toBe(0);
+      });
+
+      it('counts unresolved threads of the file', async () => {
+        const unresolvedThreads = await getUnresolvedThreads();
+        loadVersions();
+
+        expect(unresolvedThreads.count(file)).toBe(1);
+        expect(unresolvedThreads.count({ filePaths: { old: 'b.js', new: 'b.js' } })).toBe(0);
+      });
+    });
+
+    describe('goToFirst', () => {
+      it('scrolls to the topmost unresolved thread of the file', async () => {
+        const discussion = (id, line, resolved = false) => ({
+          id,
+          diff_discussion: true,
+          resolvable: true,
+          resolved,
+          position: { ...position, old_line: null, new_line: line },
+          notes: [],
+        });
+        useDiscussions().discussions = [
+          discussion('lower', 20),
+          discussion('resolved', 1, true),
+          discussion('top', 5),
+        ];
+        const unresolvedThreads = await getUnresolvedThreads();
+        loadVersions();
+        jest.spyOn(app, 'scrollToDiffNote').mockImplementation(() => {});
+
+        unresolvedThreads.goToFirst(file);
+
+        expect(app.scrollToDiffNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'top' }));
+      });
+
+      it('scrolls to the topmost unresolved image thread of the file', async () => {
+        const discussion = (id, y) => ({
+          id,
+          diff_discussion: true,
+          resolvable: true,
+          resolved: false,
+          position: { ...position, position_type: 'image', x: 10, y, width: 100, height: 100 },
+          notes: [],
+        });
+        useDiscussions().discussions = [discussion('lower', 80), discussion('top', 20)];
+        const unresolvedThreads = await getUnresolvedThreads();
+        loadVersions();
+        jest.spyOn(app, 'scrollToDiffNote').mockImplementation(() => {});
+
+        unresolvedThreads.goToFirst(file);
+
+        expect(app.scrollToDiffNote).toHaveBeenCalledWith(expect.objectContaining({ id: 'top' }));
+      });
+
+      it('does nothing when the file has no unresolved threads', async () => {
+        useDiscussions().discussions = [];
+        const unresolvedThreads = await getUnresolvedThreads();
+        loadVersions();
+        jest.spyOn(app, 'scrollToDiffNote').mockImplementation(() => {});
+
+        unresolvedThreads.goToFirst(file);
+
+        expect(app.scrollToDiffNote).not.toHaveBeenCalled();
+      });
+    });
+  });
+
+  describe('bare note link', () => {
+    const diffRefs = { base_sha: 'base', head_sha: 'head', start_sha: 'start' };
+    const discussion = (id, extra) => ({
+      id,
+      diff_discussion: true,
+      position: { old_path: 'a.js', new_path: 'a.js', ...diffRefs },
+      notes: [{ id: 1 }, { id: 2 }],
+      ...extra,
+    });
+
+    beforeEach(() => {
+      window.location.hash = '#note_2';
+      useMergeRequestVersions().commit = { diff_refs: diffRefs };
+      buildApp();
+      jest.spyOn(app, 'scrollToDiffNote').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      window.location.hash = '';
+    });
+
+    it('scrolls to the linked diff note', async () => {
+      useDiscussions().discussions = [discussion('target')];
+      await app.init();
+      await waitForPromises();
+      expect(app.scrollToDiffNote).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'target' }),
+        '2',
+      );
+    });
+
+    describe('in file-by-file mode', () => {
+      beforeEach(() => {
+        useDiffsView().singleFileMode = true;
+        useDiscussions().discussions = [discussion('target')];
+      });
+
+      it.each`
+        initialFile
+        ${null}
+        ${{ old_path: 'b.js', new_path: 'b.js' }}
+      `('loads only the linked note file (initialFile: $initialFile)', async ({ initialFile }) => {
+        buildApp({ initialFile });
+        jest.spyOn(app, 'scrollToDiffNote').mockImplementation(() => {});
+        await app.init();
+        await waitForPromises();
+        expect(app.scrollToDiffNote).toHaveBeenCalledTimes(1);
+        expect(useDiffsView().loadCurrentFile).not.toHaveBeenCalled();
+      });
+
+      it('loads the first file when the note is not found', async () => {
+        useDiscussions().discussions = [];
+        await app.init();
+        await waitForPromises();
+        expect(app.scrollToDiffNote).not.toHaveBeenCalled();
+        expect(useDiffsView().loadCurrentFile).toHaveBeenCalled();
+      });
+    });
+
+    it.each`
+      scenario                        | discussions                                                                     | linkedFileData
+      ${'note is not a diff note'}    | ${[discussion('target', { diff_discussion: false })]}                           | ${null}
+      ${'note is in another version'} | ${[discussion('target', { position: { old_path: 'a.js', new_path: 'a.js' } })]} | ${null}
+      ${'note is not found'}          | ${[]}                                                                           | ${null}
+      ${'URL links a file'}           | ${[discussion('target')]}                                                       | ${{ old_path: 'a.js', new_path: 'a.js' }}
+    `('does nothing when $scenario', async ({ discussions, linkedFileData }) => {
+      useDiscussions().discussions = discussions;
+      useDiffsList().linkedFileData = linkedFileData;
+      await app.init();
+      await waitForPromises();
+      expect(app.scrollToDiffNote).not.toHaveBeenCalled();
+    });
   });
 
   it('initializes code review store with mrPath', async () => {
@@ -123,6 +318,56 @@ describe('Merge Request Rapid Diffs app', () => {
     buildApp();
     await app.init();
     expect(useMergeRequestDiscussions().fetchNotesAndDrafts).toHaveBeenCalled();
+  });
+
+  it('initializes hotkeys and file finder before notes and drafts load', () => {
+    useMergeRequestDiscussions().fetchNotesAndDrafts.mockReturnValue(new Promise(() => {}));
+    buildApp();
+    app.init();
+    expect(initHotkeys).toHaveBeenCalled();
+    expect(initFileFinder).toHaveBeenCalled();
+  });
+
+  describe('goToFile', () => {
+    let calls;
+    let showDiffsTab;
+
+    beforeEach(() => {
+      calls = [];
+      showDiffsTab = jest.fn(() => Promise.resolve().then(() => calls.push('showDiffsTab')));
+      jest
+        .spyOn(RapidDiffsFacade.prototype, 'goToFile')
+        .mockImplementation((fileHash) => calls.push(`goToFile ${fileHash}`));
+    });
+
+    afterEach(() => {
+      RapidDiffsFacade.prototype.goToFile.mockRestore();
+    });
+
+    it('shows the diffs tab before going to the file', async () => {
+      buildApp({}, { showDiffsTab });
+
+      await app.goToFile('abc123');
+
+      expect(calls).toEqual(['showDiffsTab', 'goToFile abc123']);
+    });
+
+    it('goes to the file picked in the file finder', async () => {
+      buildApp({}, { showDiffsTab });
+      await app.init();
+
+      await initFileFinder.mock.calls[0][0].goToFile('abc123');
+
+      expect(calls).toEqual(['showDiffsTab', 'goToFile abc123']);
+    });
+
+    it('goes to the file without a tab to show', async () => {
+      buildApp();
+
+      await app.goToFile('abc123');
+
+      expect(calls).toEqual(['goToFile abc123']);
+    });
   });
 
   it('initializes compare versions on init', async () => {
@@ -211,7 +456,9 @@ describe('Merge Request Rapid Diffs app', () => {
 
   describe('scrollToDiffNote', () => {
     const discussion = {
+      id: 'abc',
       hidden: true,
+      notes: [{ id: 7 }],
       original_position: {
         old_path: 'file.js',
         new_path: 'file.js',
@@ -221,14 +468,18 @@ describe('Merge Request Rapid Diffs app', () => {
     };
 
     const mockDiffFile = {
+      id: 'file-hash',
       data: { oldPath: 'file.js', newPath: 'file.js' },
+      closest: jest.fn(),
       selectLine: jest.fn(),
+      querySelector: jest.fn(),
     };
 
     beforeEach(() => {
       buildApp();
       jest.spyOn(DiffFile, 'getAll').mockReturnValue([mockDiffFile]);
       mockDiffFile.selectLine.mockClear();
+      mockDiffFile.querySelector.mockReset();
     });
 
     it('selects the line on the matching diff file', () => {
@@ -253,24 +504,65 @@ describe('Merge Request Rapid Diffs app', () => {
       expect(useMergeRequestDiscussions().expandDiscussion).toHaveBeenCalledWith(discussion);
     });
 
+    it('selects the line for a draft discussion without notes', async () => {
+      const { notes, ...draft } = discussion;
+      await app.scrollToDiffNote(draft);
+      expect(mockDiffFile.selectLine).toHaveBeenCalledWith(5, 10);
+    });
+
     it('does not select line when file is not found', () => {
       jest.spyOn(DiffFile, 'getAll').mockReturnValue([]);
       app.scrollToDiffNote(discussion);
       expect(mockDiffFile.selectLine).not.toHaveBeenCalled();
     });
 
-    it('loads the target file first in file-by-file mode', () => {
-      useDiffsView().singleFileMode = true;
+    it('goes to the target file first when it is not rendered', () => {
+      jest.spyOn(DiffFile, 'getAll').mockReturnValue([]);
       app.scrollToDiffNote(discussion);
-      expect(useDiffsView().resolveInitialFileIndex).toHaveBeenCalledWith({
-        linkedFileData: { old_path: 'file.js', new_path: 'file.js' },
+      expect(useDiffsView().goToFile).toHaveBeenCalledWith({
+        oldPath: 'file.js',
+        newPath: 'file.js',
       });
-      expect(useDiffsView().loadCurrentFile).toHaveBeenCalled();
     });
 
-    it('does not load a single file when not in file-by-file mode', () => {
+    it('does not go to the target file when it is rendered', () => {
       app.scrollToDiffNote(discussion);
-      expect(useDiffsView().loadCurrentFile).not.toHaveBeenCalled();
+      expect(useDiffsView().goToFile).not.toHaveBeenCalled();
+    });
+
+    describe('when the thread is shown', () => {
+      let thread;
+
+      beforeEach(() => {
+        const diffFile = document.querySelector('diff-file');
+        diffFile.innerHTML = '<div data-discussion-id="abc"></div>';
+        Object.defineProperty(diffFile, 'data', { value: mockDiffFile.data });
+        jest.spyOn(DiffFile, 'getAll').mockReturnValue([diffFile]);
+        thread = diffFile.querySelector('[data-discussion-id]');
+        thread.scrollIntoView = jest.fn();
+        app.scrollToDiffNote(discussion);
+        settledScroll.mock.calls[0][1]();
+      });
+
+      it('links to the thread', () => {
+        expect(window.location.hash).toBe('#note_7');
+      });
+
+      it('links to the given note instead of the first note', () => {
+        app.scrollToDiffNote(discussion, '8');
+        settledScroll.mock.calls.at(-1)[1]();
+        expect(window.location.hash).toBe('#note_8');
+      });
+
+      it('scrolls the thread past covering elements', () => {
+        expect(settledScroll).toHaveBeenCalledWith(
+          document.querySelector('[data-rapid-diffs]'),
+          expect.any(Function),
+        );
+        expect(thread.scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+        expect(scrollPastCoveringElements).toHaveBeenCalledWith(thread);
+        expect(mockDiffFile.selectLine).not.toHaveBeenCalled();
+      });
     });
   });
 

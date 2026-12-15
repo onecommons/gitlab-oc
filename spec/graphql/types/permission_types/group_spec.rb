@@ -41,8 +41,8 @@ RSpec.describe Types::PermissionTypes::Group, feature_category: :groups_and_proj
           it { is_expected.to be(true) }
         end
 
-        context 'when user has no permission to leave the group' do
-          let_it_be(:group_owner) { create(:group_member, :owner, user: user) }
+        context 'when user is the only owner of the group' do
+          let_it_be(:group_owner) { create(:group_member, :owner, group: group, user: user) }
 
           it { is_expected.to be(false) }
         end

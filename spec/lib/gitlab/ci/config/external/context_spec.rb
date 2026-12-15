@@ -20,7 +20,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
     }
   end
 
-  subject(:subject) { described_class.new(**attributes) }
+  subject { described_class.new(**attributes) }
 
   describe 'attributes' do
     context 'with values' do
@@ -125,8 +125,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
 
   describe '#check_execution_time!' do
     before do
-      allow(subject).to receive(:current_monotonic_time).and_return(stubbed_time)
-      allow(subject).to receive(:execution_deadline).and_return(stubbed_deadline)
+      allow(subject).to receive_messages(current_monotonic_time: stubbed_time, execution_deadline: stubbed_deadline)
     end
 
     context 'when execution is expired' do
@@ -196,6 +195,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
       it { expect(mutated.parallel_requests).to eq(subject.parallel_requests) }
       it { expect(mutated.component_data).to eq(subject.component_data) }
       it { expect(mutated.allowed_include_types).to eq(subject.allowed_include_types) }
+      it { expect(mutated.interpolation_size_tracker).to be(subject.interpolation_size_tracker) }
 
       it 'shares filter_state so nested filtering is visible at the top level' do
         mutated.mark_all_includes_filtered_by_rules!
@@ -215,6 +215,19 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
 
       it_behaves_like 'a mutated context'
     end
+
+    context 'with a bundle' do
+      let(:bundle) { instance_double(Gitlab::Ci::Catalog::Bundle::Contents) }
+      let(:attributes) { { project: project, sha: sha, bundle: bundle } }
+
+      it 'passes the bundle down' do
+        expect(subject.mutate({ sha: nil }).bundle).to eq(bundle)
+      end
+
+      it 'replaces the bundle when one is given' do
+        expect(subject.mutate({ project: project, sha: sha, bundle: nil }).bundle).to be_nil
+      end
+    end
   end
 
   describe '#sentry_payload' do
@@ -231,7 +244,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
 
       context 'when expandset contains files of various types' do
         let(:local_file) { instance_double(Gitlab::Ci::Config::External::File::Local, include_type: :local) }
-        let(:project_file) { instance_double(Gitlab::Ci::Config::External::File::Project, include_type: :file) }
+        let(:project_file) { instance_double(Gitlab::Ci::Config::External::File::Project, include_type: :project) }
         let(:component_file) { instance_double(Gitlab::Ci::Config::External::File::Component, include_type: :component) }
 
         before do
@@ -239,7 +252,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
         end
 
         it 'returns a count per include type' do
-          expect(include_type_counts).to eq({ local: 1, file: 2, component: 1 })
+          expect(include_type_counts).to eq({ local: 1, project: 2, component: 1 })
         end
       end
     end
@@ -262,7 +275,7 @@ RSpec.describe Gitlab::Ci::Config::External::Context, feature_category: :pipelin
       let(:pipeline_config) { nil }
 
       it 'returns false' do
-        expect(subject.internal_include?).to eq(false)
+        expect(subject.internal_include?).to be(false)
       end
     end
   end

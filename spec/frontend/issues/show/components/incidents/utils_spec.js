@@ -26,9 +26,13 @@ describe('incident utils', () => {
 
   describe('get event icon', () => {
     it('should display a matching event icon name', () => {
-      ['comment', 'issues', 'label', 'status'].forEach((name) => {
+      ['comment', 'label', 'status'].forEach((name) => {
         expect(getEventIcon(name)).toBe(name);
       });
+    });
+
+    it('should display the work item issue icon for issues events', () => {
+      expect(getEventIcon('issues')).toBe('work-item-issue');
     });
 
     it('should return a default icon name', () => {

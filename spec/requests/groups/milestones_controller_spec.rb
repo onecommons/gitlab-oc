@@ -76,4 +76,35 @@ RSpec.describe Groups::MilestonesController, feature_category: :team_planning do
       end
     end
   end
+
+  describe 'DELETE #destroy' do
+    let_it_be(:group) { create(:group) }
+    let_it_be(:project) { create(:project, group: group) }
+    let_it_be(:user) { create(:user, owner_of: group) }
+    let_it_be(:other_owner) { create(:user, owner_of: group) }
+
+    let(:current_user) { user }
+
+    before do
+      stub_const('Milestones::DestroyService::RATE_LIMITED_ISSUABLES_THRESHOLD', 0)
+    end
+
+    def delete_milestone_as(requesting_user)
+      login_as(requesting_user)
+      milestone = create(:milestone, group: group)
+      create(:issue, project: project, milestone: milestone)
+
+      delete group_milestone_path(group, milestone)
+    end
+
+    it_behaves_like 'rate limited endpoint', rate_limit_key: :milestone_destroy do
+      def request
+        delete_milestone_as(user)
+      end
+
+      def request_with_second_scope
+        delete_milestone_as(other_owner)
+      end
+    end
+  end
 end

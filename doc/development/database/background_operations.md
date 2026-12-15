@@ -6,8 +6,8 @@ title: Background operations
 ---
 
 > [!warning]
-> This framework is in the initial rollout phase, please reach out to
-> `#g_database_architecture` Slack channel while adopting it.
+> This framework is in the initial rollout phase. Reach out to
+> the `#g_database_architecture` Slack channel while adopting it.
 
 Background operations provide a framework for performing large-scale
 data operations on GitLab databases. Unlike
@@ -89,7 +89,7 @@ The worker tables are list-partitioned for lock-free concurrent execution.
 A partial unique index on unfinished statuses prevents duplicate operations
 with the same configuration.
 
-Older partitions (> 14 days) get dropped automatically once all their workers in them get completed.
+Older partitions (> 14 days) get dropped automatically once all their workers get completed.
 
 ### Cells compatibility
 
@@ -98,11 +98,11 @@ Background operations are stored in 2 different tables to have appropriate shard
 #### Organization specific
 
 Organization specific operations should be enqueued to `background_operation_workers`.
-It requires `organization_id` and `user_id` and are created on-demand only by `non-admin` users.
+It requires `organization_id` and `user_id`, and these are created on-demand only by `non-admin` users.
 
 The organization sharding key can be set using `Current.organization` while [enqueuing](https://gitlab.com/gitlab-org/gitlab/blob/5a25a0d0f7f151fe5e523dd0465f9447a6676ab4/lib/gitlab/database/background_operation/queueable.rb).
 
-User triggered actions performing large data operations within their organization are good candidates for this.
+User-triggered actions performing large data operations within their organization are good candidates for this.
 
 Example:
 
@@ -111,12 +111,12 @@ Example:
 #### Cell local
 
 `background_operation_workers_cell_local` stores cell-local operations without
-organization context. Since these are not associated to an organization, it has `gitlab_shared_cell_local` schema and
+organization context. Since these are not associated with an organization, it has a `gitlab_shared_cell_local` schema and
 will not be transferred while migrating organizations to new cells.
 
 These records are created only by recurring cron jobs.
 
-Operations (eg: recurring cron jobs) dealing with large data across organizations are good candidates for cell local workers.
+Operations (for example, recurring cron jobs) dealing with large data across organizations are good candidates for cell local workers.
 
 Examples:
 
@@ -127,7 +127,7 @@ Examples:
 The same split applies to the jobs tables (`background_operation_jobs` and
 `background_operation_jobs_cell_local`).
 
-Please see [how-to](#how-to) sections for more details on how to create these BO workers.
+See the [how-to](#how-to) sections for more details on how to create these BO workers.
 
 #### What happens when organizations migrate to a new cell
 
@@ -135,16 +135,22 @@ Please see [how-to](#how-to) sections for more details on how to create these BO
 
 - Workers specific to the organization getting moved will be [stopped](https://gitlab.com/gitlab-org/gitlab/blob/b81c166a3113c618ab9eefafdc370371ce089e72/lib/gitlab/database/background_operation/common_worker.rb#L124)
 in the source cell, moved (since they have the corresponding sharding key) and then restarted from the target cell.
-- Also these workers will skip processing while the organization is in read-only mode. This will be implemented once
-  Organization [read-only mode](https://gitlab.com/groups/gitlab-org/-/work_items/20404) gets shipped.
+- Also these workers will skip processing while the organization is in maintenance mode. This will be implemented once
+  Organization [maintenance mode](https://gitlab.com/groups/gitlab-org/-/work_items/20404) gets shipped.
 - The data related to these workers will be migrated to the target cell. Execution of these workers will continue on the target once the organization is fully migrated.
 
 **Cell local:**
 
-When the organization enters the read-only mode, background operations scheduler will be paused (using the [FF](https://gitlab.com/gitlab-org/gitlab/blob/c90095a440e72fbf6801f44c1a5cdfbad991cb9a/app/workers/database/background_operation/base_scheduler_worker.rb#L14)) and the queue will be drained in the source cell.
+When the organization enters maintenance mode, the background operations scheduler will be paused (using the [FF](https://gitlab.com/gitlab-org/gitlab/blob/c90095a440e72fbf6801f44c1a5cdfbad991cb9a/app/workers/database/background_operation/base_scheduler_worker.rb#L14)) and the queue will be drained in the source cell.
 It will be resumed post migration in both source and the target cell.
 
 Since cell-local workers are created only from recurring cronjobs ([work_items/603423](https://gitlab.com/gitlab-org/gitlab/-/work_items/603423)), upcoming cronjobs will handle the unprocessed data in the target cell.
+
+`Database::DbKeyBaseReencryptionPlannerWorker` re-encrypts `db_key_base` columns and files.
+`Database::DbKeyBaseReencryptionCronWorker` starts it after a cell has seen a new rotation for 24 hours, and each cell keeps its own progress.
+Each table's verification passes start over from its first row, so they re-encrypt the rows of an organization moved into the cell before the table is done.
+The rows of an organization moved in after that stay on the old key, which still decrypts them, so the old key must stay until no row uses it.
+A table whose verification passes keep finding rows, or whose last pass only found rows the database rejects, ends `exhausted` and the planner logs `db_key_base_reencryption_verification_exhausted`, so the rotation stays incomplete until someone looks at it.
 
 #### Group transferring into an organization
 
@@ -199,6 +205,41 @@ Background operation workers execute within Sidekiq. Jobs must be idempotent.
 Design your `perform` method so that re-processing the same rows produces
 the same outcome.
 
+### Record the outcome of an operation
+
+A worker partition is detached when a newer partition exists and none of its
+operations is queued, active, paused, or stopped. A newer partition is created
+about 14 days after the oldest operation of the current one, so an operation
+can be detached soon after it ends. To keep the outcome of an operation after
+its partition is detached, for example to ensure finished work is not enqueued
+again, define `.operation_completed` in the operation class:
+
+```ruby
+class MyOperation < BaseOperationWorker
+  def self.operation_completed(worker)
+    MyProgress.record(worker.table_name, worker.job_arguments, worker.status_name)
+  end
+end
+```
+
+The framework calls `.operation_completed` with the operation record each time
+the operation enters the `finished` or `failed` status from another status.
+An ended operation that runs again, for example after a retry from a console,
+calls the method again when it ends. The framework does not call the method
+for a rolled-back transition, or when an ended operation transitions to the
+same status.
+
+The framework calls the method after the commit, so an error in the method
+cannot roll back the status. The framework tracks the error and raises it only
+in development and test. If the method raises, or the process stops right
+after the commit, the framework does not call it again for that transition,
+so treat a missing outcome as work that is not done yet.
+
+Write the outcome to storage that is not partitioned with the operation, such
+as a table of its own, and keep the method fast and idempotent. `worker.jobs`
+returns only the jobs in attached partitions, so do not use the jobs to add up
+the rows of an operation that ran for longer than a partition.
+
 ### Throttling and isolation
 
 Background operations share the same
@@ -210,7 +251,7 @@ and [isolation constraints](batched_background_migrations.md#isolation) as BBM.
 ### Schedule via cron (recurring operations)
 
 Use cron scheduling for operations that must run indefinitely on a fixed
-interval - for example, purging expired data every hour.
+interval. For example, purging expired data every hour.
 
 #### 1. Define the operation class
 
@@ -275,7 +316,7 @@ Configuration fields:
 
 ### Schedule via enqueue (on-demand operations)
 
-Use `.enqueue` for operations triggered programmatically - for example, a bulk
+Use `.enqueue` for operations triggered programmatically. For example, a bulk
 cleanup initiated by application logic or a service.
 
 ```ruby
@@ -299,7 +340,7 @@ Parameters:
   When omitted, the framework resumes from the previous operation's last
   cursor or falls back to `MIN(column)`.
 - `user`: The user initiating the operation.
-- `organization`: Since this is a user triggered action, `Current.organization` will already be available and that has to
+- `organization`: Since this is a user-triggered action, `Current.organization` will already be available and that has to
   be passed along.
 
 The framework automatically checks for duplicates, estimates
@@ -365,6 +406,17 @@ This prevents skipping rows that become eligible between runs
 scope_to ->(relation) { relation.where('expires_at < ?', Time.current) }
 reset_cursor!
 ```
+
+### Pause all background operations
+
+The `schedule_background_operations` ops [feature flag](../../administration/feature_flags/_index.md)
+controls whether the scheduler workers pick up operations.
+The flag is enabled by default.
+
+While the flag is disabled, enqueued operations stay `queued`.
+The scheduler workers also stop enqueuing orchestrator jobs for active operations.
+Orchestrator jobs already in the Sidekiq queue still run, and each one can run one more batch of an active operation.
+The scheduler workers pick up operations again when the flag gets enabled.
 
 ## Monitoring
 

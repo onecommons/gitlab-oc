@@ -26,6 +26,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
       rubygems_package_requests_forwarding: true,
       lock_rubygems_package_requests_forwarding: true,
       nuget_symbol_server_enabled: true,
+      rubygems_duplicates_allowed: true,
+      rubygems_duplicate_exception_regex: 'foo-.*',
       terraform_module_duplicates_allowed: true,
       terraform_module_duplicate_exception_regex: 'foo-.*'
     }
@@ -50,6 +52,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
           rubygemsPackageRequestsForwarding
           lockRubygemsPackageRequestsForwarding
           nugetSymbolServerEnabled
+          rubygemsDuplicatesAllowed
+          rubygemsDuplicateExceptionRegex
           terraformModuleDuplicatesAllowed
           terraformModuleDuplicateExceptionRegex
         }
@@ -71,20 +75,33 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
       expect(package_settings_response['mavenDuplicatesAllowed']).to eq(params[:maven_duplicates_allowed])
       expect(package_settings_response['mavenDuplicateExceptionRegex']).to eq(params[:maven_duplicate_exception_regex])
       expect(package_settings_response['genericDuplicatesAllowed']).to eq(params[:generic_duplicates_allowed])
-      expect(package_settings_response['genericDuplicateExceptionRegex']).to eq(params[:generic_duplicate_exception_regex])
+      expect(package_settings_response['genericDuplicateExceptionRegex'])
+        .to eq(params[:generic_duplicate_exception_regex])
       expect(package_settings_response['nugetDuplicatesAllowed']).to eq(params[:nuget_duplicates_allowed])
       expect(package_settings_response['nugetDuplicateExceptionRegex']).to eq(params[:nuget_duplicate_exception_regex])
-      expect(package_settings_response['mavenPackageRequestsForwarding']).to eq(params[:maven_package_requests_forwarding])
-      expect(package_settings_response['lockMavenPackageRequestsForwarding']).to eq(params[:lock_maven_package_requests_forwarding])
-      expect(package_settings_response['pypiPackageRequestsForwarding']).to eq(params[:pypi_package_requests_forwarding])
-      expect(package_settings_response['lockPypiPackageRequestsForwarding']).to eq(params[:lock_pypi_package_requests_forwarding])
+      expect(package_settings_response['mavenPackageRequestsForwarding'])
+        .to eq(params[:maven_package_requests_forwarding])
+      expect(package_settings_response['lockMavenPackageRequestsForwarding'])
+        .to eq(params[:lock_maven_package_requests_forwarding])
+      expect(package_settings_response['pypiPackageRequestsForwarding'])
+        .to eq(params[:pypi_package_requests_forwarding])
+      expect(package_settings_response['lockPypiPackageRequestsForwarding'])
+        .to eq(params[:lock_pypi_package_requests_forwarding])
       expect(package_settings_response['npmPackageRequestsForwarding']).to eq(params[:npm_package_requests_forwarding])
-      expect(package_settings_response['lockNpmPackageRequestsForwarding']).to eq(params[:lock_npm_package_requests_forwarding])
-      expect(package_settings_response['rubygemsPackageRequestsForwarding']).to eq(params[:rubygems_package_requests_forwarding])
-      expect(package_settings_response['lockRubygemsPackageRequestsForwarding']).to eq(params[:lock_rubygems_package_requests_forwarding])
+      expect(package_settings_response['lockNpmPackageRequestsForwarding'])
+        .to eq(params[:lock_npm_package_requests_forwarding])
+      expect(package_settings_response['rubygemsPackageRequestsForwarding'])
+        .to eq(params[:rubygems_package_requests_forwarding])
+      expect(package_settings_response['lockRubygemsPackageRequestsForwarding'])
+        .to eq(params[:lock_rubygems_package_requests_forwarding])
       expect(package_settings_response['nugetSymbolServerEnabled']).to eq(params[:nuget_symbol_server_enabled])
-      expect(package_settings_response['terraformModuleDuplicatesAllowed']).to eq(params[:terraform_module_duplicates_allowed])
-      expect(package_settings_response['terraformModuleDuplicateExceptionRegex']).to eq(params[:terraform_module_duplicate_exception_regex])
+      expect(package_settings_response['rubygemsDuplicatesAllowed']).to eq(params[:rubygems_duplicates_allowed])
+      expect(package_settings_response['rubygemsDuplicateExceptionRegex'])
+        .to eq(params[:rubygems_duplicate_exception_regex])
+      expect(package_settings_response['terraformModuleDuplicatesAllowed'])
+        .to eq(params[:terraform_module_duplicates_allowed])
+      expect(package_settings_response['terraformModuleDuplicateExceptionRegex'])
+        .to eq(params[:terraform_module_duplicate_exception_regex])
     end
   end
 
@@ -130,6 +147,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
         rubygems_package_requests_forwarding: nil,
         lock_rubygems_package_requests_forwarding: false,
         nuget_symbol_server_enabled: false,
+        rubygems_duplicates_allowed: false,
+        rubygems_duplicate_exception_regex: 'foo',
         terraform_module_duplicates_allowed: false,
         terraform_module_duplicate_exception_regex: 'foo'
       }, to: {
@@ -148,6 +167,8 @@ RSpec.describe 'Updating the package settings', feature_category: :package_regis
         rubygems_package_requests_forwarding: true,
         lock_rubygems_package_requests_forwarding: true,
         nuget_symbol_server_enabled: true,
+        rubygems_duplicates_allowed: true,
+        rubygems_duplicate_exception_regex: 'foo-.*',
         terraform_module_duplicates_allowed: true,
         terraform_module_duplicate_exception_regex: 'foo-.*'
       }

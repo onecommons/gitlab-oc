@@ -110,6 +110,61 @@ describe('scrollToTargetOnResize', () => {
 
       expect(mockUnobserve).toHaveBeenCalledWith(document.querySelector('#content-body'));
     });
+
+    describe('when the tab is hidden', () => {
+      const setHidden = (hidden) => {
+        jest.spyOn(document, 'hidden', 'get').mockReturnValue(hidden);
+      };
+
+      beforeEach(() => {
+        setHidden(true);
+        cleanup = scrollToTargetOnResize({
+          targetId: 'target-element',
+          container: '#content-body',
+        });
+        cleanup();
+        jest.runAllTimers();
+      });
+
+      it('keeps observing until the tab is shown', () => {
+        expect(mockUnobserve).not.toHaveBeenCalled();
+      });
+
+      it('keeps observing while the tab stays hidden', () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        jest.runAllTimers();
+
+        expect(mockUnobserve).not.toHaveBeenCalled();
+      });
+
+      it('scrolls to the target and stops observing once after the tab is shown', () => {
+        cleanup();
+        jest
+          .spyOn(document.getElementById('target-element'), 'getBoundingClientRect')
+          .mockReturnValue({ top: 500 });
+
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+        expect(document.scrollingElement.scrollTo).toHaveBeenCalledWith({
+          top: 500 - mockHeaderSize,
+          behavior: 'instant',
+        });
+
+        setHidden(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        jest.runAllTimers();
+
+        expect(mockUnobserve).toHaveBeenCalledTimes(1);
+      });
+
+      it('stops observing after the tab is shown', () => {
+        setHidden(false);
+        document.dispatchEvent(new Event('visibilitychange'));
+        jest.runAllTimers();
+
+        expect(mockUnobserve).toHaveBeenCalledWith(document.querySelector('#content-body'));
+      });
+    });
   });
 
   describe('scrolling behavior', () => {
@@ -133,46 +188,58 @@ describe('scrollToTargetOnResize', () => {
       });
     });
 
-    it('does not scroll when an element other than body is focused', () => {
-      const otherElement = document.getElementById('other-content');
-      jest.spyOn(document, 'activeElement', 'get').mockReturnValue(otherElement);
+    describe('when an element other than body is focused', () => {
+      beforeEach(() => {
+        const otherElement = document.getElementById('other-content');
+        jest.spyOn(document, 'activeElement', 'get').mockReturnValue(otherElement);
 
-      cleanup = scrollToTargetOnResize({
-        targetId: 'target-element',
-        container: '#content-body',
+        cleanup = scrollToTargetOnResize({
+          targetId: 'target-element',
+          container: '#content-body',
+        });
+
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
       });
 
-      resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
-
-      expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
-    });
-
-    it('does scroll when the super topbar is focused', () => {
-      const otherElement = document.querySelector('.js-super-topbar');
-      jest.spyOn(document, 'activeElement', 'get').mockReturnValue(otherElement);
-
-      cleanup = scrollToTargetOnResize({
-        targetId: 'target-element',
-        container: '#content-body',
-      });
-
-      resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
-
-      expect(document.scrollingElement.scrollTo).toHaveBeenCalledWith({
-        top: 200 - 0 - mockHeaderSize,
-        behavior: 'instant',
+      it('does not scroll', () => {
+        expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
       });
     });
 
-    it('does nothing if target element does not exist', () => {
-      cleanup = scrollToTargetOnResize({
-        targetId: 'non-existent-id',
-        container: '#content-body',
+    describe('when the super topbar is focused', () => {
+      beforeEach(() => {
+        const otherElement = document.querySelector('.js-super-topbar');
+        jest.spyOn(document, 'activeElement', 'get').mockReturnValue(otherElement);
+
+        cleanup = scrollToTargetOnResize({
+          targetId: 'target-element',
+          container: '#content-body',
+        });
+
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
       });
 
-      resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+      it('scrolls to the target', () => {
+        expect(document.scrollingElement.scrollTo).toHaveBeenCalledWith({
+          top: 200 - 0 - mockHeaderSize,
+          behavior: 'instant',
+        });
+      });
+    });
 
-      expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
+    describe('when the target element does not exist', () => {
+      beforeEach(() => {
+        cleanup = scrollToTargetOnResize({
+          targetId: 'non-existent-id',
+          container: '#content-body',
+        });
+
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+      });
+
+      it('does not scroll', () => {
+        expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
+      });
     });
 
     it('maintains scroll position relative to target after user scroll', () => {
@@ -292,29 +359,163 @@ describe('scrollToTargetOnResize', () => {
       expect(observeSpy).toHaveBeenCalledWith(document.getElementById('target-element'));
     });
 
-    it('cleans up when target is scrolled out of view', () => {
-      jest.useFakeTimers();
+    describe('when the target is scrolled out of view', () => {
+      beforeEach(() => {
+        jest.useFakeTimers();
 
-      cleanup = scrollToTargetOnResize({
-        targetId: 'target-element',
-        container: '#content-body',
+        cleanup = scrollToTargetOnResize({
+          targetId: 'target-element',
+          container: '#content-body',
+        });
+
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+        intersectionCallback([
+          { target: document.getElementById('target-element'), isIntersecting: false },
+        ]);
+
+        jest.runAllTimers();
       });
 
-      resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+      it('cleans up', () => {
+        expect(unobserveSpy).toHaveBeenCalledWith(document.getElementById('target-element'));
+        expect(disconnectSpy).toHaveBeenCalled();
+        expect(mockUnobserve).toHaveBeenCalledWith(document.querySelector('#content-body'));
 
-      intersectionCallback([{ isIntersecting: false }]);
+        document.getElementById('target-element').remove();
 
-      jest.runAllTimers();
+        document.scrollingElement.scrollTo.mockClear();
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+        expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
+      });
+    });
 
-      expect(unobserveSpy).toHaveBeenCalledWith(document.getElementById('target-element'));
-      expect(disconnectSpy).toHaveBeenCalled();
-      expect(mockUnobserve).toHaveBeenCalledWith(document.querySelector('#content-body'));
+    describe('when the target node is replaced', () => {
+      let oldTarget;
+      let newTarget;
 
-      document.getElementById('target-element').remove();
+      beforeEach(() => {
+        cleanup = scrollToTargetOnResize({
+          targetId: 'target-element',
+          container: '#content-body',
+        });
 
-      document.scrollingElement.scrollTo.mockClear();
-      resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
-      expect(document.scrollingElement.scrollTo).not.toHaveBeenCalled();
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+        oldTarget = document.getElementById('target-element');
+        newTarget = oldTarget.cloneNode();
+        newTarget.textContent = 'Replaced content';
+        jest.spyOn(newTarget, 'getBoundingClientRect').mockReturnValue({ top: 200 });
+        oldTarget.replaceWith(newTarget);
+
+        intersectionCallback([{ target: oldTarget, isIntersecting: false }]);
+        jest.runAllTimers();
+      });
+
+      it('does not clean up', () => {
+        expect(disconnectSpy).not.toHaveBeenCalled();
+        expect(mockUnobserve).not.toHaveBeenCalled();
+      });
+
+      it('ignores scroll events until the next resize finds the new node', () => {
+        jest.spyOn(oldTarget, 'getBoundingClientRect').mockReturnValue({ top: 0 });
+        jest.spyOn(document.documentElement, 'scrollTop', 'get').mockReturnValue(10);
+
+        document.scrollingElement.dispatchEvent(new Event('scroll'));
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+        expect(document.scrollingElement.scrollTo).toHaveBeenLastCalledWith({
+          top: 160,
+          behavior: 'instant',
+        });
+      });
+
+      describe('when the target is missing', () => {
+        beforeEach(() => {
+          newTarget.remove();
+          resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+          cleanup();
+          jest.runAllTimers();
+        });
+
+        it('unobserves the observed node on cleanup', () => {
+          expect(unobserveSpy).toHaveBeenCalledWith(oldTarget);
+          expect(unobserveSpy).not.toHaveBeenCalledWith(null);
+          expect(disconnectSpy).toHaveBeenCalled();
+        });
+      });
+
+      describe('when the new node is scrolled out of view', () => {
+        beforeEach(() => {
+          resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+          intersectionCallback([{ target: newTarget, isIntersecting: false }]);
+          jest.runAllTimers();
+        });
+
+        it('cleans up', () => {
+          expect(unobserveSpy).toHaveBeenLastCalledWith(newTarget);
+          expect(disconnectSpy).toHaveBeenCalled();
+        });
+      });
+
+      it('observes the new node on the next resize', () => {
+        resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+        expect(unobserveSpy).toHaveBeenCalledWith(oldTarget);
+        expect(observeSpy).toHaveBeenLastCalledWith(newTarget);
+      });
+    });
+  });
+
+  it('ignores scroll events caused by its own scrollTo', () => {
+    jest
+      .spyOn(document.getElementById('target-element'), 'getBoundingClientRect')
+      .mockReturnValue({ top: 1200 });
+
+    cleanup = scrollToTargetOnResize({
+      targetId: 'target-element',
+      container: '#content-body',
+    });
+
+    resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+    // scrollTop stays at 0, as if the browser clamped the requested 1150px
+    document.scrollingElement.dispatchEvent(new Event('scroll'));
+
+    resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+    expect(document.scrollingElement.scrollTo).toHaveBeenLastCalledWith({
+      top: 1150,
+      behavior: 'instant',
+    });
+  });
+
+  it('counts a user scroll back to the position of its own scrollTo', () => {
+    const target = document.getElementById('target-element');
+    const rect = jest.spyOn(target, 'getBoundingClientRect').mockReturnValue({ top: 200 });
+    const scrollTop = jest.spyOn(document.documentElement, 'scrollTop', 'get');
+
+    cleanup = scrollToTargetOnResize({
+      targetId: 'target-element',
+      container: '#content-body',
+    });
+
+    resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+    scrollTop.mockReturnValue(100);
+    rect.mockReturnValue({ top: 100 });
+    document.scrollingElement.dispatchEvent(new Event('scroll'));
+
+    scrollTop.mockReturnValue(0);
+    rect.mockReturnValue({ top: 180 });
+    document.scrollingElement.dispatchEvent(new Event('scroll'));
+
+    resizeObserverCallback([{ target: document.querySelector('#content-body') }]);
+
+    expect(document.scrollingElement.scrollTo).toHaveBeenLastCalledWith({
+      top: 0,
+      behavior: 'instant',
     });
   });
 

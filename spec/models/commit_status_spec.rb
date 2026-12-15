@@ -27,12 +27,12 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
   end
 
-  it do
+  it 'belongs to the pipeline through commit_id, inverse of its statuses' do
     is_expected.to belong_to(:pipeline).class_name('Ci::Pipeline')
       .with_foreign_key(:commit_id).inverse_of(:statuses)
   end
 
-  it do
+  it 'belongs to the stage through stage_id' do
     is_expected.to belong_to(:ci_stage).class_name('Ci::Stage')
       .with_foreign_key(:stage_id)
   end
@@ -326,7 +326,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
 
       context 'when there is auto_canceled_by' do
         before do
-          commit_status.update!(auto_canceled_by: create(:ci_empty_pipeline))
+          commit_status.update!(auto_canceled_by: create(:ci_pipeline))
         end
 
         it 'is auto canceled' do
@@ -430,7 +430,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     it 'returns unique statuses' do
-      is_expected.to contain_exactly(*statuses.values_at(0, 1, 2))
+      is_expected.to match_array(statuses.values_at(0, 1, 2))
     end
   end
 
@@ -462,7 +462,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     it 'returns statuses that are running or pending' do
-      is_expected.to contain_exactly(*statuses.values_at(0, 1))
+      is_expected.to match_array(statuses.values_at(0, 1))
     end
   end
 
@@ -661,7 +661,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     using RSpec::Parameterized::TableSyntax
 
     let(:commit_status) do
-      build(:commit_status, pipeline: pipeline, stage: 'test')
+      build(:commit_status, pipeline: pipeline)
     end
 
     subject { commit_status.group_name }
@@ -795,7 +795,7 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
     end
 
     context 'when failure_reason is nil' do
-      let(:reason) {}
+      let(:reason) { nil }
       let(:failure_reason) { 'unknown_failure' }
 
       it { is_expected.to be_unknown_failure }
@@ -946,6 +946,8 @@ RSpec.describe CommitStatus, feature_category: :continuous_integration do
         :archived_failure | false
         :scheduler_failure | false
         :data_integrity_failure | false
+        :pipeline_variables_file_missing | false
+        :runtime_environment_unavailable | false
         :unknown_failure | true
         :api_failure | true
         :stuck_or_timeout_failure | true

@@ -69,13 +69,11 @@ describe('IssuesDashboardApp component', () => {
     emptyStateWithFilterSvgPath: 'empty/state/with/filter/svg/path.svg',
     emptyStateWithoutFilterSvgPath: 'empty/state/with/filter/svg/path.svg',
     hasBlockedIssuesFeature: true,
-    hasIssueDateFilterFeature: true,
     hasIssuableHealthStatusFeature: true,
     hasIssueWeightsFeature: true,
-    hasOkrsFeature: true,
-    hasQualityManagementFeature: true,
     hasScopedLabelsFeature: true,
     hasStatusFeature: true,
+    hasStatusSortFeature: false,
     initialSort: CREATED_DESC,
     isPublicVisibilityRestricted: false,
     isSignedIn: true,
@@ -185,8 +183,7 @@ describe('IssuesDashboardApp component', () => {
             hasBlockedIssuesFeature: defaultProvide.hasBlockedIssuesFeature,
             hasIssuableHealthStatusFeature: defaultProvide.hasIssuableHealthStatusFeature,
             hasIssueWeightsFeature: defaultProvide.hasIssueWeightsFeature,
-            hasStatusFeature:
-              defaultProvide.hasStatusFeature && gon.features?.workItemStatusOnDashboard,
+            hasStatusFeature: defaultProvide.hasStatusSortFeature,
             hasManualSort: false,
           }),
         );
@@ -318,12 +315,12 @@ describe('IssuesDashboardApp component', () => {
 
       it('still passes a user-selected type filter through', async () => {
         const issuesQueryHandler = jest.fn().mockResolvedValue(defaultQueryResponse);
-        setWindowLocation('?search=find+issues&type[]=incident');
+        setWindowLocation('?search=find+issues&type[]=1');
         mountComponent({ issuesQueryHandler });
         await waitForPromises();
 
         expect(issuesQueryHandler).toHaveBeenCalledWith(
-          expect.objectContaining({ workItemTypeIds: 'gid://gitlab/WorkItems::Type/INCIDENT' }),
+          expect.objectContaining({ workItemTypeIds: 'gid://gitlab/WorkItems::Type/1' }),
         );
       });
     });
@@ -373,12 +370,14 @@ describe('IssuesDashboardApp component', () => {
     });
 
     describe('sort options', () => {
-      describe('when workItemStatusOnDashboard=true', () => {
-        it('includes Status in sort options', () => {
+      describe('when status sorting is available', () => {
+        beforeEach(() => {
           mountComponent({
-            provide: { hasStatusFeature: true, glFeatures: { workItemStatusOnDashboard: true } },
+            provide: { hasStatusSortFeature: true },
           });
+        });
 
+        it('includes Status in sort options', () => {
           expect(findIssuableList().props('sortOptions')).toEqual([
             expect.objectContaining({ title: 'Priority' }),
             expect.objectContaining({ title: 'Created date' }),
@@ -397,12 +396,14 @@ describe('IssuesDashboardApp component', () => {
         });
       });
 
-      describe('when workItemStatusOnDashboard=false', () => {
-        it('does not include Status in sort options', () => {
+      describe('when status sorting is unavailable', () => {
+        beforeEach(() => {
           mountComponent({
-            provide: { hasStatusFeature: true, glFeatures: { workItemStatusOnDashboard: false } },
+            provide: { hasStatusSortFeature: false },
           });
+        });
 
+        it('does not include Status in sort options', () => {
           expect(findIssuableList().props('sortOptions')).toEqual([
             expect.objectContaining({ title: 'Priority' }),
             expect.objectContaining({ title: 'Created date' }),

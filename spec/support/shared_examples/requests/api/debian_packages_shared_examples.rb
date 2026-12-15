@@ -45,9 +45,7 @@ RSpec.shared_examples 'Debian packages upload request' do |status, body = nil|
       expect(response).to have_gitlab_http_status(status)
       expect(response.media_type).to eq('text/plain')
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   else
     it "returns #{status}#{and_body}", :aggregate_failures do
@@ -55,9 +53,7 @@ RSpec.shared_examples 'Debian packages upload request' do |status, body = nil|
 
       expect(response).to have_gitlab_http_status(status)
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   end
 end
@@ -73,7 +69,7 @@ RSpec.shared_examples 'Debian packages upload authorize request' do |status, bod
       expect(response.media_type).to eq(Gitlab::Workhorse::INTERNAL_API_CONTENT_TYPE)
       expect(json_response['TempPath']).to eq(Packages::PackageFileUploader.workhorse_local_upload_path)
       expect(json_response['RemoteObject']).to be_nil
-      expect(json_response['MaximumSize']).to be_nil
+      expect(json_response['MaximumSize']).to eq(container.actual_limits.debian_max_file_size)
     end
 
     context 'without a valid token', :verify_workhorse_jwt do
@@ -101,9 +97,7 @@ RSpec.shared_examples 'Debian packages upload authorize request' do |status, bod
 
       expect(response).to have_gitlab_http_status(status)
 
-      unless body.nil?
-        expect(response.body).to match(body)
-      end
+      expect(response.body).to match(body) unless body.nil?
     end
   end
 end

@@ -18,15 +18,12 @@ describe('CreateEditServiceAccountModal', () => {
 
   const name = 'My Service Account';
 
-  const createComponent = ({ props = { deleteType: 'soft' }, provide = {} } = {}) => {
+  const createComponent = ({ props = { deleteType: 'soft' } } = {}) => {
     wrapper = mountExtended(CreateEditServiceAccountModal, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         name,
         ...props,
-      },
-      provide: {
-        ...provide,
       },
       stubs: {
         GlModal: stubComponent(GlModal),
@@ -87,14 +84,6 @@ describe('CreateEditServiceAccountModal', () => {
     });
 
     it('contains correct fields', () => {
-      createComponent({
-        provide: {
-          glFeatures: {
-            editServiceAccountEmail: true,
-          },
-        },
-      });
-
       expect(findForm().props('fields')).toMatchObject({
         name: {
           label: 'Name',

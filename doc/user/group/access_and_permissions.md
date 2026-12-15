@@ -1,7 +1,7 @@
 ---
 stage: Tenant Scale
 group: Organizations
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Configure and manage group access and permissions.
 title: Group access and permissions
 ---
@@ -117,8 +117,13 @@ list of security implications when accessing GitLab from a disallowed IP address
 - IP restrictions always apply to Git operations through SSH on GitLab.com and GitLab Dedicated.
   GitLab Self-Managed instances should use `gitlab-sshd` with
   [PROXY protocol](../../administration/operations/gitlab_sshd.md#proxy-protocol-support) enabled.
-- IP restrictions always apply to Git clone operations performed by CI/CD jobs.
-- IP restrictions do not apply to runner registration or when runners request or update CI/CD jobs.
+- IP restrictions apply to Git clone operations performed by CI/CD jobs, except on GitLab.com hosted runners
+  on Linux and Windows.
+  Git LFS object downloads and container registry requests are always subject to IP restrictions,
+  including on GitLab.com hosted runners.
+- IP restrictions do not apply to runner registration. If a runner outside the allowed ranges
+  picks up a job, the job fails with the error
+  `This job could not be executed because group IP address restrictions are enabled, and the runner's IP address is not in the allowed range.`
 - IP restrictions might not apply to forked projects or actions that indirectly interact with issues
   or artifacts in an IP-restricted group. For example, a merge request that closes an issue in an
   IP-restricted group by using an issue reference in the merge request description.
@@ -126,10 +131,45 @@ list of security implications when accessing GitLab from a disallowed IP address
 
 ### GitLab.com access restrictions
 
-IP address-based group access restriction does not work with [hosted runners for GitLab.com](../../ci/runners/hosted_runners/_index.md).
-These runners operate as ephemeral virtual machines with [dynamic IP addresses](../gitlab_com/_index.md#ip-range)
-from large cloud provider pools (AWS, Google Cloud). Allowing these broad IP ranges defeats the
-purpose of IP address-based access restriction.
+On GitLab.com, group IP address restrictions do not block [hosted runners for GitLab.com](../../ci/runners/hosted_runners/_index.md).
+The hosted runner infrastructure is included in the GitLab.com
+[globally-allowed IP address ranges](../../administration/settings/visibility_and_access_controls.md#configure-globally-allowed-ip-address-ranges),
+so hosted runners can run jobs for projects in your group without being added to your group's allowlist.
+
+[Hosted runners on macOS](../../ci/runners/hosted_runners/macos.md) are an exception.
+They run on AWS in the `us-east-1` region, outside the globally-allowed IP address ranges,
+so group IP address restrictions apply to them.
+In a group with IP address restrictions, a hosted runner on macOS picks up the job,
+but the job fails at the Git clone with
+`remote: Insufficient permissions to pull from the repository of project #<id>.`
+GitLab does not provide static IP addresses for hosted runners on macOS.
+Instead, use a group or project runner on macOS with a fixed IP address,
+and add that address to your group's allowlist.
+Support for group IP address restrictions is proposed as a prerequisite for general availability.
+For more information, see [issue 525874](https://gitlab.com/gitlab-org/gitlab/-/work_items/525874).
+
+> [!note]
+> Git LFS object downloads and container registry requests are exceptions.
+> When group IP address restrictions are enabled, a job on a hosted runner on Linux or Windows
+> can clone the repository, but these operations fail:
+>
+> - Git LFS object downloads.
+>   The fix is proposed in [issue 634546](https://gitlab.com/gitlab-org/gitlab/-/issues/634546).
+> - Image pulls from and pushes to the GitLab container registry.
+>   The fix is proposed in [issue 635361](https://gitlab.com/gitlab-org/gitlab/-/issues/635361).
+
+As a workaround, to use the container registry from hosted runners in a group with IP address
+restrictions, add the hosted runner IP addresses to your group's allowlist.
+Hosted runners can run in more than one Google Cloud region, so an allowlist that covers only
+one region can cause intermittent job failures.
+To find the hosted runner regions, see [IP range](../gitlab_com/_index.md#ip-range).
+Alternatively, use group or project runners with a fixed IP address, and add only that address
+to your allowlist.
+
+To prevent hosted runners from running jobs for projects in your group,
+[disable instance runners for the group](../../ci/runners/runners_scope.md#disable-instance-runners-for-a-group)
+and do not allow projects and subgroups to override the setting.
+Jobs then run only on group or project runners that you register.
 
 ## Restrict group access by domain
 
@@ -149,7 +189,16 @@ To restrict group access by domain:
 1. In the top bar, select **Search or go to** and find your group.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand the **Permissions and group features** section.
-1. In the **Restrict membership by email domain** text box, enter the domain names to allow.
+1. In the **Restrict membership by email domain** text box, enter a domain name,
+   for example `example.com`, and press <kbd>Enter</kbd>.
+   To allow more domains, enter each one and press <kbd>Enter</kbd>.
+
+   Enter the domain name only.
+   Use lowercase letters.
+   Do not include `@`, wildcards (`*`), or spaces.
+
+   An entry does not match its subdomains.
+   To allow `user@dev.example.com`, add `dev.example.com` as a separate entry.
 1. Select **Save changes**.
 
 The next time you attempt to add a user to the group, their [primary email](../profile/_index.md#change-your-primary-email)
@@ -269,9 +318,9 @@ After you lock the membership for a group:
 
 Group syncing allows LDAP groups to be mapped to GitLab groups. This provides more control over per-group user management. To configure group syncing, edit the `group_base` **DN** (`'OU=Global Groups,OU=GitLab INT,DC=GitLab,DC=org'`). This **OU** contains all groups that are associated with GitLab groups.
 
-Group links can be created by using either a CN or a filter. To create these group links, go to the group's **Settings** > **LDAP Synchronization** page. After configuring the link, it may take more than an hour for the users to sync with the GitLab group. After you have configured the link:
+Group links can be created by using either a CN or a filter. To create these group links, go to the group's **Settings** > **LDAP Synchronization** page. After configuring the link, it may take more than an hour for the users to sync with the GitLab group.
 
-Group Owners can use the [member roles API](../../api/member_roles.md) or [group members API](../../api/group_members.md#add-a-group-member) to add a service account user to or remove a service account user from the group, even when LDAP synchronization is enabled for the group. Group Owners cannot add or remove non-service account users.
+After you configure the link, group Owners can use the [member roles API](../../api/member_roles.md) or [group members API](../../api/group_members.md#add-a-group-member) to add a service account user to or remove a service account user from the group, even when LDAP synchronization is enabled for the group. Group Owners cannot add or remove non-service account users.
 
 When a user belongs to multiple LDAP groups configured for the same GitLab group, GitLab assigns
 them the higher of the two associated roles. For example:
@@ -353,10 +402,22 @@ LDAP user permissions can be manually overridden by an administrator. To overrid
 1. Optional. If the user you want to edit is displayed as having inherited membership,
    [filter the subgroup to show direct members](_index.md#filter-a-group) before
    overriding LDAP user permissions.
-1. In the row for the user you are editing, select the pencil ({{< icon name="pencil" >}}) icon.
-1. Select **Edit permissions** in the dialog.
+1. In the {{< ui text="Role" >}} column of the user you are editing, select their current role.
+   The {{< ui text="MemberRole|Role details" >}} drawer opens.
+1. From the {{< ui text="MemberRole|Role" >}} dropdown list, select a role to assign to the user.
+   A warning states that changing the role overrides the settings from the LDAP group sync.
+1. Select {{< ui text="MemberRole|Update role" >}}.
 
-Now you can edit the user's permissions from the **Members** page.
+The user's role is overridden, and the {{< ui text="Members" >}} page shows an
+{{< ui text="MemberRole|Overridden" >}} badge for the user.
+
+To revert the user to the role from the LDAP group sync:
+
+1. In the {{< ui text="Role" >}} column of the user, select their current role.
+1. From the {{< ui text="MemberRole|Role" >}} dropdown list, select {{< ui text="MemberRole|Use LDAP sync role" >}}.
+1. Select {{< ui text="MemberRole|Update role" >}}.
+
+The user's role is updated after the next LDAP synchronization.
 
 ## Set the default role that can use pipeline variables
 
@@ -400,22 +461,65 @@ can change the project setting to another value if needed.
   Disabled by default.
 - [Generally available](https://gitlab.com/gitlab-org/gitlab/-/work_items/598279) in GitLab 19.2.
   Feature flag `mcp_server_availability_setting` removed.
+- [Turned on](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/241093) in GitLab 19.2 for existing
+  top-level groups with GitLab Duo features and experiment and beta features turned on.
+- [Enabled by default](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/256761) for top-level groups
+  created in GitLab 19.5 and later.
+- [Enabled for existing top-level groups](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/257102) in GitLab 19.6, unless an Owner
+  turned it off.
 
 {{< /history >}}
+
+Access to the MCP server is on by default for all top-level groups, unless an Owner turned it off.
 
 Prerequisites:
 
 - The Owner role for the top-level group.
 
-To allow access to the MCP server for a top-level group:
+To change access to the MCP server for a top-level group:
 
 1. In the top bar, select **Search or go to** and find your top-level group.
 1. In the left sidebar, select **Settings** > **General**.
 1. Expand **Permissions and group features**.
-1. In the **MCP client access** section, select the **Allow connection to GitLab** checkbox.
+1. In the **MCP client access** section, select or clear the **Allow connection to GitLab** checkbox.
 1. Select **Save changes**.
 
+For an overview of administering the GitLab MCP server, see
+[set up the GitLab MCP server for your organization](../model_context_protocol/mcp_server.md#set-up-the-gitlab-mcp-server-for-your-organization).
+
 ## Troubleshooting
+
+When working with group access and permissions, you might encounter the following issues.
+
+### Error: `MCP server not enabled for any of your groups`
+
+When you connect to the MCP server, you might get a `403 Forbidden` error that states
+`MCP server not enabled for any of your groups`.
+
+On GitLab.com, this issue can occur when you try to connect, and then join a top-level group
+that has MCP client access turned on.
+Your authorization result is cached, and joining a group does not refresh the cache.
+The cached result can persist for up to one hour.
+To resolve the error sooner, a user with the Owner role for the top-level group can refresh the cache.
+
+If you create a top-level group, GitLab refreshes your cached access, so this issue doesn't occur.
+
+Prerequisites:
+
+- The Owner role for the top-level group.
+
+To refresh the cache, change the MCP client access setting:
+
+1. In the top bar, select **Search or go to** and find your top-level group.
+1. In the left sidebar, select **Settings** > **General**.
+1. Expand **Permissions and group features**.
+1. In the **MCP client access** section, clear the **Allow connection to GitLab** checkbox, and select **Save changes**.
+1. Select the **Allow connection to GitLab** checkbox again, and select **Save changes**.
+
+GitLab refreshes the cached access for group members in a background job.
+The job usually runs in a few minutes, but it can be delayed for 10 minutes or more when GitLab is under heavy load.
+Wait a few minutes, then connect again.
+If you still get the error, wait a few more minutes and try again.
 
 ### Verify if access is blocked by IP restriction
 

@@ -21,6 +21,7 @@ import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { reportToSentry } from '~/ci/utils';
 import Tracking from '~/tracking';
 import LocalStorageSync from '~/vue_shared/components/local_storage_sync.vue';
+import PageHeading from '~/vue_shared/components/page_heading.vue';
 import deletePipelineScheduleMutation from '../graphql/mutations/delete_pipeline_schedule.mutation.graphql';
 import playPipelineScheduleMutation from '../graphql/mutations/play_pipeline_schedule.mutation.graphql';
 import takeOwnershipMutation from '../graphql/mutations/take_ownership.mutation.graphql';
@@ -32,7 +33,6 @@ import {
   DEFAULT_SORT_VALUE,
   TABLE_SORT_STORAGE_KEY,
 } from '../constants';
-import { updateScheduleNodes } from '../utils';
 import PipelineSchedulesTable from './table/pipeline_schedules_table.vue';
 import TakeOwnershipModal from './take_ownership_modal.vue';
 import DeletePipelineScheduleModal from './delete_pipeline_schedule_modal.vue';
@@ -40,25 +40,6 @@ import PipelineScheduleEmptyState from './pipeline_schedules_empty_state.vue';
 
 export default {
   name: 'PipelineSchedules',
-  i18n: {
-    schedulesFetchError: s__('PipelineSchedules|There was a problem fetching pipeline schedules.'),
-    scheduleDeleteError: s__(
-      'PipelineSchedules|There was a problem deleting the pipeline schedule.',
-    ),
-    schedulePlayError: s__('PipelineSchedules|There was a problem playing the pipeline schedule.'),
-    takeOwnershipError: s__(
-      'PipelineSchedules|There was a problem taking ownership of the pipeline schedule.',
-    ),
-    newSchedule: s__('PipelineSchedules|New schedule'),
-    deleteSuccess: s__('PipelineSchedules|Pipeline schedule successfully deleted.'),
-    playSuccess: s__(
-      'PipelineSchedules|Successfully scheduled a pipeline to run. Go to the %{linkStart}Pipelines page%{linkEnd} for details. ',
-    ),
-    planLimitReachedMsg: s__(
-      'PipelineSchedules|You have reached your plan limit for pipeline schedules. To create a new schedule, delete an existing schedule or increase your limit.',
-    ),
-    planLimitReachedBtnText: s__('PipelineSchedules|Learn about pipeline schedule limits'),
-  },
   sortStorageKey: TABLE_SORT_STORAGE_KEY,
   docsLink: helpPagePath('administration/cicd/limits.md', {
     anchor: 'number-of-pipeline-schedules',
@@ -75,6 +56,7 @@ export default {
     GlSprintf,
     GlLink,
     LocalStorageSync,
+    PageHeading,
     PipelineSchedulesTable,
     TakeOwnershipModal,
     PipelineScheduleEmptyState,
@@ -136,7 +118,10 @@ export default {
         };
       },
       error(error) {
-        this.reportError(this.$options.i18n.schedulesFetchError, error);
+        this.reportError(
+          s__('PipelineSchedules|There was a problem fetching pipeline schedules.'),
+          error,
+        );
       },
       result({ data }) {
         // we use a manual subscribeToMore call due to issues with
@@ -150,35 +135,6 @@ export default {
             document: pipelineScheduleStatusUpdatedSubscription,
             variables: {
               projectId: convertToGraphQLId(TYPENAME_PROJECT, this.projectId),
-            },
-            updateQuery(
-              previousData,
-              {
-                subscriptionData: {
-                  data: { ciPipelineScheduleStatusUpdated },
-                },
-              },
-            ) {
-              if (ciPipelineScheduleStatusUpdated) {
-                const schedules = previousData?.project?.pipelineSchedules?.nodes || [];
-
-                const updatedNodes = updateScheduleNodes(
-                  schedules,
-                  ciPipelineScheduleStatusUpdated,
-                );
-
-                return {
-                  ...previousData,
-                  project: {
-                    ...previousData.project,
-                    pipelineSchedules: {
-                      ...previousData.project.pipelineSchedules,
-                      nodes: updatedNodes,
-                    },
-                  },
-                };
-              }
-              return previousData;
             },
           });
         }
@@ -296,10 +252,15 @@ export default {
   },
   methods: {
     reportError(errorMessage, error) {
-      this.hasError = true;
-      this.errorMessage = errorMessage;
+      this.showError(errorMessage);
 
       reportToSentry(this.$options.name, error);
+    },
+    // Mutation `errors` are expected service messages (permissions, rate
+    // limits), so they are shown as-is and not reported to Sentry.
+    showError(errorMessage) {
+      this.hasError = true;
+      this.errorMessage = errorMessage;
     },
     setDeleteModal(id) {
       this.showDeleteModal = true;
@@ -326,13 +287,16 @@ export default {
         });
 
         if (errors.length > 0) {
-          throw new Error();
+          this.showError(errors[0]);
         } else {
           this.$apollo.queries.schedules.refetch();
-          this.$toast.show(this.$options.i18n.deleteSuccess);
+          this.$toast.show(s__('PipelineSchedules|Pipeline schedule successfully deleted.'));
         }
       } catch (error) {
-        this.reportError(this.$options.i18n.scheduleDeleteError, error);
+        this.reportError(
+          s__('PipelineSchedules|There was a problem deleting the pipeline schedule.'),
+          error,
+        );
       }
     },
     async takeOwnership() {
@@ -347,7 +311,7 @@ export default {
         });
 
         if (errors.length > 0) {
-          throw new Error();
+          this.showError(errors[0]);
         } else {
           this.$apollo.queries.schedules.refetch();
 
@@ -363,7 +327,10 @@ export default {
           }
         }
       } catch (error) {
-        this.reportError(this.$options.i18n.takeOwnershipError, error);
+        this.reportError(
+          s__('PipelineSchedules|There was a problem taking ownership of the pipeline schedule.'),
+          error,
+        );
       }
     },
     async playPipelineSchedule(id) {
@@ -385,7 +352,10 @@ export default {
       } catch (error) {
         this.playSuccess = false;
 
-        this.reportError(this.$options.i18n.schedulePlayError, error);
+        this.reportError(
+          s__('PipelineSchedules|There was a problem playing the pipeline schedule.'),
+          error,
+        );
       }
     },
     resetPagination() {
@@ -457,12 +427,31 @@ export default {
 
 <template>
   <div>
+    <page-heading v-if="!showEmptyState" :heading="s__('PipelineSchedules|Pipeline schedules')">
+      <template #actions>
+        <gl-button
+          :href="newSchedulePath"
+          variant="confirm"
+          :disabled="isLoading || shouldDisableNewScheduleBtn"
+          data-testid="new-schedule-button"
+        >
+          {{ s__('PipelineSchedules|New schedule') }}
+        </gl-button>
+      </template>
+    </page-heading>
+
     <gl-alert v-if="hasError" class="gl-my-3" variant="danger" @dismiss="hasError = false">
       {{ errorMessage }}
     </gl-alert>
 
     <gl-alert v-if="playSuccess" class="gl-my-3" variant="info" @dismiss="playSuccess = false">
-      <gl-sprintf :message="$options.i18n.playSuccess">
+      <gl-sprintf
+        :message="
+          s__(
+            'PipelineSchedules|Successfully scheduled a pipeline to run. Go to the %{linkStart}Pipelines page%{linkEnd} for details. ',
+          )
+        "
+      >
         <template #link="{ content }">
           <gl-link :href="pipelinesPath" class="!gl-no-underline">{{ content }}</gl-link>
         </template>
@@ -476,10 +465,16 @@ export default {
       :dismissible="false"
       data-testid="plan-limit-reached-alert"
     >
-      <p>{{ $options.i18n.planLimitReachedMsg }}</p>
+      <p>
+        {{
+          s__(
+            'PipelineSchedules|You have reached your plan limit for pipeline schedules. To create a new schedule, delete an existing schedule or increase your limit.',
+          )
+        }}
+      </p>
 
       <gl-button :href="$options.docsLink" variant="confirm">
-        {{ $options.i18n.planLimitReachedBtnText }}
+        {{ s__('PipelineSchedules|Learn about pipeline schedule limits') }}
       </gl-button>
     </gl-alert>
 
@@ -487,12 +482,7 @@ export default {
 
     <pipeline-schedule-empty-state v-if="showEmptyState" />
 
-    <gl-tabs
-      v-else
-      sync-active-tab-with-query-params
-      query-param-name="scope"
-      nav-class="gl-grow gl-items-center gl-mt-2"
-    >
+    <gl-tabs v-else sync-active-tab-with-query-params query-param-name="scope">
       <gl-tab
         v-for="tab in tabs"
         :key="tab.text"
@@ -536,19 +526,6 @@ export default {
           </div>
         </template>
       </gl-tab>
-
-      <template #tabs-end>
-        <gl-button
-          v-if="!isLoading"
-          :href="newSchedulePath"
-          class="gl-ml-auto"
-          variant="confirm"
-          :disabled="shouldDisableNewScheduleBtn"
-          data-testid="new-schedule-button"
-        >
-          {{ $options.i18n.newSchedule }}
-        </gl-button>
-      </template>
     </gl-tabs>
 
     <take-ownership-modal

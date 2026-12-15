@@ -61,8 +61,9 @@ const DATA = {
 describe('SingleDimensionColumnChart', () => {
   let wrapper;
 
-  const createComponent = (props = {}) => {
+  const createComponent = (props = {}, provide = {}) => {
     wrapper = shallowMountExtended(SingleDimensionColumnChart, {
+      provide,
       propsData: {
         data: DATA,
         dimension: DIMENSION,
@@ -180,6 +181,21 @@ describe('SingleDimensionColumnChart', () => {
         { name: 'Accepted', data: [5, 2] },
         { name: 'Rejected', data: [8, 6] },
       ]);
+    });
+  });
+
+  describe('with 1 metric and stacked=true', () => {
+    beforeEach(() => {
+      createComponent({ stacked: true });
+    });
+
+    it('renders GlColumnChart, since a single series has nothing to stack against', () => {
+      expect(findColumnChart().exists()).toBe(true);
+      expect(findStackedChart().exists()).toBe(false);
+    });
+
+    it('labels the y-axis with the metric name', () => {
+      expect(findColumnChart().props('yAxisTitle')).toBe('Total count');
     });
   });
 
@@ -395,6 +411,45 @@ describe('SingleDimensionColumnChart', () => {
 
       expect(w.text()).toContain('1,234');
       expect(w.text()).toContain('567');
+    });
+  });
+
+  describe('accessible title', () => {
+    it('names the chart with the panel title inside a dashboard panel', () => {
+      createComponent({}, { getVisualizationTitle: () => 'Panel title' });
+
+      expect(findColumnChart().attributes('accessible-title')).toBe('Panel title');
+    });
+
+    it('has no chart title outside a dashboard panel', () => {
+      createComponent();
+
+      expect(findColumnChart().attributes('accessible-title')).toBe('');
+    });
+  });
+
+  describe('chart height', () => {
+    it.each`
+      case                       | metrics                           | findChart
+      ${'one metric'}            | ${[TOTAL_COUNT]}                  | ${findColumnChart}
+      ${'two metrics'}           | ${[TOTAL_COUNT, ACCEPTANCE_RATE]} | ${findColumnChart}
+      ${'three or more metrics'} | ${[TOTAL_COUNT, SHOWN, ACCEPTED]} | ${findStackedChart}
+    `('fits the tile inside a dashboard panel with $case', ({ metrics, findChart }) => {
+      createComponent({ metrics }, { fitChartToPanel: true });
+
+      expect(findChart().props('height')).toBe('auto');
+    });
+
+    it('fits the tile when stacked', () => {
+      createComponent({ metrics: [TOTAL_COUNT, SHOWN], stacked: true }, { fitChartToPanel: true });
+
+      expect(findStackedChart().props('height')).toBe('auto');
+    });
+
+    it('keeps the default height outside a dashboard panel', () => {
+      createComponent();
+
+      expect(findColumnChart().props('height')).toBeNull();
     });
   });
 });

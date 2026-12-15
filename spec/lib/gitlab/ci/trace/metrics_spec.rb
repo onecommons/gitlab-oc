@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Trace::Metrics, :prometheus do
+RSpec.describe Gitlab::Ci::Trace::Metrics, :prometheus, feature_category: :continuous_integration do
   describe '#increment_trace_bytes' do
     context 'when incrementing by more than one' do
       it 'increments a single counter' do

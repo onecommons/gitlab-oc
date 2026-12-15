@@ -29,10 +29,10 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
     }
   end
 
-  let(:importer) { instance_double('Gitlab::GithubGistsImport::Importer::GistImporter') }
-  let(:importer_result) { instance_double('ServiceResponse', success?: true) }
+  let(:importer) { instance_double(Gitlab::GithubGistsImport::Importer::GistImporter) }
+  let(:importer_result) { instance_double(ServiceResponse, success?: true) }
   let(:gist_object) do
-    instance_double('Gitlab::GithubGistsImport::Representation::Gist',
+    instance_double(Gitlab::GithubGistsImport::Representation::Gist,
       gist_hash.merge(github_identifiers: { id: '055b70' }, truncated_title: 'random text', visibility_level: 0))
   end
 
@@ -106,7 +106,7 @@ RSpec.describe Gitlab::GithubGistsImport::ImportGistWorker, feature_category: :i
       end
 
       context 'when importer returns error' do
-        let(:importer_result) { instance_double('ServiceResponse', errors: 'error_message', success?: false) }
+        let(:importer_result) { instance_double(ServiceResponse, errors: 'error_message', success?: false) }
 
         before do
           allow(importer).to receive(:execute).and_return(importer_result)

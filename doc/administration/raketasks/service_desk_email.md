@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Service Desk email Rake tasks
 ---
 
@@ -173,5 +173,5 @@ gcloud kms decrypt --key my-key --keyring my-test-kms --plaintext-file=- --ciphe
 It can also be used as a receiving application for secrets out of Google Cloud:
 
 ```shell
-gcloud secrets versions access latest --secret="my-test-secret" > $1 | sudo gitlab-rake gitlab:service_desk_email:secret:write
+gcloud secrets versions access latest --secret="my-test-secret" | sudo gitlab-rake gitlab:service_desk_email:secret:write
 ```

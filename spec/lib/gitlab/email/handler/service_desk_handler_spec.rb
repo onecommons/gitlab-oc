@@ -223,6 +223,34 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
           it_behaves_like 'a new ticket request'
         end
 
+        context 'when the namespace reached its daily limit for new email participants' do
+          before do
+            allow_next_instance_of(::ServiceDesk::ExternalParticipantLimiter) do |limiter|
+              allow(limiter).to receive(:allow?).and_return(false)
+            end
+          end
+
+          it 'adds only the author and tells agents with an internal note', :aggregate_failures do
+            receiver.execute
+
+            ticket = WorkItem.last
+            expect(ticket.issue_email_participants.map(&:email)).to contain_exactly(ticket.service_desk_reply_to)
+            expect(ticket.notes.select(&:internal?).map(&:note))
+              .to include(a_string_including('daily limit for new email participants'))
+          end
+        end
+
+        context 'when the CC addresses are within the daily limit for new email participants' do
+          it 'checks the limit but does not post a notice' do
+            allow_next_instance_of(::ServiceDesk::ExternalParticipantLimiter) do |limiter|
+              expect(limiter).to receive(:allow?).at_least(:once).and_return(true)
+            end
+            expect(::ServiceDesk::PostNoticeService).not_to receive(:new)
+
+            receiver.execute
+          end
+        end
+
         context 'when no CC header is present' do
           let(:email_raw) do
             <<~EMAIL
@@ -352,6 +380,61 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               .to match_array(%w[alan@adventuretime.ooo jake@adventuretime.ooo])
           end
 
+          context 'when the ticket has the maximum number of participants' do
+            let(:work_item) { WorkItem.last }
+
+            before do
+              (IssueEmailParticipants::CreateService::MAX_NUMBER_OF_RECORDS - 1).times do |i|
+                work_item.issue_email_participants.create!(email: "participant#{i}@example.com")
+              end
+            end
+
+            it 'adds the reply but not the reply author', :aggregate_failures do
+              expect { subject }.to change { work_item.notes.count }.by(1)
+                .and not_change { work_item.issue_email_participants.count }
+                .from(IssueEmailParticipants::CreateService::MAX_NUMBER_OF_RECORDS)
+              expect(work_item.issue_email_participants.map(&:email)).not_to include('alan@adventuretime.ooo')
+            end
+          end
+
+          context 'when the namespace reached its daily limit for new email participants' do
+            before do
+              allow_next_instance_of(::ServiceDesk::ExternalParticipantLimiter) do |limiter|
+                allow(limiter).to receive(:allow?).and_return(false)
+              end
+            end
+
+            it 'still adds the reply author' do
+              subject
+
+              expect(WorkItem.last.issue_email_participants.map(&:email))
+                .to match_array(%w[alan@adventuretime.ooo jake@adventuretime.ooo])
+            end
+          end
+
+          context 'when the sender is over the note creation rate limit',
+            :freeze_time, :clean_gitlab_redis_rate_limiting do
+            let(:work_item) { WorkItem.last }
+
+            before do
+              stub_application_setting(notes_create_limit: 1)
+            end
+
+            it 'rejects further replies from the same sender only' do
+              receive_reply
+
+              expect { receive_reply }
+                .to raise_error(Gitlab::Email::RateLimitedError)
+                .and not_change { work_item.notes.count }
+
+              other_sender_reply = email_fixture('emails/service_desk_reply.eml')
+                .gsub('alan@adventuretime.ooo', 'finn@adventuretime.ooo')
+
+              expect { Gitlab::Email::Receiver.new(other_sender_reply).execute }
+                .to change { work_item.notes.count }.by(1)
+            end
+          end
+
           context 'when issue is closed and reopen_on_external_participant_note is enabled' do
             let(:reopen_note) { WorkItem.last.notes.last }
             let(:work_item) { WorkItem.last }
@@ -373,6 +456,38 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               expect(reopen_note).to be_confidential
               expect(reopen_note.author).to eq(support_bot)
               expect(reopen_note.note).to include(reopen_comment_body)
+              expect(reopen_note.note).not_to include('/reopen')
+              expect(work_item.resource_state_events.last).to have_attributes(state: 'reopened', user: support_bot)
+            end
+
+            context 'when the support bot is over the work item update limit' do
+              before do
+                allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+                allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+                  .with(:work_item_update, anything).and_return(true)
+              end
+
+              it 'still reopens the issue' do
+                subject
+
+                expect(work_item.reload).to be_open
+              end
+            end
+
+            context 'when over the note creation rate limit' do
+              before do
+                allow_next_instance_of(Notes::CreateRateLimiter) do |rate_limiter|
+                  allow(rate_limiter).to receive(:throttled?).and_return(true)
+                end
+              end
+
+              it 'does not add the comment or reopen the issue' do
+                expect { subject }
+                  .to raise_error(Gitlab::Email::RateLimitedError)
+                  .and not_change { work_item.notes.count }
+
+                expect(work_item.reload).to be_closed
+              end
             end
           end
         end
@@ -438,6 +553,24 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               expect(work_item.milestone).to eq(milestone)
             end
 
+            it 'applies the work item type from the template' do
+              set_template_file('with_type', %(Text from template \n/type Issue \n/label ~#{label.title}))
+
+              receiver.execute
+
+              work_item = WorkItem.last
+              expect(work_item.work_item_type.base_type).to eq('issue')
+              expect(work_item.label_ids).to include(label.id)
+            end
+
+            it 'keeps the ticket type when the template type is unknown' do
+              set_template_file('with_unknown_type', %(Text from template \n/type Unknown))
+
+              receiver.execute
+
+              expect(WorkItem.last.work_item_type.base_type).to eq('ticket')
+            end
+
             it 'applies group labels using quick actions' do
               group_label = create(:group_label, group: project.group, title: 'label2')
               file_content = %(Text from template \n/label ~#{group_label.title}"")
@@ -448,6 +581,18 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
               work_item = WorkItem.last
               expect(work_item.description).to include('Text from template')
               expect(work_item.label_ids).to include(group_label.id)
+            end
+
+            it 'applies group milestones using quick actions' do
+              group_milestone = create(:milestone, group: project.group, title: '2025/2026 Winter')
+              file_content = %(Text from template \n/milestone %"#{group_milestone.title}")
+              set_template_file('with_group_milestones', file_content)
+
+              receiver.execute
+
+              work_item = WorkItem.last
+              expect(work_item.description).to include('Text from template')
+              expect(work_item.milestone).to eq(group_milestone)
             end
 
             it 'redacts quick actions present on user email body' do
@@ -505,12 +650,124 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
             expect(note.author).to eq(support_bot)
           end
 
+          it 'does not apply the note creation rate limit to the new ticket' do
+            expect(Notes::CreateRateLimiter).not_to receive(:new)
+
+            receiver.execute
+          end
+
           it 'does not send warning note email', :sidekiq_inline do
             expect do
               receiver.execute
             end.to enqueue_mail_with(Notify, :service_desk_thank_you_email)
               .and(not_enqueue_mail_with(Notify, :service_desk_new_note_email))
           end
+        end
+      end
+
+      context 'when the email body contains quick actions' do
+        let_it_be(:other_project) do
+          create(:project, :private, group: group, path: 'other', service_desk_enabled: true)
+        end
+
+        let_it_be(:user) { create(:user, username: 'assignee', developer_of: project) }
+        let_it_be(:label) { create(:label, project: project, title: 'injected') }
+
+        let(:work_item) { WorkItem.last }
+        let(:body) do
+          <<~BODY
+            /close
+
+            /label ~injected
+
+            /close ``
+            `
+            /label ~injected
+            `
+
+            /close ``
+            `
+            /title INJECTED
+            `
+
+            /close ``
+            `
+            /assign @assignee
+            `
+
+            /close ``
+            `
+            /move email/other
+            `
+
+            /close ``
+            `
+            /clone email/other --with_notes
+            `
+          BODY
+        end
+
+        shared_examples 'does not execute quick actions from the email body' do
+          it 'leaves the ticket untouched' do
+            expect { receiver.execute }.not_to change { other_project.issues.count }
+
+            expect(work_item.reload).to have_attributes(
+              title: 'Ticket subject', state: 'opened', label_ids: [], assignee_ids: [], moved_to_id: nil
+            )
+          end
+        end
+
+        context 'when creating a ticket' do
+          let(:email_raw) do
+            <<~EMAIL
+              From: jake@adventuretime.ooo
+              To: #{::ServiceDesk::Emails.new(project).incoming_address}
+              Message-ID: <ticket@example.com>
+              Subject: Ticket subject
+
+              #{body}
+            EMAIL
+          end
+
+          it_behaves_like 'does not execute quick actions from the email body'
+
+          context 'when the template has quick actions' do
+            let(:template_label) { create(:label, project: project, title: 'from-template') }
+
+            before do
+              set_template_file('with_commands', "Template text\n/label ~#{template_label.title}")
+            end
+
+            it 'applies only the quick actions of the template' do
+              receiver.execute
+
+              expect(work_item.label_ids).to contain_exactly(template_label.id)
+              expect(work_item).to be_opened
+            end
+          end
+        end
+
+        context 'when replying to a ticket' do
+          let(:email_raw) do
+            <<~EMAIL
+              From: jake@adventuretime.ooo
+              To: #{::ServiceDesk::Emails.new(project).incoming_address}
+              Message-ID: <reply@example.com>
+              In-Reply-To: <ticket@example.com>
+              Subject: Re: Ticket subject
+
+              #{body}
+            EMAIL
+          end
+
+          let!(:ticket) { create(:work_item, :ticket, project: project, author: support_bot, title: 'Ticket subject') }
+          let(:work_item) { ticket }
+
+          before do
+            Issue::Email.create!(issue: ticket, email_message_id: 'ticket@example.com')
+          end
+
+          it_behaves_like 'does not execute quick actions from the email body'
         end
       end
 
@@ -573,6 +830,62 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
             it 'process email for project with matching slug' do
               expect { receiver.execute }.to change { WorkItem.count }.by(1)
               expect(WorkItem.last.project).to eq(project_with_same_key)
+            end
+          end
+
+          context 'when multiple projects collide on the same address slug' do
+            # full_path_slug is lossy: "email/ab-c" and "email/ab/c" both
+            # slugify to "email-ab-c", so two different routes share one service
+            # desk address. This can happen from legacy data or an ancestor
+            # group rename on a self-managed instance without a Topology Service
+            # claim.
+            let_it_be(:colliding_group) { create(:group, :private, parent: group, path: 'ab') }
+            let_it_be(:project_one) do
+              create(:project, group: group, path: 'ab-c', service_desk_enabled: true)
+            end
+
+            let_it_be(:project_two) do
+              create(:project, group: colliding_group, path: 'c', service_desk_enabled: true)
+            end
+
+            let(:colliding_slug) { project_one.full_path_slug.to_s }
+
+            let(:email_raw) do
+              service_desk_fixture('emails/service_desk_custom_address.eml', slug: colliding_slug)
+            end
+
+            before do
+              # The uniqueness validation blocks creating a colliding key
+              # through normal writes, so seed the collision the way it reaches
+              # production: pre-existing/backfilled data that skipped validation.
+              [project_one, project_two].each do |project|
+                setting = build(:service_desk_setting, project: project, project_key: service_desk_key)
+                setting.save!(validate: false)
+              end
+            end
+
+            it 'refuses to route and bounces the email' do
+              expect(project_one.full_path_slug).to eq(project_two.full_path_slug)
+              expect { receiver.execute }
+                .to raise_error(Gitlab::Email::ProjectNotFound)
+                .and not_change { WorkItem.count }
+            end
+
+            it 'logs the collision with the colliding project ids' do
+              colliding_ids = [project_one.id, project_two.id].sort.join(', ')
+
+              expect_next_instance_of(Gitlab::Email::Handler::ServiceDeskHandler) do |handler|
+                expect(handler.send(:logger)).to receive(:warn).with(
+                  hash_including(
+                    Labkit::Fields::LOG_MESSAGE => 'Service desk email address slug collision, refusing to route',
+                    Labkit::Fields::ADDITIONAL_DETAILS =>
+                      "slug: '#{colliding_slug}', key: '#{service_desk_key}', " \
+                      "colliding_project_ids: #{colliding_ids}"
+                  )
+                )
+              end
+
+              expect { receiver.execute }.to raise_error(Gitlab::Email::ProjectNotFound)
             end
           end
         end
@@ -750,6 +1063,43 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
       end
     end
 
+    context 'when the namespace is over the Service Desk email rate limit' do
+      before do
+        allow_next_instance_of(::ServiceDesk::EmailRateLimiter) do |limiter|
+          allow(limiter).to receive(:rate_limit_batch!).and_return(true)
+          allow(limiter).to receive(:post_suppression_notice)
+        end
+      end
+
+      it 'still creates the ticket' do
+        expect { receiver.execute }.to change { WorkItem.count }.by(1)
+      end
+
+      it 'does not send the thank you email' do
+        expect(Notify).not_to receive(:service_desk_thank_you_email)
+
+        receiver.execute
+      end
+
+      it 'posts a suppression notice on the ticket' do
+        expect_next_instance_of(::ServiceDesk::EmailRateLimiter) do |limiter|
+          allow(limiter).to receive(:rate_limit_batch!).and_return(true)
+          expect(limiter).to receive(:post_suppression_notice).with(instance_of(WorkItem))
+        end
+
+        receiver.execute
+      end
+    end
+
+    context 'when the namespace is not over the Service Desk email rate limit' do
+      it 'sends the thank you email as before' do
+        expect(Notify).to receive(:service_desk_thank_you_email).once
+          .and_return(instance_double(ActionMailer::MessageDelivery, deliver_later: true))
+
+        receiver.execute
+      end
+    end
+
     context 'when rate limiting is in effect', :freeze_time, :clean_gitlab_redis_rate_limiting do
       let(:receiver) { Gitlab::Email::Receiver.new(email_raw) }
 
@@ -907,6 +1257,24 @@ RSpec.describe Gitlab::Email::Handler::ServiceDeskHandler, feature_category: :se
       end
 
       it_behaves_like 'a new ticket request'
+    end
+
+    context 'when the email has no subject' do
+      let(:email_raw) do
+        <<~EMAIL
+          From: user@example.org
+          To: #{::ServiceDesk::Emails.new(project).incoming_address}
+          Message-ID: <no-subject-test@example.com>
+          Subject:
+
+          This email is to test empty subject.
+        EMAIL
+      end
+
+      it 'creates a ticket with "(no subject)" as the title' do
+        expect { receiver.execute }.to change { WorkItem.count }.by(1)
+        expect(WorkItem.last.title).to eq(_("(no subject)"))
+      end
     end
   end
 

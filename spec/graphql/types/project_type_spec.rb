@@ -24,13 +24,15 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       http_url_to_repo web_url web_path edit_path admin_show_path admin_edit_path star_count forks_count
       created_at updated_at last_activity_at archived is_self_archived visibility
       container_registry_enabled shared_runners_enabled
-      lfs_enabled merge_requests_ff_only_enabled avatar_url
+      lfs_enabled merge_requests_ff_only_enabled merge_requests_default_target_self avatar_url
+      default_merge_request_target
       issues_enabled merge_requests_enabled wiki_enabled
       forking_access_level issues_access_level merge_requests_access_level
       snippets_enabled jobs_enabled public_jobs open_issues_count open_merge_requests_count import_status
       only_allow_merge_if_pipeline_succeeds request_access_enabled
       only_allow_merge_if_all_discussions_are_resolved printing_merge_request_link_enabled
       namespace group root_group statistics statistics_details_paths repository merge_requests merge_request issues
+      sourced_merge_requests
       issue milestones pipelines removeSourceBranchAfterMerge pipeline_counts sentryDetailedError snippets
       grafanaIntegration autocloseReferencedIssues suggestion_commit_message environments
       environment boards jira_import_status jira_imports services releases release
@@ -47,7 +49,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       incident_management_timeline_event_tags visible_forks inherited_ci_variables autocomplete_users
       ci_cd_settings detailed_import_status value_streams ml_models
       allows_multiple_merge_request_assignees allows_multiple_merge_request_reviewers is_forked
-      protectable_branches available_deploy_keys explore_catalog_path is_published
+      unprotected_branches protectable_branches available_deploy_keys explore_catalog_path is_published
       container_protection_tag_rules pages_force_https pages_use_unique_domain ci_pipeline_creation_request
       ci_pipeline_creation_inputs marked_for_deletion_on permanent_deletion_date
       webhook custom_attributes
@@ -150,7 +152,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
       context 'with non member user' do
         it 'returns true' do
-          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to eq(true)
+          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to be(true)
         end
       end
     end
@@ -166,7 +168,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         end
 
         it 'returns true' do
-          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to eq(true)
+          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to be(true)
         end
       end
 
@@ -176,7 +178,62 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         end
 
         it 'returns false' do
-          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to eq(false)
+          expect(subject.dig('data', 'project', 'containerRegistryEnabled')).to be(false)
+        end
+      end
+    end
+  end
+
+  describe 'ci_config_path_or_default' do
+    let_it_be(:ci_config_path) { '.gitlab-ci.yml@group/private-project:refs/heads/secret-branch' }
+    let_it_be_with_reload(:project) do
+      create(:project, :public, :repository_private, ci_config_path: ci_config_path)
+    end
+
+    let_it_be(:member) { create(:user, developer_of: project) }
+    let_it_be(:non_member) { create(:user) }
+
+    let(:query) do
+      %(
+        query {
+          project(fullPath: "#{project.full_path}") {
+            ciConfigPathOrDefault
+          }
+        }
+      )
+    end
+
+    subject(:result) do
+      GitlabSchema.execute(query, context: { current_user: current_user })
+        .as_json.dig('data', 'project', 'ciConfigPathOrDefault')
+    end
+
+    context 'when the user can read the repository' do
+      let(:current_user) { member }
+
+      it { is_expected.to eq(ci_config_path) }
+
+      context 'when ci_config_path is not set' do
+        before do
+          project.update!(ci_config_path: nil)
+        end
+
+        it { is_expected.to eq(Ci::Pipeline::DEFAULT_CONFIG_PATH) }
+      end
+    end
+
+    context 'when the user cannot read the repository' do
+      where(:current_user) { [nil, ref(:non_member)] }
+
+      with_them do
+        it { is_expected.to eq('') }
+
+        context 'when ci_config_path is not set' do
+          before do
+            project.update!(ci_config_path: nil)
+          end
+
+          it { is_expected.to eq('') }
         end
       end
     end
@@ -271,7 +328,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       analyzer = subject.dig('data', 'project', 'sastCiConfiguration', 'analyzers', 'nodes').first
       expect(analyzer['name']).to eq('brakeman')
       expect(analyzer['label']).to eq('Brakeman')
-      expect(analyzer['enabled']).to eq(true)
+      expect(analyzer['enabled']).to be(true)
     end
 
     context 'with guest user' do
@@ -292,11 +349,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         let(:project) { create(:project, :public, :repository) }
 
         context 'when repository is accessible by everyone' do
-          it "returns the project's sast configuration for global variables" do
-            secure_analyzers_prefix = subject.dig('data', 'project', 'sastCiConfiguration', 'global', 'nodes').first
-
-            expect(secure_analyzers_prefix['type']).to eq('string')
-            expect(secure_analyzers_prefix['field']).to eq('SECURE_ANALYZERS_PREFIX')
+          it 'returns no configuration' do
+            secure_analyzers_prefix = subject.dig('data', 'project', 'sastCiConfiguration')
+            expect(secure_analyzers_prefix).to be_nil
           end
         end
       end
@@ -320,10 +375,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         let(:project) { create(:project, :public, :repository) }
 
         context 'when repository is accessible by everyone' do
-          it "returns the project's sast configuration for global variables" do
-            secure_analyzers_prefix = subject.dig('data', 'project', 'sastCiConfiguration', 'global', 'nodes').first
-            expect(secure_analyzers_prefix['type']).to eq('string')
-            expect(secure_analyzers_prefix['field']).to eq('SECURE_ANALYZERS_PREFIX')
+          it 'returns no configuration' do
+            secure_analyzers_prefix = subject.dig('data', 'project', 'sastCiConfiguration')
+            expect(secure_analyzers_prefix).to be_nil
           end
         end
 
@@ -384,7 +438,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     it { is_expected.to have_graphql_type(Types::MergeRequestType.connection_type) }
     it { is_expected.to have_graphql_resolver(Resolvers::ProjectMergeRequestsResolver) }
 
-    it do
+    it 'accepts the merge request filter, sort and pagination arguments' do
       is_expected.to include_graphql_arguments(
         :iids,
         :source_branches,
@@ -431,6 +485,15 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     it { is_expected.to have_graphql_type(Types::Ci::PipelineCountsType) }
     it { is_expected.to have_graphql_resolver(Resolvers::Ci::ProjectPipelineCountsResolver) }
+  end
+
+  describe 'newMergeRequestPipelines field' do
+    subject { described_class.fields['newMergeRequestPipelines'] }
+
+    it { is_expected.to have_graphql_resolver(Resolvers::Ci::NewMergeRequestPipelinesResolver) }
+
+    # The page's "100+" badge needs `count(limit: 100)` to see 101 rows.
+    it { is_expected.to have_attributes(max_page_size: 101) }
   end
 
   describe 'snippets field' do
@@ -585,7 +648,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
   end
 
   it_behaves_like 'a GraphQL type with labels' do
-    let(:labels_resolver_arguments) { [:search_term, :includeAncestorGroups, :searchIn, :title, :archived] }
+    let(:labels_resolver_arguments) do
+      [:search_term, :includeAncestorGroups, :searchIn, :title, :archived, :fuzzySearch]
+    end
   end
 
   describe 'jira_imports' do
@@ -626,7 +691,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
     it { is_expected.to have_graphql_type(Types::Ci::JobType.connection_type) }
 
-    it do
+    it 'accepts exactly the job filter and pagination arguments' do
       is_expected.to have_graphql_arguments(:statuses, :with_artifacts, :name, :sources,
         :after, :before, :first, :last, :kind, :pipeline_iid)
     end
@@ -808,8 +873,10 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     subject { GitlabSchema.execute(query, context: { current_user: user }).as_json }
 
     before do
-      allow(::Gitlab::Email::ServiceDeskEmail).to receive(:enabled?) { true }
-      allow(::Gitlab::Email::ServiceDeskEmail).to receive(:address_for_key) { 'address-suffix@example.com' }
+      allow(::Gitlab::Email::ServiceDeskEmail).to receive_messages(
+        enabled?: true,
+        address_for_key: 'address-suffix@example.com'
+      )
     end
 
     context 'when a user can admin issues' do
@@ -1376,23 +1443,37 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
         end
       end
 
-      context 'without read_code permissions' do
+      context 'as a guest' do
         before do
           project.add_guest(current_user)
         end
 
-        it 'returns an empty array' do
+        it 'returns nil' do
           expect(protectable_branches).to be_nil
         end
       end
 
-      context 'with read_code permissions' do
+      context 'as a developer, who can read code but not protect branches' do
         before do
-          project.add_member(current_user, Gitlab::Access::REPORTER)
+          project.add_developer(current_user)
         end
 
-        it 'returns all the branch names' do
-          expect(protectable_branches).to match_array(branch_names)
+        it 'returns nil' do
+          expect(protectable_branches).to be_nil
+        end
+      end
+
+      context 'when the repository is disabled' do
+        before do
+          project.project_feature.update!(
+            repository_access_level: ProjectFeature::DISABLED,
+            merge_requests_access_level: ProjectFeature::DISABLED,
+            builds_access_level: ProjectFeature::DISABLED
+          )
+        end
+
+        it 'returns nil even for a maintainer' do
+          expect(protectable_branches).to be_nil
         end
       end
     end
@@ -1579,34 +1660,6 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
     end
   end
 
-  describe 'organization_edit_path' do
-    let_it_be(:user) { create(:user) }
-    let_it_be(:organization) { create(:organization) }
-    let(:query) do
-      %(
-        query {
-          project(fullPath: "#{project.full_path}") {
-            organizationEditPath
-          }
-        }
-      )
-    end
-
-    let(:response) { GitlabSchema.execute(query, context: { current_user: user }).as_json }
-
-    subject(:organization_edit_path) { response.dig('data', 'project', 'organizationEditPath') }
-
-    context 'when project has an organization associated with it' do
-      let_it_be(:project) { create(:project, :public, organization: organization) }
-
-      it 'returns edit path scoped to organization' do
-        expect(organization_edit_path).to eq(
-          "/o/#{organization.path}/-/projects/#{project.path_with_namespace}/edit"
-        )
-      end
-    end
-  end
-
   describe 'explore_catalog_path' do
     let_it_be(:user) { create(:user) }
     let(:query) do
@@ -1671,7 +1724,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       let_it_be(:project) { create(:project, :public) }
       let_it_be(:catalog_resource) { create(:ci_catalog_resource, project: project) }
 
-      it { is_expected.to eq(false) }
+      it { is_expected.to be(false) }
     end
 
     context 'when project is a catalog resource and is published' do
@@ -1681,7 +1734,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
       let_it_be(:catalog_resource) { create(:ci_catalog_resource, project: project, state: :published) }
 
-      it { is_expected.to eq(true) }
+      it { is_expected.to be(true) }
     end
   end
 
@@ -1913,7 +1966,7 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
       project.add_maintainer(user)
     end
 
-    it do
+    it 'returns the protection tag rule with its pattern and access levels' do
       is_expected.to have_attributes(size: 1).and contain_exactly(
         a_hash_including(
           'tagNamePattern' => 'mutable',
@@ -1932,7 +1985,9 @@ RSpec.describe GitlabSchema.types['Project'], feature_category: :groups_and_proj
 
   describe 'fields with :ai_workflows scope' do
     %w[id fullPath workItems languages statisticsDetailsPaths
-      namespace group rootGroup pipelines pipeline].each do |field_name|
+      namespace group rootGroup pipelines pipeline labels
+      incidentManagementTimelineEvents incidentManagementTimelineEvent
+      incidentManagementTimelineEventTags].each do |field_name|
       it "includes :ai_workflows scope for the #{field_name} field" do
         field = described_class.fields[field_name]
         expect(field.instance_variable_get(:@scopes)).to include(:ai_workflows)

@@ -38,6 +38,7 @@ import {
   INSTRUMENT_TODO_SORT_CHANGE,
   INSTRUMENT_TODO_FILTER_CHANGE,
 } from '../constants';
+import { reviewSubmittedActions } from '../utils';
 import GroupToken from './filtered_search_tokens/group_token.vue';
 import ProjectToken from './filtered_search_tokens/project_token.vue';
 import AuthorToken from './filtered_search_tokens/author_token.vue';
@@ -251,13 +252,6 @@ function reduceFilter(filterValues) {
 export default {
   name: 'TodosFilterBar',
   SORT_OPTIONS,
-  i18n: {
-    searchTextOptionLabel: s__('Todos|Raw text search is not currently supported'),
-    fullTextSearchWarning: s__(
-      'Todos|Raw text search is not currently supported. Please use the available search tokens.',
-    ),
-    filteredSearchPlaceholder: s__('Todos|Filter to-do items'),
-  },
   components: {
     GlSorting,
     GlFilteredSearch,
@@ -329,7 +323,8 @@ export default {
       return Object.fromEntries(
         FILTERS.map(({ apiParam, tokenType }) => {
           const selectedValue = this.filterTokens.find((token) => token.type === tokenType);
-          return [apiParam, selectedValue ? selectedValue.value.data.split(';') : []];
+          const values = selectedValue ? selectedValue.value.data.split(';') : [];
+          return [apiParam, apiParam === 'action' ? this.expandReviewActions(values) : values];
         }),
       );
     },
@@ -352,7 +347,11 @@ export default {
         const reducedOld = reduceFilter(oldValue);
         for (const filter of reduceNew) {
           if (!reducedOld.has(filter)) {
-            this.track(INSTRUMENT_TODO_FILTER_CHANGE, { label: `filter_${filter}` });
+            this.track(INSTRUMENT_TODO_FILTER_CHANGE, {
+              label: `filter_${filter}`,
+              // Only the reason is recorded by value; the other filters hold raw IDs.
+              ...(filter === 'action' ? { property: newValue[filter][0] } : {}),
+            });
           }
         }
       },
@@ -392,6 +391,13 @@ export default {
     }
   },
   methods: {
+    // The "Review submitted" reason covers every review action, so a review
+    // to-do item is listed under it whatever decision it names.
+    expandReviewActions(actions) {
+      return actions.flatMap((action) =>
+        action === TODO_ACTION_TYPE_REVIEW_SUBMITTED ? reviewSubmittedActions() : [action],
+      );
+    },
     trackSortBy() {
       this.track(INSTRUMENT_TODO_SORT_CHANGE, {
         label: this.isAscending ? `${this.sortBy}_ASC` : `${this.sortBy}_DESC`,
@@ -456,30 +462,37 @@ export default {
       class="gl-mt-3"
       @dismiss="dismissFullTextSearchWarning"
     >
-      {{ $options.i18n.fullTextSearchWarning }}
+      {{
+        s__(
+          'Todos|Raw text search is not currently supported. Please use the available search tokens.',
+        )
+      }}
     </gl-alert>
-    <div class="gl-border-b gl-flex gl-flex-col gl-gap-3 gl-bg-subtle gl-p-5 @sm/panel:gl-flex-row">
+    <div class="gl-border-b gl-flex gl-flex-col gl-gap-3 gl-py-3 @sm/panel:gl-flex-row">
       <gl-filtered-search
         v-model="filterTokens"
         class="gl-min-w-0 gl-flex-grow"
         terms-as-tokens
-        :placeholder="$options.i18n.filteredSearchPlaceholder"
+        :placeholder="s__('Todos|Filter to-do items')"
         :available-tokens="filteredSearchTokens"
-        :search-text-option-label="$options.i18n.searchTextOptionLabel"
+        :search-text-option-label="s__('Todos|Raw text search is not currently supported')"
         @submit="sendFilterChanged"
         @clear="onFiltersCleared"
       />
-      <gl-sorting
-        data-testid="todos-sorting"
-        class="gl-flex"
-        dropdown-class="gl-w-full"
-        block
-        :sort-options="$options.SORT_OPTIONS"
-        :sort-by="sortBy"
-        :is-ascending="isAscending"
-        @sortByChange="onSortByChange"
-        @sortDirectionChange="onDirectionChange"
-      />
+      <div class="gl-flex gl-gap-3">
+        <slot name="view-toggle"></slot>
+        <gl-sorting
+          data-testid="todos-sorting"
+          class="gl-flex gl-min-w-0 gl-grow @sm/panel:gl-grow-0"
+          dropdown-class="gl-w-full"
+          block
+          :sort-options="$options.SORT_OPTIONS"
+          :sort-by="sortBy"
+          :is-ascending="isAscending"
+          @sort-by-change="onSortByChange"
+          @sort-direction-change="onDirectionChange"
+        />
+      </div>
     </div>
   </div>
 </template>

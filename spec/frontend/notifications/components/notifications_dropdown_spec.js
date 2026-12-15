@@ -176,6 +176,29 @@ describe('NotificationsDropdown', () => {
       });
     });
 
+    describe('button category', () => {
+      it('renders primary buttons by default', () => {
+        wrapper = createComponent({ initialNotificationLevel: 'custom' });
+
+        expect(findDropdown().props('category')).toBe('primary');
+        expect(findSplitIcon().props('category')).toBe('primary');
+      });
+
+      describe('when buttonCategory is provided', () => {
+        beforeEach(() => {
+          wrapper = createComponent({
+            initialNotificationLevel: 'custom',
+            buttonCategory: 'tertiary',
+          });
+        });
+
+        it('renders buttons with the provided category', () => {
+          expect(findDropdown().props('category')).toBe('tertiary');
+          expect(findSplitIcon().props('category')).toBe('tertiary');
+        });
+      });
+    });
+
     describe('dropdown items', () => {
       it.each`
         dropdownIndex | level              | title            | description

@@ -69,7 +69,7 @@ RSpec.describe Gitlab::ImportExport::RemoteStreamUpload do
     end
 
     context 'when download request does not return 200' do
-      it do
+      it 'raises StreamError with the download response code' do
         stub_request(:get, download_url).to_return(status: 404)
 
         expect { subject.execute }.to raise_error(

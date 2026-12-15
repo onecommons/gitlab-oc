@@ -1,7 +1,7 @@
 -# OC Change #1000 -- shown to the profile's owner only, since it also says
 -# whether an account is external.
 - if @user == current_user
-  .gl-text-subtle.gl-text-sm{ class: '@md/panel:gl-text-right', data: { testid: 'oc-interface' } }
+  .gl-text-subtle.gl-text-sm.gl-mt-2{ data: { testid: 'oc-interface' } }
     = _('User Interface:')
     %span.gl-font-bold= oc_interface_text(@user)
     &middot;

@@ -37,6 +37,11 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteOnIssuableHandler do
     end
   end
 
+  it_behaves_like 'an incoming email handler that rate limits note creation' do
+    let(:rate_limited_author) { user }
+    let(:rate_limited_external_author) { nil }
+  end
+
   context 'when issue is confidential' do
     before do
       noteable.update_attribute(:confidential, true)

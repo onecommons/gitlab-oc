@@ -117,7 +117,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
         visit project_path(project)
 
         expect(page).not_to have_selector '.project-stats'
-        expect(page).not_to have_selector '.project-last-commit'
+        expect(page).not_to have_selector '[data-testid="last-commit"]'
         expect(page).not_to have_selector '.project-show-files'
         expect(page).to have_selector '.project-show-activity'
       end
@@ -215,7 +215,7 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
         visit project_path(project)
 
         expect(page).not_to have_selector '.project-stats'
-        expect(page).not_to have_selector '.project-last-commit'
+        expect(page).not_to have_selector '[data-testid="last-commit"]'
         expect(page).not_to have_selector '.project-show-files'
         expect(page).to have_selector '.project-show-activity'
       end
@@ -226,8 +226,9 @@ RSpec.describe 'Projects > User sees sidebar', :js, feature_category: :groups_an
         expect(page).to have_selector '.project-show-activity'
       end
 
-      it 'shows the wiki when enabled' do
+      it 'shows the wiki when enabled and it has a homepage' do
         project.project_feature.update!(wiki_access_level: ProjectFeature::PRIVATE)
+        create(:wiki_page, wiki: project.wiki, title: 'home', content: 'Welcome to the wiki')
 
         visit project_path(project)
 

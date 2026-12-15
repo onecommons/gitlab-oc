@@ -1,7 +1,7 @@
 ---
 stage: Application Security Testing
-group: Static Analysis
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Code Scanning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Advanced SAST C/C++ configuration
 ---
 
@@ -50,7 +50,7 @@ To turn on GitLab Advanced SAST C/C++ analysis in your project:
 
      ```yaml
      include:
-     - component: gitlab.com/components/sast/sast@main
+       - component: gitlab.com/components/sast/sast@main
          inputs:
            run_advanced_sast_cpp: "true"
 
@@ -308,7 +308,7 @@ If the paths inside the CDB do not match the container paths in your CI/CD job, 
 Install:
 
 ```shell
-go install gitlab.com/gitlab-org/secure/tools/cdb-rebase@latest
+go install gitlab.com/gitlab-org/security-products/analyzers/clangsa/cmd/cdb-rebase@latest
 ```
 
 The binary is installed in `$GOPATH/bin` or `$HOME/go/bin`. Ensure this directory is in your `PATH`.
@@ -387,7 +387,7 @@ Example:
 
 ```yaml
 gitlab-advanced-sast-cpp:
-  before-script:
+  before_script:
     # Rebase the original CDB to be relative to the current directory.
     #
     # ORIGINAL_CDB_PATH     - Path to the CDB artifact from a previous job (e.g., artifacts/compile_commands.json)
@@ -419,7 +419,7 @@ Example:
             --exclude dummy.h
 ```
 
-The `cde-rebase` tool is also available to environments with Go installed, so rebasing the CDB when it is generated is possible, e.g.
+The `cdb-rebase` tool is also available to environments with Go installed, so rebasing the CDB when it is generated is possible, e.g.
 
 ```shell
 go install gitlab.com/gitlab-org/security-products/analyzers/clangsa/cmd/cdb-rebase@latest

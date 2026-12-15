@@ -16,7 +16,11 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
         :http_router_rule_type,
         :auth_fail_token_type,
         :auth_fail_auth_header_type,
-        :duo_workflow_id
+        :duo_workflow_id,
+        :organization_source,
+        :client_service,
+        :root_started_at,
+        :correlation_depth
       )
     end
   end
@@ -37,11 +41,11 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
       described_class.with_context(
         user: user,
         project: project,
-        namespace: build(:namespace)) {}
+        namespace: build(:namespace)) { nil }
     end
 
     it 'raises an error when passing invalid options' do
-      expect { described_class.with_context(no: 'option') {} }.to raise_error(ArgumentError)
+      expect { described_class.with_context(no: 'option') { nil } }.to raise_error(ArgumentError)
     end
   end
 
@@ -55,7 +59,7 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
 
       expect(Labkit::Context).to receive(:with_context).with(attrs)
 
-      described_class.with_raw_context(attrs) {}
+      described_class.with_raw_context(attrs) { nil }
     end
   end
 
@@ -145,6 +149,36 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
       )
     end
 
+    it 're-resolves the user lambda instead of caching a nil result' do
+      current = nil
+      context = described_class.new(user: -> { current })
+
+      # First read happens before the user is known (e.g. before authentication).
+      expect(context.to_lazy_hash[:user].call).to be_nil
+
+      current = user
+
+      # A later read must pick up the now-known user, not a memoized nil.
+      expect(context.to_lazy_hash[:user].call).to eq(user.username)
+      expect(context.to_lazy_hash[Labkit::Fields::GL_USER_ID].call).to eq(user.id)
+    end
+
+    it 're-resolves the project and namespace lambdas instead of caching a nil result', :aggregate_failures do
+      current_project = nil
+      current_namespace = nil
+      context = described_class.new(project: -> { current_project }, namespace: -> { current_namespace })
+
+      # First read happens before the request has loaded either record (e.g. a log line during authorization).
+      expect(context.to_lazy_hash[:project].call).to be_nil
+      expect(context.to_lazy_hash[:root_namespace].call).to be_nil
+
+      current_project = project
+      current_namespace = subgroup
+
+      expect(context.to_lazy_hash[:project].call).to eq(project.full_path)
+      expect(context.to_lazy_hash[:root_namespace].call).to eq(namespace.full_path)
+    end
+
     it 'falls back to a projects namespace when a project is passed but no namespace' do
       context = described_class.new(project: project)
 
@@ -152,6 +186,48 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
         project: project.full_path,
         root_namespace: project.full_path_components.first
       )
+    end
+
+    it 'includes the root namespace id when a namespace is in the context' do
+      context = described_class.new(namespace: subgroup)
+
+      expect(result(context)[Labkit::Fields::GL_ROOT_NAMESPACE_ID]).to eq(namespace.id)
+    end
+
+    it 'has no root namespace id when only a project is given and its namespace is not loaded' do
+      context = described_class.new(project: Project.find(project.id))
+
+      expect(result(context)[Labkit::Fields::GL_ROOT_NAMESPACE_ID]).to be_nil
+    end
+
+    it 'drops the root namespace id from the emitted context when it has no value' do
+      described_class.with_context(project: Project.find(project.id)) do
+        expect(Labkit::Context.current.to_h)
+          .not_to have_key(Labkit::Context.log_key(Labkit::Fields::GL_ROOT_NAMESPACE_ID))
+      end
+    end
+
+    it 'includes the root namespace id for a group runner, as the path does' do
+      runner = create(:ci_runner, :group, groups: [subgroup])
+      context = described_class.new(runner: runner)
+
+      expect(result(context)).to include(
+        root_namespace: namespace.full_path,
+        Labkit::Fields::GL_ROOT_NAMESPACE_ID => namespace.id
+      )
+    end
+
+    it 'includes the root namespace id from a project whose namespace is already loaded' do
+      context = described_class.new(project: Project.includes(:namespace).find(project.id))
+
+      expect(result(context)[Labkit::Fields::GL_ROOT_NAMESPACE_ID]).to eq(project.namespace.id)
+    end
+
+    it 'does not query for the root namespace id' do
+      context = described_class.new(namespace: Group.find(subgroup.id))
+
+      expect { result(context)[Labkit::Fields::GL_ROOT_NAMESPACE_ID] }
+        .not_to exceed_query_limit(1) # the existing root_namespace path lookup
     end
 
     it 'contains known keys' do
@@ -345,6 +421,33 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
         expect(result(context)).not_to have_key(:duo_workflow_id)
       end
     end
+
+    context 'when using the client service context' do
+      it 'sets the calling service without adding a user identity' do
+        context = described_class.new(client_service: 'orbit-indexer')
+
+        expect(result(context)).to include(client_service: 'orbit-indexer')
+        expect(result(context)).not_to have_key(:user)
+      end
+
+      it 'does not set the calling service when absent' do
+        expect(result(described_class.new(project: project))).not_to have_key(:client_service)
+      end
+    end
+
+    context 'when using the organization source context' do
+      it 'sets the organization_source value' do
+        context = described_class.new(organization_source: 'fallback')
+
+        expect(result(context)).to include(organization_source: 'fallback')
+      end
+
+      it 'does not set the organization_source value when absent' do
+        context = described_class.new(project: project)
+
+        expect(result(context)).not_to have_key(:organization_source)
+      end
+    end
   end
 
   describe '#use' do
@@ -357,7 +460,7 @@ RSpec.describe Gitlab::ApplicationContext, feature_category: :shared do
     it 'passes the expected context on to labkit' do
       expect(Labkit::Context).to receive(:with_context).with(a_hash_including(user: duck_type(:call)))
 
-      context.use {}
+      context.use { nil }
     end
 
     it 'does not cause queries' do

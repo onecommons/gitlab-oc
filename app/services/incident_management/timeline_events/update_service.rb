@@ -97,7 +97,7 @@ module IncidentManagement
       end
 
       def allowed?
-        user&.can?(:edit_incident_management_timeline_event, timeline_event)
+        Ability.allowed?(user, :edit_incident_management_timeline_event, timeline_event)
       end
     end
   end

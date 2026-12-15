@@ -64,48 +64,6 @@ RSpec.describe Gitlab::LanguageDetection, feature_category: :source_code_managem
       expect(insertions.first[:language_id]).to eq(haskell.language_id)
     end
 
-    context 'when programming language has no language_id' do
-      let(:no_lang_id) { create(:programming_language, name: 'Elixir', language_id: nil) }
-      let(:programming_languages) { [ruby, no_lang_id] }
-
-      let(:detection) do
-        [{ value: 10, label: 'Elixir', color: no_lang_id.color, language_id: 150 }]
-      end
-
-      it 'includes language_id as nil in the insertion hash' do
-        insertions = subject.insertions(programming_languages)
-
-        expect(insertions.first[:language_id]).to be_nil
-      end
-    end
-
-    context 'when inserting multiple languages with mixed language_id presence' do
-      let_it_be(:go_lang) { create(:programming_language, name: 'Go') }
-      let_it_be(:elixir_no_lid) { create(:programming_language, name: 'Elixir', language_id: nil) }
-      let(:programming_languages) { [ruby, go_lang, elixir_no_lid] }
-      let(:repository_languages) { [] }
-
-      let(:detection) do
-        [
-          { value: 50.0, label: 'Elixir', color: '#e34c26', highlight: '#e34c26', language_id: nil },
-          { value: 30.0, label: 'Go', color: '#2a4776', highlight: '#2a4776', language_id: 132 }
-        ]
-      end
-
-      it 'includes language_id for all insertions with consistent keys' do
-        insertions = subject.insertions(programming_languages)
-
-        expect(insertions.size).to eq(2)
-        expect(insertions.map(&:keys).uniq.size).to eq(1)
-
-        elixir_insert = insertions.find { |i| i[:programming_language_id] == elixir_no_lid.id }
-        go_insert = insertions.find { |i| i[:programming_language_id] == go_lang.id }
-
-        expect(elixir_insert[:language_id]).to be_nil
-        expect(go_insert[:language_id]).to eq(go_lang.language_id)
-      end
-    end
-
     context 'when the detected language name differs from the resolved language name' do
       let_it_be(:mathematica) do
         create(:programming_language, name: 'Mathematica', color: '#dd1100', language_id: 224)
@@ -133,15 +91,30 @@ RSpec.describe Gitlab::LanguageDetection, feature_category: :source_code_managem
       first_update = subject.updates.first
 
       expect(first_update).not_to be_nil
-      expect(first_update[:programming_language_id]).to eq(ruby.id)
       expect(first_update[:share]).to eq(66.63)
       expect(first_update[:language_id]).to eq(ruby.language_id)
     end
 
     it 'does not include languages to be removed' do
-      ids = subject.updates.map { |h| h[:programming_language_id] }
+      targets = subject.updates.map { |h| h[:target] }
 
-      expect(ids).not_to include(haskell.id)
+      expect(targets).not_to include(programming_language_id: haskell.id)
+    end
+
+    context 'when the row has a language_id' do
+      let(:repository_languages) do
+        [RepositoryLanguage.new(share: 10, programming_language: ruby, language_id: ruby.language_id)]
+      end
+
+      it 'targets the row by the stable language_id' do
+        expect(subject.updates.first[:target]).to eq(language_id: ruby.language_id)
+      end
+    end
+
+    context 'when the row has no language_id' do
+      it 'falls back to targeting the row by the legacy programming_language_id' do
+        expect(subject.updates.first[:target]).to eq(language_id: nil, programming_language_id: ruby.id)
+      end
     end
 
     context 'when silent writes occur' do
@@ -178,34 +151,33 @@ RSpec.describe Gitlab::LanguageDetection, feature_category: :source_code_managem
       end
     end
 
-    context 'when programming language has no language_id' do
-      let(:ruby_no_lid) { create(:programming_language, name: 'Scala', language_id: nil) }
-
-      let(:detection) do
-        [{ value: 66.63, label: "Scala", color: "#701516", highlight: "#701516", language_id: 326 }]
-      end
-
+    context 'when the legacy ID points to a different programming language' do
       let(:repository_languages) do
-        [RepositoryLanguage.new(share: 10, programming_language: ruby_no_lid)]
+        [RepositoryLanguage.new(
+          share: 10,
+          programming_language: haskell,
+          language_id: ruby.language_id
+        )]
       end
 
-      it 'includes language_id as nil in the update hash' do
+      it 'targets the row by the stable language_id when legacy IDs differ', :aggregate_failures do
         first_update = subject.updates.first
 
-        expect(first_update[:language_id]).to be_nil
+        expect(first_update[:target]).to eq(language_id: ruby.language_id)
+        expect(first_update[:language_id]).to eq(ruby.language_id)
       end
     end
   end
 
   describe '#deletions' do
+    let(:haskell_row) { RepositoryLanguage.new(share: 5, programming_language: haskell) }
+
     let(:repository_languages) do
-      [RepositoryLanguage.new(share: 10, programming_language: ruby),
-        RepositoryLanguage.new(share: 5, programming_language: haskell)]
+      [RepositoryLanguage.new(share: 10, programming_language: ruby), haskell_row]
     end
 
-    it 'lists undetected languages' do
-      expect(subject.deletions).not_to be_empty
-      expect(subject.deletions).to include(haskell.id)
+    it 'lists the repository languages of undetected languages' do
+      expect(subject.deletions).to contain_exactly(haskell_row)
     end
   end
 end

@@ -14,11 +14,14 @@ import axios from '~/lib/utils/axios_utils';
 import { HTTP_STATUS_OK } from '~/lib/utils/http_status';
 import { getLocationHash } from '~/lib/utils/url_utility';
 import * as urlUtility from '~/lib/utils/url_utility';
+import { handleLocationHash } from '~/lib/utils/common_utils';
+import { createAlert, VARIANT_INFO } from '~/alert';
 import notesEventHub from '~/notes/event_hub';
 import CommentForm from '~/notes/components/comment_form.vue';
 import NotesApp from '~/notes/components/notes_app.vue';
 import NotesActivityHeader from '~/notes/components/notes_activity_header.vue';
 import NoteableDiscussion from '~/notes/components/noteable_discussion.vue';
+import NoteableNote from '~/notes/components/noteable_note.vue';
 import * as constants from '~/notes/constants';
 import OrderedLayout from '~/notes/components/ordered_layout.vue';
 import SystemNote from '~/vue_shared/components/notes/system_note.vue';
@@ -42,9 +45,17 @@ import { createDiscussionMock } from '../mock_data';
 
 jest.mock('~/behaviors/markdown/render_gfm');
 jest.mock('~/behaviors/markdown/copy_as_gfm');
+jest.mock('~/alert', () => ({
+  createAlert: jest.fn(),
+  VARIANT_INFO: 'info',
+}));
 jest.mock('~/lib/utils/selection');
 jest.mock('~/lib/utils/resize_observer', () => ({
   scrollToTargetOnResize: jest.fn(),
+}));
+jest.mock('~/lib/utils/common_utils', () => ({
+  ...jest.requireActual('~/lib/utils/common_utils'),
+  handleLocationHash: jest.fn(),
 }));
 
 const TYPE_COMMENT_FORM = 'comment-form';
@@ -98,7 +109,7 @@ describe('note_app', () => {
           ...propsData,
           ...props,
         },
-        pinia,
+        global: { plugins: [pinia] },
       },
     );
   };
@@ -160,9 +171,7 @@ describe('note_app', () => {
       );
     });
 
-    // gitlab:quarantine_issue_url=https://gitlab.com/gitlab-org/gitlab/-/issues/410409
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('should render form comment button as disabled', () => {
+    it('should render form comment button as disabled', () => {
       expect(findCommentButton().props('disabled')).toEqual(true);
     });
 
@@ -216,6 +225,7 @@ describe('note_app', () => {
 
   describe('while fetching data', () => {
     beforeEach(() => {
+      axiosMock.onAny().reply(() => new Promise(() => {}));
       mountComponent();
     });
 
@@ -362,6 +372,191 @@ describe('note_app', () => {
     });
   });
 
+  describe('when the hash changes to a reply in a collapsed discussion', () => {
+    let replyRenderedWhenScrolled;
+
+    beforeEach(async () => {
+      axiosMock.onAny().reply(mockData.getIndividualNoteResponse);
+      mountComponent({
+        props: { notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE },
+      });
+      await waitForPromises();
+
+      const discussion = createDiscussionMock();
+      const [firstNote] = discussion.notes;
+      discussion.expanded = false;
+      discussion.resolved = true;
+      discussion.notes = [
+        { ...firstNote, id: '777' },
+        { ...firstNote, id: '778' },
+      ];
+      useDiscussions().discussions = [discussion];
+      await nextTick();
+
+      replyRenderedWhenScrolled = null;
+      handleLocationHash.mockImplementationOnce(() => {
+        replyRenderedWhenScrolled = wrapper.find('#note_778').exists();
+      });
+
+      setWindowLocation('#note_778');
+      window.dispatchEvent(new Event('hashchange'));
+      await waitForPromises();
+    });
+
+    it('expands the discussion', () => {
+      expect(useDiscussions().discussions[0].expanded).toBe(true);
+    });
+
+    it('scrolls to the reply after it has rendered', () => {
+      expect(handleLocationHash).toHaveBeenCalledTimes(1);
+      expect(replyRenderedWhenScrolled).toBe(true);
+    });
+  });
+
+  describe('deleted note deep link', () => {
+    const missingNoteAlert = {
+      message:
+        "The comment you're looking for could not be found. It may have been deleted, or you may not have permission to view it.",
+      variant: VARIANT_INFO,
+    };
+
+    // The feature has two production triggers: the isFetching watcher, which
+    // runs checkLocationHash() once the initial fetch settles, and the window
+    // hashchange listener installed in mounted(). The tests drive those real
+    // entry points instead of calling checkLocationHash() directly.
+    const changeHash = async (hash) => {
+      setWindowLocation(`#${hash}`);
+      window.dispatchEvent(new Event('hashchange'));
+      await nextTick();
+    };
+
+    beforeEach(() => {
+      axiosMock.onAny().reply(mockData.getIndividualNoteResponse);
+    });
+
+    describe('when the page loads directly on a note anchor', () => {
+      it('shows an info alert once the fetch settles and the note is absent', async () => {
+        setWindowLocation('#note_9999999');
+        mountComponent();
+        await waitForPromises();
+
+        expect(createAlert).toHaveBeenCalledWith(missingNoteAlert);
+      });
+    });
+
+    describe('when the hash changes after notes have loaded', () => {
+      beforeEach(() => {
+        mountComponent({
+          props: { notesFilterValue: constants.DISCUSSION_FILTERS_DEFAULT_VALUE },
+        });
+        return waitForPromises();
+      });
+
+      it('shows an info alert when the anchored note no longer exists', async () => {
+        await changeHash('note_9999999');
+
+        expect(createAlert).toHaveBeenCalledWith(missingNoteAlert);
+      });
+
+      it('does not alert when the anchored note exists', async () => {
+        const discussion = createDiscussionMock();
+        discussion.notes[0].id = '777';
+        useDiscussions().discussions = [discussion];
+        await nextTick();
+
+        await changeHash('note_777');
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+
+      it('does not alert when a live note is only hidden by the activity filter', async () => {
+        const discussion = createDiscussionMock();
+        discussion.notes[0].id = '777';
+        useNotes().noteableData = { ...mockData.noteableDataMock, targetType: 'merge_request' };
+        useNotes().mergeRequestFilters = constants.MR_FILTER_OPTIONS.map(
+          ({ value }) => value,
+        ).filter((value) => value !== 'comments');
+        useDiscussions().discussions = [discussion];
+        await nextTick();
+
+        await changeHash('note_777');
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+
+      it('does not alert while notes are still being fetched', async () => {
+        useNotes().isNotesFetched = false;
+
+        await changeHash('note_9999999');
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+
+      it('dismisses the previous alert when another missing note is targeted', async () => {
+        const dismiss = jest.fn();
+        createAlert.mockReturnValue({ dismiss });
+
+        await changeHash('note_111');
+        await changeHash('note_222');
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(createAlert).toHaveBeenCalledTimes(2);
+      });
+
+      it('dismisses the alert when the hash changes to a note that exists', async () => {
+        const dismiss = jest.fn();
+        createAlert.mockReturnValue({ dismiss });
+        const discussion = createDiscussionMock();
+        discussion.notes[0].id = '777';
+
+        await changeHash('note_9999999');
+        useDiscussions().discussions = [discussion];
+        await nextTick();
+        await changeHash('note_777');
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(createAlert).toHaveBeenCalledTimes(1);
+      });
+
+      it('dismisses the alert when the hash changes to a non-note anchor', async () => {
+        const dismiss = jest.fn();
+        createAlert.mockReturnValue({ dismiss });
+
+        await changeHash('note_9999999');
+        await changeHash('some-other-anchor');
+
+        expect(dismiss).toHaveBeenCalledTimes(1);
+        expect(createAlert).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('when a non-default notes filter is active', () => {
+      beforeEach(() => {
+        mountComponent();
+        return waitForPromises();
+      });
+
+      it('does not alert about a live note while the filter reset is refetching', async () => {
+        const liveNoteId =
+          mockData.INDIVIDUAL_NOTE_RESPONSE_MAP.GET[
+            '/gitlab-org/gitlab-foss/issues/26/discussions.json'
+          ][0].notes[0].id;
+
+        // DiscussionFilter reacts to the same hashchange by resetting the
+        // filter, which empties the discussions store and refetches; the
+        // momentarily empty store must not be reported as a missing note.
+        await changeHash(`note_${liveNoteId}`);
+
+        expect(useNotes().isLoading).toBe(true);
+        expect(createAlert).not.toHaveBeenCalled();
+
+        await waitForPromises();
+
+        expect(createAlert).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe('when sort direction is desc', () => {
     beforeEach(() => {
       useNotes()[types.SET_DISCUSSIONS_SORT]({ direction: constants.DESC });
@@ -370,7 +565,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -386,6 +581,33 @@ describe('note_app', () => {
     });
   });
 
+  describe('when sort direction is desc on a merge request', () => {
+    beforeEach(() => {
+      useNotes()[types.SET_DISCUSSIONS_SORT]({ direction: constants.DESC });
+      useNotes()[types.SET_NOTES_LOADING_STATE](true);
+      useNotes()[types.ADD_NEW_NOTE]({ discussion: mockData.discussionMock });
+
+      wrapper = shallowMount(NotesApp, {
+        propsData: {
+          ...propsData,
+          noteableData: {
+            ...propsData.noteableData,
+            noteableType: constants.MERGE_REQUEST_NOTEABLE_TYPE,
+          },
+        },
+        global: { plugins: [pinia] },
+        stubs: {
+          'ordered-layout': OrderedLayout,
+        },
+      });
+    });
+
+    it('shows skeleton notes after the loaded discussions', () => {
+      expect(wrapper.find('#notes-list > :first-child').classes()).not.toContain('note-skeleton');
+      expect(wrapper.find('#notes-list > :last-child').classes()).toContain('note-skeleton');
+    });
+  });
+
   describe('when sort direction is asc', () => {
     beforeEach(() => {
       useNotes()[types.SET_NOTES_LOADING_STATE](true);
@@ -393,7 +615,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -426,7 +648,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         apolloProvider: createMockApollo([[noteQuery, noteQueryHandler]]),
         stubs: {
           'ordered-layout': OrderedLayout,
@@ -495,7 +717,7 @@ describe('note_app', () => {
       ]);
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           OrderedLayout,
         },
@@ -515,7 +737,7 @@ describe('note_app', () => {
     describe('when note anchor is not present', () => {
       it('does not include extra query params', async () => {
         initStore();
-        wrapper = shallowMount(NotesApp, { propsData, pinia });
+        wrapper = shallowMount(NotesApp, { propsData, global: { plugins: [pinia] } });
         await waitForPromises();
 
         expect(axiosMock.history.get[0].params).toEqual({ per_page: 20 });
@@ -530,7 +752,7 @@ describe('note_app', () => {
         });
         return shallowMount(NotesApp, {
           propsData,
-          pinia,
+          global: { plugins: [pinia] },
         });
       };
 
@@ -577,7 +799,7 @@ describe('note_app', () => {
 
     describe('when adding a new comment to an existing review', () => {
       it('sends the correct tracking event', () => {
-        notesEventHub.$emit('noteFormAddToReview', { name: 'noteFormAddToReview' });
+        notesEventHub.$emit('note-form-add-to-review', { name: 'note-form-add-to-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -589,7 +811,7 @@ describe('note_app', () => {
 
     describe('when adding a comment to a new review', () => {
       it('sends the correct tracking event', () => {
-        notesEventHub.$emit('noteFormStartReview', { name: 'noteFormStartReview' });
+        notesEventHub.$emit('note-form-start-review', { name: 'note-form-start-review' });
 
         expect(trackingSpy).toHaveBeenCalledWith(
           undefined,
@@ -645,7 +867,7 @@ describe('note_app', () => {
             type,
           },
         },
-        pinia,
+        global: { plugins: [pinia] },
       });
     };
 
@@ -672,6 +894,28 @@ describe('note_app', () => {
     });
   });
 
+  describe('individual note discussions', () => {
+    beforeEach(() => {
+      const discussion = createDiscussionMock();
+      discussion.individual_note = true;
+      discussion.notes = [discussion.notes[0]];
+      useNotes()[types.ADD_NEW_NOTE]({ discussion });
+
+      wrapper = shallowMount(NotesApp, {
+        propsData,
+        global: { plugins: [pinia] },
+        stubs: {
+          'ordered-layout': OrderedLayout,
+        },
+      });
+    });
+
+    it('renders the note as a discussion root', () => {
+      expect(wrapper.findComponent(NoteableNote).props('discussionRoot')).toBe(true);
+      expect(wrapper.findComponent(NoteableDiscussion).exists()).toBe(false);
+    });
+  });
+
   describe('system note discussions', () => {
     const createSystemNoteDiscussion = () => {
       const discussion = createDiscussionMock();
@@ -688,7 +932,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -715,7 +959,7 @@ describe('note_app', () => {
 
       wrapper = shallowMount(NotesApp, {
         propsData,
-        pinia,
+        global: { plugins: [pinia] },
         stubs: {
           'ordered-layout': OrderedLayout,
         },
@@ -732,7 +976,7 @@ describe('note_app', () => {
     const mountEmptyState = ({ mrFilter = true, ...props } = {}) => {
       wrapper = shallowMount(NotesApp, {
         propsData: { ...propsData, ...props },
-        pinia,
+        global: { plugins: [pinia] },
         provide: { mrFilter },
         stubs: { 'ordered-layout': OrderedLayout },
       });

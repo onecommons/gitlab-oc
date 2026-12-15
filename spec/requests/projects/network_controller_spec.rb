@@ -112,6 +112,25 @@ RSpec.describe Projects::NetworkController, feature_category: :source_code_manag
           expect(response).to have_gitlab_http_status(:ok)
         end
       end
+
+      # Percent-encoded characters bypass the route's git_reference_regex constraint,
+      # and Gitaly happily resolves revision syntax such as `sha~1`
+      context 'when ref is not a valid git reference' do
+        where(:encoded_ref) do
+          [
+            'master%7E1',
+            lazy { "#{project.commit.short_id}%7E1" }
+          ]
+        end
+
+        with_them do
+          it 'returns 404' do
+            get "/#{project.full_path}/-/network/#{encoded_ref}"
+
+            expect(response).to have_gitlab_http_status(:not_found)
+          end
+        end
+      end
     end
   end
 end

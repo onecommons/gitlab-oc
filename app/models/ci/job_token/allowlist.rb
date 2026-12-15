@@ -20,6 +20,10 @@ module Ci
         group_links_for_target(target_project).any?
       end
 
+      def includes_fine_grained_group?(target_project)
+        group_links_for_target(target_project).exists?(default_permissions: false)
+      end
+
       def nearest_scope_for_target_project(target_project)
         project_links.with_target(target_project).first ||
           group_links_for_target(target_project).first
@@ -112,6 +116,7 @@ module Ci
 
       def target_project_ids
         project_links
+          .where.not(target_project_id: @source_project.id)
           # pluck needed to avoid ci and main db join
           .pluck(:target_project_id)
       end

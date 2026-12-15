@@ -219,6 +219,13 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
     end
   end
 
+  context 'when the reply is from a user' do
+    it_behaves_like 'an incoming email handler that rate limits note creation' do
+      let(:rate_limited_author) { user }
+      let(:rate_limited_external_author) { nil }
+    end
+  end
+
   context 'when note is not a discussion' do
     let(:note) { create(:note_on_merge_request, project: project) }
 
@@ -228,6 +235,34 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
   context 'when note is authored from external author for service desk' do
     before do
       SentNotification.for(mail_key).update!(recipient: support_bot)
+    end
+
+    context 'when the email body hides a quick action in a code span' do
+      let_it_be(:noteable) { create(:issue, project: project) }
+      let_it_be(:note) { create(:note, noteable: noteable, project: project) }
+
+      let(:email_raw) do
+        <<~EMAIL
+          From: jake@adventuretime.ooo
+          To: reply+#{mail_key}@appmail.adventuretime.ooo
+          Subject: Re: Ticket
+
+          /close ``
+          `
+          /close
+          `
+        EMAIL
+      end
+
+      before do
+        allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+      end
+
+      it 'does not execute the quick action' do
+        expect { receiver.execute }.to change { noteable.notes.count }.by(1)
+
+        expect(noteable.reload).to be_opened
+      end
     end
 
     context 'when email contains text, quoted text and quick commands' do
@@ -245,6 +280,11 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
         expect(new_note.note_metadata.external_author).to eq('jake@adventuretime.ooo')
         expect(new_note.note_metadata.namespace_id).to eq(new_note.project.project_namespace_id)
       end
+    end
+
+    it_behaves_like 'an incoming email handler that rate limits note creation' do
+      let(:rate_limited_author) { support_bot }
+      let(:rate_limited_external_author) { 'jake@adventuretime.ooo' }
     end
   end
 
@@ -329,6 +369,8 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
             expect(reopen_note).to be_confidential
             expect(reopen_note.author).to eq(support_bot)
             expect(reopen_note.note).to include(reopen_comment_body)
+            expect(reopen_note.note).not_to include('/reopen')
+            expect(noteable.resource_state_events.last).to have_attributes(state: 'reopened', user: support_bot)
           end
         end
 
@@ -343,6 +385,37 @@ RSpec.describe Gitlab::Email::Handler::CreateNoteHandler, feature_category: :sha
         end
 
         it_behaves_like 'an automatically reopened issue'
+
+        context 'when over the note creation rate limit' do
+          before do
+            allow_next_instance_of(Notes::CreateRateLimiter) do |rate_limiter|
+              allow(rate_limiter).to receive(:throttled?).and_return(true)
+            end
+          end
+
+          it 'does not add the comment or reopen the issue' do
+            expect { receiver.execute }
+              .to raise_error(Gitlab::Email::RateLimitedError)
+              .and not_change { noteable.notes.count }
+
+            expect(noteable.reset).to be_closed
+          end
+        end
+
+        context 'when the issue stays closed after the reopen attempt' do
+          before do
+            allow_next_instance_of(Issues::ReopenService) do |service|
+              allow(service).to receive(:execute)
+            end
+          end
+
+          it 'adds the comment but no reopen note' do
+            expect { receiver.execute }.to change { noteable.notes.count }.by(1)
+
+            expect(noteable.reset).to be_closed
+            expect(noteable.notes.last.note).not_to include(reopen_comment_body)
+          end
+        end
 
         it 'does not contain an assignee mention' do
           receiver.execute

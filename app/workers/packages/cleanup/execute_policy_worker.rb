@@ -18,21 +18,23 @@ module Packages
       COUNTS_KEYS = %i[
         marked_package_files_total_count
         unique_package_id_and_file_name_total_count
+        marked_packages_total_count
       ].freeze
 
       def perform_work
-        return unless next_policy
+        policy = next_policy
+        return unless policy
 
-        log_extra_metadata_on_done(:project_id, next_policy.project_id)
-        result = ::Packages::Cleanup::ExecutePolicyService.new(next_policy).execute
+        log_extra_metadata_on_done(:project_id, policy.project_id)
+        result = execute_policy(policy)
 
-        if result.success?
-          timeout = !!result.payload[:timeout]
-          counts = result.payload[:counts]
-          log_extra_metadata_on_done(:execution_timeout, timeout)
-          COUNTS_KEYS.each do |count_key|
-            log_extra_metadata_on_done(count_key, counts[count_key])
-          end
+        return unless result.success?
+
+        timeout = !!result.payload[:timeout]
+        counts = result.payload[:counts]
+        log_extra_metadata_on_done(:execution_timeout, timeout)
+        COUNTS_KEYS.each do |count_key|
+          log_extra_metadata_on_done(count_key, counts[count_key])
         end
       end
 
@@ -47,6 +49,14 @@ module Packages
       end
 
       private
+
+      def execute_policy(policy)
+        ::Packages::Cleanup::ExecutePolicyService.new(policy).execute
+      rescue StandardError => error
+        Gitlab::ErrorTracking.track_exception(error, project_id: policy.project_id)
+        log_extra_metadata_on_done(:execution_error, error.class.name)
+        ServiceResponse.error(message: error.message)
+      end
 
       def next_policy
         strong_memoize(:next_policy) do

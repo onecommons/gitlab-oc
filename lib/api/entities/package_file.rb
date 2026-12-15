@@ -13,7 +13,7 @@ module API
       expose :file_sha256, documentation: { type: 'String', example: 'a903393463d3915d7e22219f52740056dfd26cbfeff321b' }
       expose :pipelines, if: ->(package_file, opts) {
         readable_pipelines(package_file, opts).present?
-      }, using: Package::Pipeline do |package_file, opts|
+      }, using: Package::Pipeline, documentation: { is_array: true } do |package_file, opts|
         readable_pipelines(package_file, opts)
       end
 

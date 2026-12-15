@@ -14,12 +14,14 @@ import { stubComponent } from 'helpers/stub_component';
 import { defaultOrganization as mockCurrentOrganization } from 'jest/organizations/mock_data';
 import { EVENT_OPEN_GLOBAL_SEARCH } from '~/vue_shared/global_search/constants';
 import { staticBreadcrumbs } from '~/lib/utils/breadcrumbs_state';
+import SessionsDrawerLauncher from 'ee_component/sessions_drawer/components/sessions_drawer_launcher.vue';
 import { sidebarData as mockSidebarData } from '../mock_data';
 
 describe('SuperTopbar', () => {
   let wrapper;
 
   const OrganizationSwitcherStub = stubComponent(OrganizationSwitcher);
+  const SessionsDrawerLauncherStub = stubComponent(SessionsDrawerLauncher);
   const SearchModalStub = stubComponent(SearchModal, {
     inject: { showAdminAreaLink: { default: false } },
     template: '<div :data-show-admin-area-link="String(showAdminAreaLink)"></div>',
@@ -43,6 +45,7 @@ describe('SuperTopbar', () => {
   const findBreadcrumbSlot = () => wrapper.find('#js-super-topbar-breadcrumbs-slot');
   const findAnalyticsDashboardsButton = () =>
     wrapper.findByTestId('topbar-analytics-dashboards-button');
+  const findSessionsDrawerLauncher = () => wrapper.findComponent(SessionsDrawerLauncherStub);
 
   const createComponent = (props = {}, provideOverrides = {}) => {
     wrapper = shallowMountExtended(SuperTopbar, {
@@ -56,6 +59,7 @@ describe('SuperTopbar', () => {
       },
       stubs: {
         OrganizationSwitcher: OrganizationSwitcherStub,
+        SessionsDrawerLauncher: SessionsDrawerLauncherStub,
         SearchModal: SearchModalStub,
       },
     });
@@ -75,10 +79,6 @@ describe('SuperTopbar', () => {
     });
 
     describe('Mobile sidebar toggle', () => {
-      it('has the correct class', () => {
-        expect(findSidebarToggle().props('icon')).toBe('hamburger');
-      });
-
       it('is not shown on large screens', () => {
         expect(findSidebarToggle().classes()).toContain('xl:gl-hidden');
       });
@@ -511,16 +511,14 @@ describe('SuperTopbar', () => {
     });
 
     describe('Analytics dashboards button', () => {
-      describe('when exploreAnalyticsDashboards feature is enabled', () => {
+      describe('when sidebar data supplies the path', () => {
         it('renders with correct href', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              analytics_dashboards_path: '/explore/analytics_dashboards',
             },
-            { glFeatures: { exploreAnalyticsDashboards: true } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(true);
           expect(findAnalyticsDashboardsButton().attributes('href')).toBe(
@@ -529,21 +527,18 @@ describe('SuperTopbar', () => {
           expect(findAnalyticsDashboardsButton().attributes('icon')).toBe('chart');
           expect(findAnalyticsDashboardsButton().attributes('size')).toBe('small');
           expect(findAnalyticsDashboardsButton().attributes('aria-label')).toBe(
-            'View analytics dashboards',
+            'View GitLab Intelligence',
           );
         });
       });
 
-      describe('when exploreAnalyticsDashboards feature is disabled', () => {
+      describe('when sidebar data omits the path', () => {
         it('does not render', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
             },
-            { glFeatures: { exploreAnalyticsDashboards: false } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(false);
         });
@@ -551,19 +546,34 @@ describe('SuperTopbar', () => {
 
       describe('when user is not logged in', () => {
         it('does not render', () => {
-          createComponent(
-            {
-              sidebarData: {
-                ...mockSidebarData,
-                is_logged_in: false,
-              },
+          createComponent({
+            sidebarData: {
+              ...mockSidebarData,
+              is_logged_in: false,
+              analytics_dashboards_path: '/explore/analytics_dashboards',
             },
-            { glFeatures: { exploreAnalyticsDashboards: true } },
-          );
+          });
 
           expect(findAnalyticsDashboardsButton().exists()).toBe(false);
         });
       });
+    });
+  });
+
+  describe('Sessions drawer launcher', () => {
+    it.each`
+      case                             | isLoggedIn | sdlcSessionsDrawer | expected
+      ${'logged in with the flag on'}  | ${true}    | ${true}            | ${true}
+      ${'logged in with the flag off'} | ${true}    | ${false}           | ${false}
+      ${'logged out with the flag on'} | ${false}   | ${true}            | ${false}
+    `('renders $expected when $case', async ({ isLoggedIn, sdlcSessionsDrawer, expected }) => {
+      createComponent(
+        { sidebarData: { ...mockSidebarData, is_logged_in: isLoggedIn } },
+        { glFeatures: { sdlcSessionsDrawer } },
+      );
+      await waitForPromises();
+
+      expect(findSessionsDrawerLauncher().exists()).toBe(expected);
     });
   });
 });

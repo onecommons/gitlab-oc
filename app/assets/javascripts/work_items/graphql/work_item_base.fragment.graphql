@@ -22,7 +22,6 @@ fragment WorkItemBase on WorkItem {
   createNoteEmail
   movedToWorkItemUrl
   duplicatedToWorkItemUrl
-  showPlanUpgradePromotion
   project {
     id
   }

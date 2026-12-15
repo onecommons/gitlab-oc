@@ -88,15 +88,12 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
 
       context 'when the page token is stale' do
         before do
-          allow(repository).to receive(:tree)
-            .and_raise(Gitlab::Git::InvalidPageToken, 'Invalid page token: invalid')
+          grpc_err = GRPC::InvalidArgument.new('could not find starting OID: invalid')
+          allow(repository).to receive(:tree).and_raise(Gitlab::Git::InvalidPageToken, grpc_err)
         end
 
-        it 'generates an error with the same extensions' do
-          expect_graphql_error_to_be_created(
-            Gitlab::Graphql::Errors::BaseError, 'Invalid page token: invalid'
-          ) { subject }
-
+        it 'generates an error carrying the gRPC details' do
+          expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { subject }
           expect(subject.extensions).to eq(code: 'invalid_argument', gitaly_code: 3, service: 'git')
         end
       end
@@ -122,6 +119,27 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
       end
     end
 
+    context 'with the repository read rate limit' do
+      around do |example|
+        Gitlab::IpAddressState.with('198.51.100.1') { example.run }
+      end
+
+      it 'rejects a throttled request before any Gitaly call', :aggregate_failures do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:repository_read_unauthenticated, scope: { ip: '198.51.100.1' })
+          .and_return(true)
+        expect(Gitlab::GitalyClient).not_to receive(:call)
+
+        expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::ResourceNotAvailable) { subject }
+      end
+
+      it 'resolves when not throttled' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(false)
+
+        expect(items.first).to be_an_instance_of(Tree)
+      end
+    end
+
     describe 'Custom error handling' do
       before do
         grpc_err = GRPC::Unavailable.new
@@ -129,8 +147,6 @@ RSpec.describe Resolvers::PaginatedTreeResolver, feature_category: :source_code_
       end
 
       context 'when gitaly is not available' do
-        let(:request) { get :index, format: :html, params: { namespace_id: project.namespace, project_id: project } }
-
         it 'generates an unavailable error' do
           expect_graphql_error_to_be_created(Gitlab::Graphql::Errors::BaseError) { subject }
           expect(subject.extensions).to eq(code: 'unavailable', gitaly_code: 14, service: 'git')

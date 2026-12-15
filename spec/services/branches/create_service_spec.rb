@@ -159,6 +159,24 @@ RSpec.describe Branches::CreateService, :use_clean_rails_redis_caching, feature_
 
         expect(project.repository.branch_exists?('another-feature')).to be_truthy
       end
+
+      context 'when the user cannot push the initial commit' do
+        let(:project) { create(:project_empty_repo) }
+        let(:error_message) { 'You cannot push the initial commit because the default branch is protected.' }
+
+        before do
+          allow(project.repository).to receive(:create_file)
+            .and_raise(Gitlab::Git::PreReceiveError.new(fallback_message: error_message))
+        end
+
+        it 'returns an error without creating the default branch' do
+          result = service.execute('my-feature', project.default_branch_or_main)
+
+          expect(result[:status]).to eq(:error)
+          expect(result[:message]).to eq(error_message)
+          expect(project.repository.branch_exists?(project.default_branch_or_main)).to be_falsey
+        end
+      end
     end
 
     context 'when provided ref is empty' do

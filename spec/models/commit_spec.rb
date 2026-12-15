@@ -105,14 +105,18 @@ RSpec.describe Commit, feature_category: :source_code_management do
 
   describe '#diff_refs' do
     it 'is equal to itself' do
-      expect(commit.diff_refs).to eq(commit.diff_refs)
+      diff_refs = commit.diff_refs
+
+      expect(commit.diff_refs).to eq(diff_refs)
     end
 
     context 'from a factory' do
       let(:commit) { create(:commit) }
 
       it 'is equal to itself' do
-        expect(commit.diff_refs).to eq(commit.diff_refs)
+        diff_refs = commit.diff_refs
+
+        expect(commit.diff_refs).to eq(diff_refs)
       end
     end
   end
@@ -452,7 +456,7 @@ RSpec.describe Commit, feature_category: :source_code_management do
     it "truncates a message with a newline before 80 characters at the newline" do
       message = commit.safe_message.split(" ").first
 
-      allow(commit).to receive(:safe_message).and_return(message + "\n" + message)
+      allow(commit).to receive(:safe_message).and_return("#{message}\n#{message}")
       expect(commit.title).to eq(message)
     end
 
@@ -483,13 +487,13 @@ TEXT
     it "returns first line of message if there is a newLine" do
       message = commit.safe_message.split(" ").first
 
-      allow(commit).to receive(:safe_message).and_return(message + "\n" + message)
+      allow(commit).to receive(:safe_message).and_return("#{message}\n#{message}")
       expect(commit.full_title).to eq(message)
     end
 
     it 'truncates html representation if more than 1KiB' do
       # Commit title is over 2KiB on a single line
-      huge_commit_title = ('panic ' * 350) + 'trailing text'
+      huge_commit_title = "#{'panic ' * 350}trailing text"
 
       allow(commit).to receive(:safe_message).and_return(huge_commit_title)
 
@@ -584,7 +588,7 @@ TEXT
 
     it { expect(data).to be_a(Hash) }
 
-    it do
+    it 'includes the commit message' do
       expect(data[:message]).to include('adds bar folder and branch-test text file to check Repository merged_to_root_ref method')
     end
 
@@ -636,7 +640,7 @@ TEXT
     context 'of a regular commit' do
       let(:commit) { project.commit('video') }
 
-      it do
+      it 'appends the cherry-picked commit reference' do
         expect(commit.cherry_pick_message(user)).to include("\n\n(cherry picked from commit 88790590ed1337ab189bccaa355f068481c90bec)")
       end
     end
@@ -671,7 +675,7 @@ TEXT
           merge_request.update!(merge_commit_sha: merge_commit.id)
         end
 
-        it do
+        it 'appends the cherry-picked commit reference and the merged commits' do
           expected_appended_text = <<~STR.rstrip
 
             (cherry picked from commit #{merge_commit.sha})
@@ -775,8 +779,7 @@ TEXT
     end
 
     before do
-      allow(commit).to receive(:author).and_return(user1)
-      allow(commit).to receive(:committer).and_return(user2)
+      allow(commit).to receive_messages(author: user1, committer: user2)
     end
 
     it 'includes the commit author' do
@@ -964,6 +967,27 @@ TEXT
       expect(ssh_signed_commit.has_signature?).to be_truthy
       expect(unsigned_commit.has_signature?).to be_falsey
       expect(commit.has_signature?).to be_falsey
+    end
+
+    describe '#signed_commit' do
+      it 'returns the wrapper for the signature type' do
+        expect(gpg_signed_commit.signed_commit).to be_a(Gitlab::Gpg::Commit)
+        expect(x509_signed_commit.signed_commit).to be_a(Gitlab::X509::Commit)
+        expect(ssh_signed_commit.signed_commit).to be_a(Gitlab::Ssh::Commit)
+      end
+
+      it 'returns nil for a commit without a signature' do
+        expect(unsigned_commit.signed_commit).to be_nil
+        expect(commit.signed_commit).to be_nil
+      end
+
+      it 'memoizes the wrapper' do
+        [gpg_signed_commit, x509_signed_commit, ssh_signed_commit].each do |signed|
+          wrapper = signed.signed_commit
+
+          expect(signed.signed_commit).to be(wrapper)
+        end
+      end
     end
   end
 

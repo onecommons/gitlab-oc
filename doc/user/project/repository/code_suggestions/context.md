@@ -1,7 +1,7 @@
 ---
 stage: AI Coding
 group: DAP Repository Flows
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Code Suggestions contextual awareness
 ---
 
@@ -97,7 +97,8 @@ To change open files being used as context:
 
 1. Go to your IDE's top menu bar and select **Settings**.
 1. In the left sidebar, expand **Tools**, then select **GitLab Duo**.
-1. Below **Additional languages**, select or clear **Send open tabs as context**.
+1. Under **Features**, below **Enable Code Suggestions**, select or clear
+   **Send open tabs as context**.
 1. Select **Apply** or **Save**.
 
 {{< /tab >}}

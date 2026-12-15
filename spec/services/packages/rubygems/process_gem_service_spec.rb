@@ -14,29 +14,33 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
   let(:service) { described_class.new(package_file) }
 
   describe '#execute' do
-    subject { service.execute }
+    subject(:process_gem) { service.execute }
 
-    context 'no gem file' do
+    context 'without a gem file' do
       let(:package_file) { nil }
 
       it 'returns an error' do
-        expect { subject }.to raise_error(::Packages::Rubygems::ProcessGemService::ExtractionError, 'Gem was not processed - package_file is not set')
+        expect { process_gem }.to raise_error(
+          ::Packages::Rubygems::ProcessGemService::ExtractionError, 'Gem was not processed - package_file is not set'
+        )
       end
     end
 
-    context 'success' do
+    context 'when successful' do
       let(:sub_service) { double }
 
       before do
-        expect(Packages::Rubygems::MetadataExtractionService).to receive(:new).with(package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::MetadataExtractionService)
+          .to receive(:new).with(package, gemspec).and_return(sub_service)
         expect(Packages::Rubygems::CreateGemspecService).to receive(:new).with(package, gemspec).and_return(sub_service)
-        expect(Packages::Rubygems::CreateDependenciesService).to receive(:new).with(package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::CreateDependenciesService)
+          .to receive(:new).with(package, gemspec).and_return(sub_service)
 
         expect(sub_service).to receive(:execute).exactly(3).times.and_return(true)
       end
 
       it 'returns successfully', :aggregate_failures do
-        result = subject
+        result = process_gem
 
         expect(result.success?).to be true
         expect(result.payload[:package]).to eq(package)
@@ -47,7 +51,7 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
         expect(package.version).to eq('0.0.0')
         expect(package).to be_processing
 
-        subject
+        process_gem
 
         expect(package.reload.name).to eq('package')
         expect(package.version).to eq('0.0.1')
@@ -57,7 +61,7 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       it 'updates the package file name', :aggregate_failures do
         expect(package_file.file_name).to eq('package.gem')
 
-        subject
+        process_gem
 
         expect(package_file.reload.file_name).to eq('package-0.0.1.gem')
       end
@@ -65,19 +69,67 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       it 'enqueues spec file generation' do
         expect(Packages::Rubygems::CreateSpecFilesWorker).to receive(:perform_async).with(package.project_id)
 
-        subject
+        process_gem
+      end
+    end
+
+    context 'when the package already exists and duplicates are not allowed' do
+      let_it_be(:existing_package) do
+        create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project)
+      end
+
+      it 'raises an error and leaves both packages unchanged', :aggregate_failures do
+        expect(Packages::Rubygems::MetadataExtractionService).not_to receive(:new)
+
+        expect { process_gem }
+          .to raise_error(
+            ::Packages::Rubygems::ProcessGemService::DuplicatePackageError,
+            "Gem 'package' with version '0.0.1' already exists"
+          )
+          .and not_change { existing_package.package_files.count }
+
+        expect(package.reload.name).to eq('temp_name')
+      end
+
+      context 'when the exception regex matches the gem' do
+        let(:sub_service) { instance_double(Packages::Rubygems::MetadataExtractionService, execute: true) }
+
+        before do
+          package.project.namespace.package_settings.update!(rubygems_duplicate_exception_regex: 'pack.*')
+
+          [
+            Packages::Rubygems::MetadataExtractionService,
+            Packages::Rubygems::CreateGemspecService,
+            Packages::Rubygems::CreateDependenciesService
+          ].each do |service_class|
+            allow(service_class).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
+          end
+        end
+
+        it 'adds the gem to the existing package' do
+          expect(package).to receive(:destroy)
+
+          expect { process_gem }.to change { existing_package.package_files.count }.by(1)
+        end
       end
     end
 
     context 'when the package already exists' do
-      let_it_be(:existing_package) { create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project) }
+      let_it_be(:existing_package) do
+        create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project)
+      end
 
       let(:sub_service) { double }
 
       before do
-        expect(Packages::Rubygems::MetadataExtractionService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
-        expect(Packages::Rubygems::CreateGemspecService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
-        expect(Packages::Rubygems::CreateDependenciesService).to receive(:new).with(existing_package, gemspec).and_return(sub_service)
+        package.project.namespace.package_settings.update!(rubygems_duplicates_allowed: true)
+
+        expect(Packages::Rubygems::MetadataExtractionService)
+          .to receive(:new).with(existing_package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::CreateGemspecService)
+          .to receive(:new).with(existing_package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::CreateDependenciesService)
+          .to receive(:new).with(existing_package, gemspec).and_return(sub_service)
 
         expect(sub_service).to receive(:execute).exactly(3).times.and_return(true)
       end
@@ -85,7 +137,7 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       it 'assigns the package_file to the existing package and deletes the temporary package', :aggregate_failures do
         expect(package).to receive(:destroy)
 
-        expect { subject }.to change { existing_package.package_files.count }.by(1)
+        expect { process_gem }.to change { existing_package.package_files.count }.by(1)
 
         expect(package_file.reload.package).to eq(existing_package)
       end
@@ -94,19 +146,23 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
         expect(package).to receive(:destroy)
         expect(Packages::Rubygems::CreateSpecFilesWorker).to receive(:perform_async).with(existing_package.project_id)
 
-        subject
+        process_gem
       end
     end
 
     context 'when the package already exists marked as pending_destruction' do
-      let_it_be_with_reload(:existing_package) { create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project) }
+      let_it_be_with_reload(:existing_package) do
+        create(:rubygems_package, name: 'package', version: '0.0.1', project: package.project)
+      end
 
       let(:sub_service) { double }
 
       before do
-        expect(Packages::Rubygems::MetadataExtractionService).to receive(:new).with(package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::MetadataExtractionService)
+          .to receive(:new).with(package, gemspec).and_return(sub_service)
         expect(Packages::Rubygems::CreateGemspecService).to receive(:new).with(package, gemspec).and_return(sub_service)
-        expect(Packages::Rubygems::CreateDependenciesService).to receive(:new).with(package, gemspec).and_return(sub_service)
+        expect(Packages::Rubygems::CreateDependenciesService)
+          .to receive(:new).with(package, gemspec).and_return(sub_service)
 
         expect(sub_service).to receive(:execute).exactly(3).times.and_return(true)
 
@@ -114,29 +170,63 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       end
 
       it 'reuses the processing package' do
-        expect { subject }
+        expect { process_gem }
           .to not_change { ::Packages::Rubygems::Package.for_projects(package.project).count }
           .and not_change { existing_package.package_files.count }
       end
     end
 
-    context 'sub-service failure' do
+    context 'when the gem is protected' do
+      before do
+        create(:package_protection_rule, project: package.project, package_type: :rubygems,
+          package_name_pattern: 'package', minimum_access_level_for_push: :admin)
+      end
+
+      it 'raises an error and leaves the package unprocessed', :aggregate_failures do
+        expect(Packages::Rubygems::MetadataExtractionService).not_to receive(:new)
+
+        expect { process_gem }.to raise_error(
+          ::Packages::Rubygems::ProcessGemService::ProtectedPackageError,
+          "Gem 'package' with version '0.0.1' is protected"
+        )
+
+        expect(package.reload.name).to eq('temp_name')
+      end
+    end
+
+    context 'when the protection rule check returns an error' do
+      before do
+        allow_next_instance_of(::Packages::Protection::CheckRuleExistenceService) do |instance|
+          allow(instance).to receive(:execute).and_return(ServiceResponse.error(message: 'Unauthorized'))
+        end
+      end
+
+      it 'raises an error and leaves the package unprocessed', :aggregate_failures do
+        expect { process_gem }.to raise_error(ArgumentError, 'Unauthorized')
+
+        expect(package.reload.name).to eq('temp_name')
+      end
+    end
+
+    context 'when a sub-service fails' do
       before do
         expect(Packages::Rubygems::MetadataExtractionService).to receive(:new).with(package, gemspec).and_raise(::Packages::Rubygems::ProcessGemService::ExtractionError.new('failure'))
       end
 
       it 'returns an error' do
-        expect { subject }.to raise_error(::Packages::Rubygems::ProcessGemService::ExtractionError, 'failure')
+        expect { process_gem }.to raise_error(::Packages::Rubygems::ProcessGemService::ExtractionError, 'failure')
       end
     end
 
-    context 'bad gem file' do
+    context 'with a bad gem file' do
       before do
         expect(Gem::Package).to receive(:new).and_raise(ArgumentError)
       end
 
       it 'returns an error' do
-        expect { subject }.to raise_error(::Packages::Rubygems::ProcessGemService::ExtractionError, 'Unable to read gem file')
+        expect { process_gem }.to raise_error(
+          ::Packages::Rubygems::ProcessGemService::ExtractionError, 'Unable to read gem file'
+        )
       end
     end
 
@@ -150,14 +240,16 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       it 'does not perform the services', :aggregate_failures do
         # The #use_file call triggers a separate lease on the package file being opened
         # for use with the gem. We don't want to test that here, so we allow the call to proceed
-        expect(Gitlab::ExclusiveLease).to receive(:new).with("object_storage_migrate:Packages::PackageFile:#{package_file.id}", anything).and_call_original
+        expect(Gitlab::ExclusiveLease).to receive(:new)
+          .with("object_storage_migrate:Packages::PackageFile:#{package_file.id}", anything)
+          .and_call_original
 
         expect(Packages::Rubygems::MetadataExtractionService).not_to receive(:new)
         expect(Packages::Rubygems::CreateGemspecService).not_to receive(:new)
         expect(Packages::Rubygems::CreateDependenciesService).not_to receive(:new)
         expect(Packages::Rubygems::CreateSpecFilesWorker).not_to receive(:perform_async)
 
-        subject
+        process_gem
 
         expect(package.reload.name).to eq('temp_name')
         expect(package.version).to eq('0.0.0')
@@ -170,7 +262,7 @@ RSpec.describe Packages::Rubygems::ProcessGemService, feature_category: :package
       include_context 'with invalid Rubygems metadata'
 
       it 'raises the correct error' do
-        expect { subject }
+        expect { process_gem }
           .to raise_error(::Packages::Rubygems::ProcessGemService::InvalidMetadataError, 'Invalid metadata')
       end
     end

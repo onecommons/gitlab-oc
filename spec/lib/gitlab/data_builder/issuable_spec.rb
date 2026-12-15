@@ -168,6 +168,12 @@ RSpec.describe Gitlab::DataBuilder::Issuable do
       it_behaves_like 'work item of type issue hook data'
     end
 
+    context 'when issuable is a work item of type ticket' do
+      let(:work_item) { create(:work_item, :ticket, project: reusable_project, description: 'work item description') }
+
+      it_behaves_like 'work item of type issue hook data'
+    end
+
     context 'when issuable is work item of type task' do
       let(:work_item) { create(:work_item, :task, project: reusable_project, description: 'work item description') }
 

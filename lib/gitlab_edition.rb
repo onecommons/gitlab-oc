@@ -15,7 +15,7 @@ module GitlabEdition
     path_prefixes = extensions
     return '' if path_prefixes.empty?
 
-    path_prefixes.map! { "#{_1}/" }
+    path_prefixes.map! { |prefix| "#{prefix}/" }
     path_prefixes.unshift ''
 
     # For example `{,ee/,jh/}`
@@ -55,8 +55,7 @@ module GitlabEdition
       !oc? # OC Change: the oc edition is CE plus oc/, never EE
   end
 
-  # OC Change
-  # The behavior needs to be synchronised with config/helpers/is_oc_env.js
+  # @note OC Change: keep in step with config/helpers/is_oc_env.js
   def self.oc?
     return @is_oc if defined?(@is_oc)
 
@@ -82,7 +81,7 @@ module GitlabEdition
     yield if jh?
   end
 
-  # OC Change
+  # @note OC Change
   def self.oc
     yield if oc?
   end

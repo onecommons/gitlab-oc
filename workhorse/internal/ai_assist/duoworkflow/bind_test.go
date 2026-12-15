@@ -352,6 +352,23 @@ func TestBind_ClientLeavingBeforeStartOpensNoStream(t *testing.T) {
 	require.Equal(t, [][]string{nil}, rails.requests())
 }
 
+func TestBind_EmptyCloseFrameBeforeStartIsAnOrderlyLeave(t *testing.T) {
+	testhelper.ConfigureSecret()
+	hook := newLogHook(t)
+	dws := setupRecordingDWS(t)
+	rails, apiClient := setupBindingRails(t, dws.Addr)
+
+	conn := dialDuo(t, apiClient, "")
+	closeWebSocket(t, conn, websocket.CloseNoStatusReceived)
+
+	require.Eventually(t, func() bool {
+		return len(entriesWithPrefix(hook, "duo workflow client disconnected before starting")) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+	require.Empty(t, entriesWithPrefix(hook, "duo workflow connection failed"))
+	assert.Never(t, func() bool { return len(dws.seen()) > 0 }, 300*time.Millisecond, 20*time.Millisecond)
+	require.Equal(t, [][]string{nil}, rails.requests())
+}
+
 func TestBind_ShutdownTellsAWaitingClientToReconnect(t *testing.T) {
 	testhelper.ConfigureSecret()
 	dws := setupRecordingDWS(t)
@@ -405,59 +422,58 @@ func requireClose(t *testing.T, conn *websocket.Conn, code int) {
 	require.Equal(t, code, closeErr.Code)
 }
 
-// waitingConn blocks reads until a message is sent or messages is closed.
-type waitingConn struct {
-	websocketConn
-	pings    atomic.Int32
-	messages chan []byte
-	readErr  error
+// waitingTransport blocks reads until an event is sent or events is closed.
+type waitingTransport struct {
+	clientTransport
+	starts     atomic.Int32
+	keepalives atomic.Int32
+	events     chan *pb.ClientEvent
+	readErr    error
+	orderly    bool
 }
 
-func (w *waitingConn) SetPongHandler(func(string) error) {}
-func (w *waitingConn) SetReadDeadline(time.Time) error   { return nil }
+func (w *waitingTransport) Start() error                     { w.starts.Add(1); return nil }
+func (w *waitingTransport) KeepaliveInterval() time.Duration { return time.Millisecond }
+func (w *waitingTransport) Keepalive() error                 { w.keepalives.Add(1); return nil }
+func (w *waitingTransport) ReadError(error) (string, bool)   { return "client closed", w.orderly }
 
-func (w *waitingConn) WriteControl(messageType int, _ []byte, _ time.Time) error {
-	if messageType == websocket.PingMessage {
-		w.pings.Add(1)
+func (w *waitingTransport) ReadClientEvent() (*pb.ClientEvent, error) {
+	if event, ok := <-w.events; ok {
+		return event, nil
 	}
-	return nil
-}
-
-func (w *waitingConn) ReadMessage() (int, []byte, error) {
-	if message, ok := <-w.messages; ok {
-		return websocket.BinaryMessage, message, nil
-	}
-	return 0, nil, w.readErr
+	return nil, w.readErr
 }
 
 func TestReadFirstEvent_PingsWhileWaiting(t *testing.T) {
-	conn := &waitingConn{messages: make(chan []byte)}
+	client := &waitingTransport{events: make(chan *pb.ClientEvent)}
 	result := make(chan *pb.ClientEvent, 1)
 	go func() {
-		event, err := readFirstEvent(newWsManager(conn), time.Millisecond)
+		event, err := readFirstEvent(client, 0)
 		assert.NoError(t, err)
 		result <- event
 	}()
 
-	require.Eventually(t, func() bool { return conn.pings.Load() >= 2 }, 5*time.Second, time.Millisecond)
+	require.Eventually(t, func() bool { return client.keepalives.Load() >= 2 }, 5*time.Second, time.Millisecond)
 
-	conn.messages <- []byte(startRequest("42"))
-	require.Equal(t, "42", (<-result).GetStartRequest().GetWorkflowID())
+	sent := &pb.ClientEvent{Response: &pb.ClientEvent_StartRequest{StartRequest: &pb.StartWorkflowRequest{WorkflowID: "42"}}}
+	client.events <- sent
+	require.Same(t, sent, <-result)
+	require.Equal(t, int32(1), client.starts.Load())
 }
 
 func TestReadFirstEvent_ReadErrors(t *testing.T) {
 	for name, tc := range map[string]struct {
-		readErr  error
+		orderly  bool
 		expected error
 	}{
-		"client left":     {readErr: &websocket.CloseError{Code: websocket.CloseNormalClosure}, expected: errClientGoneBeforeStart},
-		"unreadable read": {readErr: errors.New("read failed"), expected: errFirstEventUnreadable},
+		"client left":     {orderly: true, expected: errClientGoneBeforeStart},
+		"unreadable read": {orderly: false, expected: errFirstEventUnreadable},
 	} {
 		t.Run(name, func(t *testing.T) {
-			conn := &waitingConn{messages: make(chan []byte), readErr: tc.readErr}
-			close(conn.messages)
+			client := &waitingTransport{events: make(chan *pb.ClientEvent), readErr: errors.New("read failed"), orderly: tc.orderly}
+			close(client.events)
 
-			_, err := readFirstEvent(newWsManager(conn), time.Hour)
+			_, err := readFirstEvent(client, 0)
 			require.ErrorIs(t, err, tc.expected)
 		})
 	}

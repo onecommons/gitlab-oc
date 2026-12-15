@@ -20,9 +20,9 @@ RSpec.describe 'Value Stream Analytics', :js, feature_category: :value_stream_ma
   let_it_be(:milestone) { create(:milestone, project: project) }
   let_it_be(:mr, freeze: false) { create(:merge_request, source_project: project) }
   let_it_be(:commit) { create_commit("References #{issue.to_reference}", project, user, mr.source_branch, commit_time: mr.created_at - 1.day, skip_push_handler: true) }
-  let_it_be(:closed_issues) { create(:merge_requests_closing_issues, merge_request: mr, issue_id: issue.id) }
+  let_it_be(:closed_issues) { create(:merge_request_issue, merge_request: mr, issue_id: issue.id) }
   let_it_be(:pipeline, freeze: false) do
-    create(:ci_empty_pipeline, status: 'created', project: project, ref: mr.source_branch, sha: mr.source_branch_sha, head_pipeline_of: mr)
+    create(:ci_pipeline, status: 'created', project: project, ref: mr.source_branch, sha: mr.source_branch_sha, head_pipeline_of: mr)
   end
 
   let(:stage_table) { find(stage_table_selector) }
@@ -102,8 +102,6 @@ RSpec.describe 'Value Stream Analytics', :js, feature_category: :value_stream_ma
         wait_for_requests
       end
 
-      let(:stage_table_events) { stage_table.all(stage_table_event_selector) }
-
       it 'displays metrics' do
         expect(page).to have_selector metrics_selector
 
@@ -181,12 +179,15 @@ RSpec.describe 'Value Stream Analytics', :js, feature_category: :value_stream_ma
       end
 
       it 'can navigate directly to a value stream stream stage with filters applied' do
-        visit project_cycle_analytics_path(project, created_before: '2019-12-31', created_after: '2019-11-01', stage_id: 'code', milestone_title: milestone.title)
+        start_date = 60.days.ago.to_date.iso8601
+        end_date = 10.days.ago.to_date.iso8601
+
+        visit project_cycle_analytics_path(project, created_before: end_date, created_after: start_date, stage_id: 'code', milestone_title: milestone.title)
         wait_for_requests
 
         expect(page).to have_selector('.gl-path-active-item', text: 'Code')
-        expect(page.find(".js-daterange-picker-from input").value).to eq("2019-11-01")
-        expect(page.find(".js-daterange-picker-to input").value).to eq("2019-12-31")
+        expect(page.find(".js-daterange-picker-from input").value).to eq(start_date)
+        expect(page.find(".js-daterange-picker-to input").value).to eq(end_date)
 
         filter_bar = page.find(stage_filter_bar)
         expect(filter_bar.find(".gl-filtered-search-token-data-content").text).to eq("%#{milestone.title}")
@@ -197,7 +198,7 @@ RSpec.describe 'Value Stream Analytics', :js, feature_category: :value_stream_ma
       end
 
       def first_stage_title
-        stage_table.all(stage_table_event_title_selector).first.text
+        stage_table.first(stage_table_event_title_selector).text
       end
 
       def expect_to_be_sorted(direction)

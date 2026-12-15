@@ -87,20 +87,15 @@ module SystemNotes
     #
     # Returns the created Note object
     def change_issuable_assignees(old_assignees)
-      unassigned_users = old_assignees - noteable.assignees
-      added_users = noteable.assignees.to_a - old_assignees
-      text_parts = []
-
-      Gitlab::I18n.with_default_locale do
-        text_parts << "#{self.class.issuable_events[:assigned]} #{added_users.map(&:to_reference).to_sentence}" if added_users.any?
-        text_parts << "#{self.class.issuable_events[:unassigned]} #{unassigned_users.map(&:to_reference).to_sentence}" if unassigned_users.any?
-      end
-
-      body = text_parts.join(' and ')
-
       track_issue_event(:track_issue_assignee_changed_action)
 
-      create_note(NoteSummary.new(noteable, project, author, body, action: 'assignee'))
+      create_user_change_note(
+        'assignee',
+        added: noteable.assignees.to_a - old_assignees,
+        removed: old_assignees - noteable.assignees,
+        added_event: :assigned,
+        removed_event: :unassigned
+      )
     end
 
     # Called when the reviewers of an issuable is changed or removed
@@ -115,18 +110,13 @@ module SystemNotes
     #
     # Returns the created Note object
     def change_issuable_reviewers(old_reviewers)
-      unassigned_users = old_reviewers - noteable.reviewers
-      added_users = noteable.reviewers - old_reviewers
-      text_parts = []
-
-      Gitlab::I18n.with_default_locale do
-        text_parts << "#{self.class.issuable_events[:review_requested]} #{added_users.map(&:to_reference).to_sentence}" if added_users.any?
-        text_parts << "#{self.class.issuable_events[:review_request_removed]} #{unassigned_users.map(&:to_reference).to_sentence}" if unassigned_users.any?
-      end
-
-      body = text_parts.join(' and ')
-
-      create_note(NoteSummary.new(noteable, project, author, body, action: 'reviewer'))
+      create_user_change_note(
+        'reviewer',
+        added: noteable.reviewers - old_reviewers,
+        removed: old_reviewers - noteable.reviewers,
+        added_event: :review_requested,
+        removed_event: :review_request_removed
+      )
     end
 
     def request_review(user, has_unapproved)
@@ -242,8 +232,9 @@ module SystemNotes
     # See cross_reference_note_content.
     #
     # @param mentioned_in [Mentionable]
+    # @param note_author [User, nil] stored as is, skipping composite identity resolution
     # @return [Note]
-    def cross_reference(mentioned_in)
+    def cross_reference(mentioned_in, note_author: nil)
       return if cross_reference_disallowed?(mentioned_in)
 
       from = noteable.project || noteable.try(:group) || noteable.try(:namespace)
@@ -263,7 +254,7 @@ module SystemNotes
         track_cross_reference_action
 
         created_at = mentioned_in.created_at if USE_COMMIT_DATE_FOR_CROSS_REFERENCE_NOTE && mentioned_in.is_a?(Commit)
-        note = create_note(NoteSummary.new(noteable, noteable.project, author, body, action: 'cross_reference', created_at: created_at), skip_touch_noteable: true)
+        note = create_note(NoteSummary.new(noteable, noteable.project, note_author || author, body, action: 'cross_reference', created_at: created_at), skip_touch_noteable: true)
         track_cross_reference(mentioned_in, note)
 
         note
@@ -283,6 +274,13 @@ module SystemNotes
       return false unless mentioned_in.is_a?(MergeRequest)
       return false unless noteable.is_a?(Commit)
 
+      # Avoids loading every diff commit just to check whether one SHA is in the MR.
+      diff = mentioned_in.merge_request_diff
+      if diff.persisted?
+        return MergeRequestDiff.ids_including_any_commits([diff.id], [noteable.id], project: diff.project)
+          .include?(diff.id)
+      end
+
       mentioned_in.commits.include?(noteable)
     end
 
@@ -298,7 +296,7 @@ module SystemNotes
     def change_task_status(new_task)
       item_kind = new_task.task_table_item? ? 'task table item' : 'checklist item'
       status_label = new_task.complete? ? Taskable::COMPLETED : Taskable::INCOMPLETE
-      body = "marked the #{item_kind} **#{::GLFMMarkdown.escape_commonmark_inline(new_task.text)}** as #{status_label}"
+      body = "marked the #{item_kind} **#{escape_task_text(new_task.text)}** as #{status_label}"
 
       track_issue_event(:track_issue_description_changed_action)
 
@@ -316,9 +314,7 @@ module SystemNotes
     #
     # Returns the created Note object
     def noteable_moved(noteable_ref, direction)
-      unless [:to, :from].include?(direction)
-        raise ArgumentError, "Invalid direction `#{direction}`"
-      end
+      raise ArgumentError, "Invalid direction `#{direction}`" unless [:to, :from].include?(direction)
 
       cross_reference = noteable_ref.to_reference(container)
       body = "moved #{direction} #{cross_reference}"
@@ -338,9 +334,7 @@ module SystemNotes
     #
     # Returns the created Note object
     def noteable_cloned(noteable_ref, direction, created_at: nil)
-      unless [:to, :from].include?(direction)
-        raise ArgumentError, "Invalid direction `#{direction}`"
-      end
+      raise ArgumentError, "Invalid direction `#{direction}`" unless [:to, :from].include?(direction)
 
       cross_reference = noteable_ref.to_reference(container)
       body = "cloned #{direction} #{cross_reference}"
@@ -470,7 +464,12 @@ module SystemNotes
     end
 
     def move_child_to_new_parent(child, new_parent)
-      note_body = "moved child %{child_type} %{child_ref} to %{new_parent_ref}"
+      # Note bodies are persisted, so keep the text in the default locale
+      # regardless of the acting user's locale.
+      note_body = Gitlab::I18n.with_default_locale do
+        s_('IssuableEvents|moved child %{child_type} %{child_ref} to %{new_parent_ref}')
+      end
+
       child_ref, new_parent_ref = if child.namespace_id == new_parent.namespace_id
                                     [child.to_reference, new_parent.to_reference]
                                   else
@@ -478,7 +477,7 @@ module SystemNotes
                                   end
 
       note_body_params = {
-        child_type: child.issue_type.humanize(capitalize: false),
+        child_type: child.work_item_type_with_default.name,
         child_ref: child_ref,
         new_parent_ref: new_parent_ref
       }
@@ -487,6 +486,27 @@ module SystemNotes
     end
 
     private
+
+    # added_event and removed_event are issuable_events keys rather than strings, so
+    # that the lookup stays inside the block and resolves under the default locale.
+    #
+    # Callers decide to leave a note by comparing the collections as ordered arrays,
+    # while these diffs are set-based and are recomputed against a freshly loaded
+    # noteable. Both can come back empty, and a blank body always fails validation.
+    def create_user_change_note(action, added:, removed:, added_event:, removed_event:)
+      text_parts = []
+
+      Gitlab::I18n.with_default_locale do
+        events = self.class.issuable_events
+
+        text_parts << "#{events[added_event]} #{added.map(&:to_reference).to_sentence}" if added.any?
+        text_parts << "#{events[removed_event]} #{removed.map(&:to_reference).to_sentence}" if removed.any?
+      end
+
+      return if text_parts.empty?
+
+      create_note(NoteSummary.new(noteable, project, author, text_parts.join(' and '), action: action))
+    end
 
     def cross_reference_note_content(gfm_reference)
       "#{self.class.cross_reference_note_prefix}#{gfm_reference}"
@@ -598,6 +618,11 @@ module SystemNotes
       else
         reference.to_reference(noteable.resource_parent)
       end
+    end
+
+    # Task text is plain text, so a mention escaped in the description (like `@user`) is unescaped here.
+    def escape_task_text(text)
+      Banzai::Filter::MarkdownEngines::GlfmMarkdown.escape_plain_text(text)
     end
   end
 end

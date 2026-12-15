@@ -6,7 +6,7 @@ RSpec.describe Gitlab::GitalyClient::RefService, feature_category: :gitaly do
   let_it_be(:project) { create(:project, :small_repo, create_tag: 'test') }
 
   let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
+  let(:relative_path) { "#{project.disk_path}.git" }
   let(:repository) { project.repository }
   let(:client) { described_class.new(repository) }
 
@@ -464,6 +464,32 @@ RSpec.describe Gitlab::GitalyClient::RefService, feature_category: :gitaly do
       end
     end
 
+    context 'with a reference conflict error' do
+      # Gitaly::DeleteRefsError#reference_conflict (gitlab-org/gitaly!9409) is not in a released gitaly gem
+      # yet, so only the decoded detail is stubbed. Replace this with new_detailed_error once the gem is bumped.
+      let(:reference_conflict_error) { GRPC::FailedPrecondition.new('error message') }
+
+      before do
+        conflict = Struct.new(:existing_reference_name, :conflicting_reference_name)
+          .new('refs/merge-requests/1', 'refs/merge-requests/1/head')
+        detailed_error = Struct.new(:error, :reference_conflict).new(:reference_conflict, conflict)
+
+        allow(Gitlab::GitalyClient).to receive(:decode_detailed_error)
+          .with(reference_conflict_error).and_return(detailed_error)
+      end
+
+      it 'raises ReferenceConflictError naming both references' do
+        expect_any_instance_of(Gitaly::RefService::Stub).to receive(:delete_refs)
+          .with(gitaly_request_with_params(except_with_prefix: prefixes), kind_of(Hash))
+          .and_raise(reference_conflict_error)
+
+        expect { delete_refs }.to raise_error(Gitlab::Git::ReferenceConflictError) do |error|
+          expect(error.existing_reference_name).to eq('refs/merge-requests/1')
+          expect(error.conflicting_reference_name).to eq('refs/merge-requests/1/head')
+        end
+      end
+    end
+
     context 'with a invalid format error' do
       let(:invalid_refs) { ['\invali.\d/1', '\.invali/d/2'] }
       let(:invalid_reference_format_error) do
@@ -587,6 +613,17 @@ RSpec.describe Gitlab::GitalyClient::RefService, feature_category: :gitaly do
         client.list_refs(ignore_case: true)
       end
     end
+
+    context 'with exclude_patterns option' do
+      it 'sends a list_refs message with exclude_patterns' do
+        expect_any_instance_of(Gitaly::RefService::Stub)
+          .to receive(:list_refs)
+          .with(gitaly_request_with_params(exclude_patterns: ['refs/heads/master']), kind_of(Hash))
+          .and_call_original
+
+        client.list_refs(exclude_patterns: ['refs/heads/master'])
+      end
+    end
   end
 
   describe '#find_refs_by_oid' do
@@ -616,7 +653,7 @@ RSpec.describe Gitlab::GitalyClient::RefService, feature_category: :gitaly do
 
       refs = client.find_refs_by_oid(oid: oid, limit: 1, ref_patterns: [Gitlab::Git::TAG_REF_PREFIX])
 
-      expect(refs.to_a).to eq([Gitlab::Git::TAG_REF_PREFIX + 'test'])
+      expect(refs.to_a).to eq(["#{Gitlab::Git::TAG_REF_PREFIX}test"])
     end
   end
 end

@@ -115,7 +115,7 @@ RSpec.describe Snippets::DestroyService, feature_category: :source_code_manageme
           end
 
           it 'schedules a namespace statistics update' do
-            expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async).with(project.namespace_id).once
+            expect(Namespaces::ScheduleAggregationWorker).to receive(:schedule_for).with(project.namespace).once
 
             subject
           end
@@ -138,8 +138,16 @@ RSpec.describe Snippets::DestroyService, feature_category: :source_code_manageme
         it_behaves_like 'a successful destroy'
         it_behaves_like 'deletes the snippet repository'
 
+        context 'without delete_snippet' do
+          before do
+            stub_ability(user, snippet, delete_snippet: false)
+          end
+
+          it_behaves_like 'an unauthorized destroy'
+        end
+
         it 'schedules a namespace statistics update' do
-          expect(Namespaces::ScheduleAggregationWorker).to receive(:perform_async).with(author.namespace_id)
+          expect(Namespaces::ScheduleAggregationWorker).to receive(:schedule_for).with(author.namespace)
 
           subject
         end

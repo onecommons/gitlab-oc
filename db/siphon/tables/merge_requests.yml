@@ -7,6 +7,8 @@ ignored_columns:
 replication_targets:
   - name: clickhouse_main
     target: siphon_merge_requests
+    downstream_materialized_views:
+      - merge_requests_base
     dedup_by_table: merge_requests
     dedup_by:
       - id
@@ -14,3 +16,6 @@ replication_targets:
       column: traversal_path
       expression_key_columns:
         - target_project_id
+  - name: gcs_parquet_consumer
+    dedup_by:
+      - id

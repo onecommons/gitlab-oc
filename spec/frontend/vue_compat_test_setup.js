@@ -1,7 +1,8 @@
-/* eslint-disable import/no-commonjs */
+/* eslint-disable import-x/no-commonjs */
 const Vue = require('vue');
 const VTU = require('@vue/test-utils');
 const { installCompat: installVTUCompat, fullCompatConfig } = require('vue-test-utils-compat');
+const { installCompatWarnings } = require('./__helpers__/vue_compat_warnings');
 
 function getComponentName(component) {
   if (!component) {
@@ -78,6 +79,8 @@ if (global.document) {
 
   VTU.config.global.renderStubDefaultSlot = true;
 
+  installCompatWarnings(Vue);
+
   const noop = () => {};
   const invalidProperties = new Set();
 
@@ -93,8 +96,9 @@ if (global.document) {
     return null;
   };
 
-  const isPropertyValidOnDomNode = (prop) => {
-    if (invalidProperties.has(prop)) {
+  const isPropertyValidOnDomNode = (prop, value) => {
+    // Compat removes `false` attributes anyway, but warns ATTR_FALSE_VALUE for each one.
+    if (value === false || invalidProperties.has(prop)) {
       return false;
     }
 
@@ -169,7 +173,7 @@ if (global.document) {
 
         const props = Object.fromEntries(
           Object.entries(this.$props)
-            .filter(([prop]) => isPropertyValidOnDomNode(prop))
+            .filter(([prop, value]) => isPropertyValidOnDomNode(prop, value))
             .map(([key, value]) => [key, typeof value === 'function' ? ['[Function]'] : value]),
         );
 
@@ -198,3 +202,10 @@ if (global.document) {
     return stub;
   };
 }
+
+// Vuex 4 registers a devtools plugin for every app it is installed on. With no devtools
+// hook, @vue/devtools-api keeps them on this global array, pinning every mounted app.
+afterEach(() => {
+  // eslint-disable-next-line no-underscore-dangle
+  delete globalThis.__VUE_DEVTOOLS_PLUGINS__;
+});

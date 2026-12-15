@@ -8,7 +8,10 @@ RSpec.describe Packages::Nuget::PackageFinder, feature_category: :package_regist
   let_it_be(:subgroup) { create(:group, parent: group) }
   let_it_be(:project) { create(:project, namespace: subgroup) }
   let_it_be_with_refind(:package1) { create(:nuget_package, project: project) }
-  let_it_be_with_reload(:package2) { create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0+ABC', project: project) }
+  let_it_be_with_reload(:package2) do
+    create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0+ABC', project: project)
+  end
+
   let_it_be(:package3) { create(:nuget_package, name: 'Another.Dummy.Package', project: project) }
   let_it_be(:other_package_1) { create(:nuget_package, name: package1.name, version: package1.version) }
   let_it_be(:other_package_2) { create(:nuget_package, name: package1.name, version: package2.version) }
@@ -19,7 +22,12 @@ RSpec.describe Packages::Nuget::PackageFinder, feature_category: :package_regist
   let(:client_version) { nil }
 
   describe '#execute!' do
-    subject { described_class.new(user, target, package_name: package_name, package_version: package_version, limit: limit, client_version: client_version).execute }
+    subject do
+      described_class.new(
+        user, target, package_name: package_name, package_version: package_version, limit: limit,
+        client_version: client_version
+      ).execute
+    end
 
     shared_examples 'calling with_nuget_version_or_normalized_version scope' do |with_normalized:|
       it 'calls with_nuget_version_or_normalized_version scope with the correct arguments' do
@@ -73,6 +81,12 @@ RSpec.describe Packages::Nuget::PackageFinder, feature_category: :package_regist
         it { is_expected.to be_empty }
       end
 
+      context 'with a version made only of the build metadata separator' do
+        let(:package_version) { '+' }
+
+        it { is_expected.to be_empty }
+      end
+
       context 'with normalized version' do
         let(:package_version) { '2.0.0' }
 
@@ -81,6 +95,106 @@ RSpec.describe Packages::Nuget::PackageFinder, feature_category: :package_regist
         end
 
         it { is_expected.to match_array([package2]) }
+
+        context 'when an older package has that version' do
+          let_it_be(:package4) do
+            create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0', project: project,
+              created_at: 1.day.ago)
+          end
+
+          it { is_expected.to eq([package2, package4]) }
+        end
+      end
+
+      context 'with a prerelease version that a newer package matches by its normalized version' do
+        let(:package_version) { '2.0-rc.0' }
+
+        let_it_be(:package4) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0-rc.0', project: project,
+            created_at: 2.days.ago)
+        end
+
+        let_it_be(:package5) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0-rc', project: project,
+            created_at: 1.day.ago)
+        end
+
+        it { is_expected.to eq([package4, package5]) }
+
+        context 'with build metadata' do
+          let(:package_version) { '2.0-rc.0+build' }
+
+          it { is_expected.to eq([package4, package5]) }
+        end
+      end
+
+      context 'with a prerelease version that a newer package adds build metadata to' do
+        let(:package_version) { '2.0.0-alpha' }
+
+        let_it_be(:package4) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0-alpha', project: project,
+            created_at: 2.days.ago)
+        end
+
+        let_it_be(:package5) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0-alpha+build', project: project,
+            created_at: 1.day.ago)
+        end
+
+        it { is_expected.to eq([package5, package4]) }
+      end
+
+      context 'with a prerelease version that adds build metadata to the version of a package' do
+        let(:package_version) { '2.0.0-alpha+build' }
+
+        let_it_be(:package4) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0-alpha', project: project)
+        end
+
+        it { is_expected.to eq([package4]) }
+
+        context 'with client version less than 3' do
+          let(:client_version) { '2.8.6' }
+
+          it { is_expected.to be_empty }
+        end
+      end
+
+      context 'with a prerelease version that a newer package writes with leading zeros' do
+        let(:package_version) { '1.0.0-beta.7abc' }
+
+        let_it_be(:package4) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '1.0.0-beta.7abc', project: project,
+            created_at: 2.days.ago)
+        end
+
+        let_it_be(:package5) do
+          create(:nuget_package, :with_metadatum, name: package1.name, version: '1.0.0-beta.007abc', project: project,
+            created_at: 1.day.ago)
+        end
+
+        it { is_expected.to eq([package4, package5]) }
+      end
+
+      context 'with a version that is equivalent after normalization' do
+        let(:package_version) { '2.0.0.0' }
+
+        it { is_expected.to match_array([package2]) }
+
+        context 'with client version less than 3' do
+          let(:client_version) { '2.8.6' }
+
+          it { is_expected.to be_empty }
+        end
+
+        context 'when an older package has that version' do
+          let_it_be(:package4) do
+            create(:nuget_package, :with_metadatum, name: package1.name, version: '2.0.0.0', project: project,
+              created_at: 1.day.ago)
+          end
+
+          it { is_expected.to eq([package4, package2]) }
+        end
       end
 
       context 'with limit hit' do

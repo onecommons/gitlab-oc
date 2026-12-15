@@ -31,6 +31,22 @@ RSpec.describe Explore::ProjectsController, feature_category: :groups_and_projec
           expect(response).to have_gitlab_http_status(:ok)
           expect(response).to render_template('topic')
         end
+
+        context 'with the "Filter by name" search box' do
+          let!(:matching_project) do
+            create(:project, :public, name: 'matching', namespace: namespace, topic_list: 'topic1')
+          end
+
+          let!(:other_project) do
+            create(:project, :public, name: 'unrelated', namespace: namespace, topic_list: 'topic1')
+          end
+
+          it 'filters the topic projects by the name param' do
+            get :topic, params: { topic_name: 'topic1', name: 'matching' }
+
+            expect(assigns(:projects)).to contain_exactly(matching_project)
+          end
+        end
       end
 
       context 'when current organization is not set' do
@@ -43,6 +59,27 @@ RSpec.describe Explore::ProjectsController, feature_category: :groups_and_projec
           get :topic, params: { topic_name: 'topic1' }
 
           expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+
+      context 'when topic exists and projects belong to different organizations' do
+        let_it_be(:other_organization) { create(:organization) }
+        let_it_be(:topic) { create(:topic, name: 'topic1', organization: current_organization) }
+        let_it_be(:project_in_org) do
+          create(:project, :public, namespace: create(:namespace, organization: current_organization),
+            topic_list: 'topic1')
+        end
+
+        let_it_be(:project_outside_org) do
+          create(:project, :public, namespace: create(:namespace, organization: other_organization),
+            topic_list: 'topic1')
+        end
+
+        it 'only returns projects belonging to the current organization' do
+          get :topic, params: { topic_name: 'topic1' }
+
+          expect(assigns(:projects)).to include(project_in_org)
+          expect(assigns(:projects)).not_to include(project_outside_org)
         end
       end
     end
@@ -150,6 +187,62 @@ RSpec.describe Explore::ProjectsController, feature_category: :groups_and_projec
     include_examples 'explore projects'
     include_examples 'avoids N+1 queries'
 
+    describe 'rate limiting' do
+      before do
+        create(:topic, name: 'topic1', organization: current_organization)
+      end
+
+      context 'when listing topics' do
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :explore_listing_web do
+          let(:current_user) { user }
+
+          def request
+            get :topics
+          end
+
+          def request_with_second_scope
+            sign_in(create(:user))
+            get :topics
+          end
+        end
+      end
+
+      context 'when viewing a topic' do
+        it_behaves_like 'rate limited endpoint', rate_limit_key: :explore_listing_web do
+          let(:current_user) { user }
+
+          def request
+            get :topic, params: { topic_name: 'topic1' }
+          end
+
+          def request_with_second_scope
+            sign_in(create(:user))
+            get :topic, params: { topic_name: 'topic1' }
+          end
+        end
+      end
+
+      context 'when listing projects' do
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :explore_listing_web do
+          def request
+            get :index
+          end
+        end
+      end
+
+      context 'when the explore_listing_rate_limit feature flag is disabled' do
+        before do
+          stub_feature_flags(explore_listing_rate_limit: false)
+        end
+
+        it_behaves_like 'unthrottled endpoint', rate_limit_key: :explore_listing_web do
+          def request
+            get :topics
+          end
+        end
+      end
+    end
+
     context 'user preference sorting' do
       let(:project) { create(:project) }
 
@@ -182,6 +275,25 @@ RSpec.describe Explore::ProjectsController, feature_category: :groups_and_projec
 
     include_examples 'explore projects'
     include_examples 'avoids N+1 queries'
+
+    describe 'rate limiting' do
+      let(:current_user) { nil }
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :explore_listing_web, use_second_scope: false do
+        def request
+          get :topics
+        end
+      end
+
+      it 'limits by IP address' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_call_original
+
+        get :topics
+
+        expect(Gitlab::ApplicationRateLimiter).to have_received(:throttled_request?)
+          .with(anything, nil, :explore_listing_web, scope: { ip: request.ip })
+      end
+    end
 
     context 'user preference sorting' do
       let(:project) { create(:project) }

@@ -98,6 +98,10 @@ namespace :admin do
 
   resources :deploy_keys, only: [:index, :new, :create, :edit, :update, :destroy]
 
+  resources :o11y_service_settings, only: [:index, :new, :create, :edit, :update, :destroy]
+
+  resources :ssh_certificates, only: [:index]
+
   resources :hooks, only: [:index, :create, :edit, :update, :destroy] do
     member do
       post :test
@@ -136,8 +140,12 @@ namespace :admin do
       get :schema_check_results
       post :run_lfk_backlog_check
       get :lfk_backlog_check_results
+      get :active_session_history
+      get :active_session_history_queries
+      get :active_session_history_timeline
     end
   end
+  resources :database_pre_upgrade_checks, controller: 'database_pre_upgrade_checks', only: [:index]
 
   resource :system_info, controller: 'system_info', only: [:show]
 
@@ -207,7 +215,7 @@ namespace :admin do
     match :search, via: [:get, :patch]
     match :usage_quotas, via: [:get, :patch]
     get :lets_encrypt_terms_of_service
-    get :slack_app_manifest_download, format: :json
+    get :slack_app_manifest_download
     get :slack_app_manifest_share
 
     resources :service_accounts, path: 'service_accounts(/*vueroute)', only: [:index], module: 'application_settings'
@@ -236,8 +244,8 @@ namespace :admin do
     end
 
     collection do
-      get :tag_list, format: :json
-      get :runner_setup_scripts, format: :json
+      get :tag_list
+      get :runner_setup_scripts
     end
   end
 

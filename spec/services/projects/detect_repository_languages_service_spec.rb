@@ -73,19 +73,47 @@ RSpec.describe Projects::DetectRepositoryLanguagesService, :clean_gitlab_redis_s
       end
     end
 
-    context 'when Gitaly returns nil for language_id' do
+    context 'when Gitaly returns zero for language_id' do
       before do
         allow(project.repository).to receive(:languages).and_return(
-          [{ value: 99.0, label: "NewLang", color: "#abcdef", highlight: "#abcdef", language_id: nil }]
+          [{ value: 99.0, label: "NewLang", color: "#abcdef", highlight: "#abcdef", language_id: 0 }]
         )
       end
 
-      it 'creates the programming language without language_id' do
+      it 'persists zero as the language ID', :aggregate_failures do
         subject.execute
 
         lang = ProgrammingLanguage.find_by(name: 'NewLang')
-        expect(lang).to be_present
-        expect(lang.language_id).to be_nil
+        repository_language = RepositoryLanguage.find_by(project_id: project.id, programming_language_id: lang.id)
+
+        expect(lang.language_id).to eq(0)
+        expect(repository_language.language_id).to eq(0)
+      end
+    end
+
+    context 'with a previous detection that already carries language_id' do
+      let_it_be(:ruby) { create(:programming_language, name: 'Ruby', language_id: 326) }
+      let_it_be(:haskell) { create(:programming_language, name: 'Haskell', language_id: 365) }
+
+      before do
+        create(:repository_language, project: project, programming_language: ruby, share: 10, language_id: 326)
+        create(:repository_language, project: project, programming_language: haskell, share: 90, language_id: 365)
+
+        allow(project.repository).to receive(:languages).and_return(
+          [{ value: 99.63, label: 'Ruby', color: '#701516', highlight: '#701516', language_id: 326 }]
+        )
+      end
+
+      it 'updates the detected row through the stable language_id' do
+        subject.execute
+
+        expect(RepositoryLanguage.find_by(project_id: project.id, language_id: 326).share).to eq(99.63)
+      end
+
+      it 'deletes the undetected row through the stable language_id' do
+        expect { subject.execute }
+          .to change { RepositoryLanguage.exists?(project_id: project.id, language_id: 365) }
+          .from(true).to(false)
       end
     end
 

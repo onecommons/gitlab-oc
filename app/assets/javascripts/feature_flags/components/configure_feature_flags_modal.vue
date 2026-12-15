@@ -4,7 +4,6 @@ import {
   GlFormInput,
   GlFormInputGroup,
   GlModal,
-  GlTooltipDirective,
   GlLoadingIcon,
   GlSprintf,
   GlLink,
@@ -29,9 +28,6 @@ export default {
     GlAlert,
   },
 
-  directives: {
-    GlTooltip: GlTooltipDirective,
-  },
   inject: [
     'projectName',
     'featureFlagsHelpPagePath',

@@ -21,7 +21,7 @@ RSpec.describe Gitlab::PerformanceBar::WithTopLevelWarnings do
     end
 
     with_them do
-      it do
+      it 'returns whether any entry in the results data has warnings' do
         expect(subject.has_warnings?(results)).to eq(has_warnings)
       end
     end

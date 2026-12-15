@@ -54,6 +54,22 @@ RSpec.describe API::Ci::Runner, :clean_gitlab_redis_shared_state, feature_catego
           instance_runner.update!(token_expires_at: nil)
         end.not_to change { instance_runner.reload.token }
       end
+
+      context 'when the runner has reached runner_manager_creation_limit', :clean_gitlab_redis_rate_limiting do
+        before do
+          stub_application_setting(runner_manager_creation_limit: 1)
+
+          post api('/runners/verify'), params: { token: group_runner.reload.token, system_id: 's_some_system_id' }
+        end
+
+        it 'resets authentication token' do
+          expect do
+            post api("/runners/reset_authentication_token"), params: { token: group_runner.reload.token }
+
+            expect(response).to have_gitlab_http_status(:success)
+          end.to change { group_runner.reload.token }
+        end
+      end
     end
 
     context 'wrong current token provided' do

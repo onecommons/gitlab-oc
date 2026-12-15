@@ -64,14 +64,16 @@ module Gitlab
           result = []
           result.concat(DEFAULT_WORKERS.values)
           result.concat(find_workers(Rails.root.join('app', 'workers'), ee: false, jh: false))
+          domain_roots('domains/*/app/workers').each { |root| result.concat(find_workers(root, ee: false, jh: false)) }
 
           if Gitlab.ee?
             result.concat(find_workers(Rails.root.join('ee', 'app', 'workers'), ee: true, jh: false))
+            domain_roots('domains/*/ee/app/workers').each do |root|
+              result.concat(find_workers(root, ee: true, jh: false))
+            end
           end
 
-          if Gitlab.jh?
-            result.concat(find_workers(Rails.root.join('jh', 'app', 'workers'), ee: false, jh: true))
-          end
+          result.concat(find_workers(Rails.root.join('jh', 'app', 'workers'), ee: false, jh: true)) if Gitlab.jh?
 
           result
         end
@@ -107,14 +109,14 @@ module Gitlab
       def queues_for_sidekiq_queues_yml
         namespaces_with_equal_weights =
           workers
-            .reject { |worker| worker.jh? }
+            .reject(&:jh?)
             .group_by(&:queue_namespace)
             .map(&:last)
             .select { |workers| workers.map(&:get_weight).uniq.count == 1 }
             .map(&:first)
 
         namespaces = namespaces_with_equal_weights.map(&:queue_namespace).to_set
-        remaining_queues = workers.reject { |worker| worker.jh? }.reject { |worker| namespaces.include?(worker.queue_namespace) }
+        remaining_queues = workers.reject(&:jh?).reject { |worker| namespaces.include?(worker.queue_namespace) }
 
         (namespaces_with_equal_weights.map(&:namespace_and_weight) +
          remaining_queues.map(&:queue_and_weight)).sort
@@ -172,6 +174,10 @@ module Gitlab
           .map { |path| worker_from_path(path, root) }
           .select { |worker| worker < Sidekiq::Worker }
           .map { |worker| Gitlab::SidekiqConfig::Worker.new(worker, ee: ee, jh: jh, oc: oc) }
+      end
+
+      def domain_roots(glob)
+        Dir[Rails.root.join(glob)].map { |path| Pathname.new(path) }
       end
 
       def worker_from_path(path, root)

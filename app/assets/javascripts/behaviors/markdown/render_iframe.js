@@ -1,70 +1,94 @@
-import { setAttributes } from '~/lib/utils/dom_utils';
+import { escapeRegExp, isEmpty } from 'lodash-es';
+import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
+import { pageSingleton } from '~/lib/utils/page_singleton';
+import EmbeddedIframe from '../components/embedded_iframe.vue';
 
-// https://developer.mozilla.org/en-US/docs/Web/HTML/Reference/Elements/iframe#sandbox
-export const IFRAME_SANDBOX_RESTRICTIONS = 'allow-scripts allow-popups allow-same-origin';
+export const iframeRenderingEnabled = () => !isEmpty(window.gon?.iframe_rendering_providers);
 
-export const iframeRenderingEnabled = () =>
-  Boolean(window.gon?.iframe_rendering_enabled && window.gon?.features?.allowIframesInMarkdown);
+export const enabledIframeProviderNames = () =>
+  Object.values(window.gon.iframe_rendering_providers).map(({ name }) => name);
 
-export const isIframeSrcAllowed = (src) => {
-  if (!iframeRenderingEnabled()) return false;
-
-  let srcUrl;
+const parseUrl = (src) => {
   try {
-    srcUrl = new URL(src, window.location.origin);
+    return new URL(src, window.location.origin);
   } catch {
-    return false;
+    return null;
   }
-
-  const allowlist = window.gon?.iframe_rendering_allowlist ?? [];
-  return allowlist.some((domain) => new URL(`https://${domain}`).origin === srcUrl.origin);
 };
 
-const elsProcessingMap = new WeakMap();
+const PLACEHOLDER = /\{(\w+)\}/g;
+const ENCODED_CAPTURE = '([A-Za-z0-9\\-._~%]+)';
 
-function renderIframeEl(el) {
-  const { src } = el;
+const matchTemplate = (template, url) => {
+  const names = [];
+  const pattern = template
+    .split(PLACEHOLDER)
+    .map((part, index) => {
+      if (index % 2 === 0) return escapeRegExp(part);
 
-  if (!isIframeSrcAllowed(src)) {
-    // This URL passed the allowlist at the time the Markdown content was
-    // created/last updated, but no longer does. We must remove the node
-    // entirely: if this instance uses the asset proxy, allowing it to remain in
-    // the DOM would create a bypass. Re-modifying the source content will allow
-    // it to show again (through the asset proxy, if enabled).
-    el.remove();
-    return;
-  }
+      names.push(part);
+      return ENCODED_CAPTURE;
+    })
+    .join('');
 
-  const width = el.getAttribute('width');
-  const height = el.getAttribute('height');
-  const hasExplicitDimensions = width || height;
+  const match = new RegExp(`^${pattern}$`).exec(url);
+  if (!match) return null;
 
-  const iframeEl = document.createElement('iframe');
-  setAttributes(iframeEl, {
-    src,
-    class: 'gl-border-none',
-    sandbox: IFRAME_SANDBOX_RESTRICTIONS,
-    allowfullscreen: 'true',
-    referrerpolicy: 'strict-origin-when-cross-origin',
+  const captures = {};
+  const consistent = names.every((name, index) => {
+    const value = match[index + 1];
+    if (Object.prototype.hasOwnProperty.call(captures, name)) return captures[name] === value;
+
+    captures[name] = value;
+    return true;
   });
 
-  if (hasExplicitDimensions) {
-    if (width) iframeEl.setAttribute('width', width);
-    if (height) iframeEl.setAttribute('height', height);
-    iframeEl.style.maxWidth = '100%';
-    if (width && height) {
-      iframeEl.style.aspectRatio = `${width} / ${height}`;
-      iframeEl.style.height = 'auto';
-    }
-  } else {
-    iframeEl.classList.add('gl-inset-0', 'gl-h-full', 'gl-w-full');
-  }
+  return consistent ? captures : null;
+};
 
-  const wrapper = document.createElement('div');
-  wrapper.appendChild(iframeEl);
+const expandTemplate = (template, captures) =>
+  template.replace(PLACEHOLDER, (_, name) => captures[name]);
 
-  const container = el.closest('.media-container');
-  container.replaceChildren(wrapper);
+export const isIframeProviderHost = (url) => {
+  const hostname = parseUrl(url)?.hostname;
+
+  return Object.values(window.gon.iframe_rendering_providers).some(({ match_hosts: matchHosts }) =>
+    matchHosts.includes(hostname),
+  );
+};
+
+export const iframeEmbedFor = (src, providerId) => {
+  if (!iframeRenderingEnabled()) return null;
+
+  const providers = window.gon.iframe_rendering_providers;
+  if (!Object.prototype.hasOwnProperty.call(providers, providerId)) return null;
+
+  const provider = providers[providerId];
+  const captures = matchTemplate(provider.src_template, src);
+  if (!captures) return null;
+
+  return { provider, viewUrl: expandTemplate(provider.view_template, captures) };
+};
+
+export const isIframeSrcAllowed = (src, providerId) => Boolean(iframeEmbedFor(src, providerId));
+
+const elsProcessingMap = pageSingleton('render_iframe_els', () => new WeakMap());
+
+function renderIframeEl(el) {
+  const { iframeSrc: src, iframeProviderId, width, height } = el.dataset;
+
+  const embed = iframeEmbedFor(src, iframeProviderId);
+  if (!embed) return;
+
+  const mountEl = document.createElement('div');
+  el.replaceChildren(mountEl);
+
+  initVueApp({
+    el: mountEl,
+    name: 'EmbeddedIframeRoot',
+    component: EmbeddedIframe,
+    props: { provider: embed.provider, src, viewUrl: embed.viewUrl, width, height },
+  });
 }
 
 export default function renderIframes(els) {

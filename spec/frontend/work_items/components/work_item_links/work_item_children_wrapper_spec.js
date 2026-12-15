@@ -23,8 +23,9 @@ import {
   childrenWorkItemsObjectives,
   updateWorkItemMutationErrorResponse,
   workItemByIidResponseFactory,
-  workItemHierarchyTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
   mockMoveWorkItemMutationResponse,
+  mockWorkItemFeaturesData,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
 jest.mock('~/lib/utils/common_utils');
@@ -32,14 +33,32 @@ jest.mock('~/lib/utils/common_utils');
 describe('WorkItemChildrenWrapper', () => {
   let wrapper;
 
+  // The reorder optimistic response writes these children back through the `features`
+  // fragment, so they need its full shape.
+  const withFeatures = (children) =>
+    children.map((child) => ({ ...child, features: mockWorkItemFeaturesData() }));
+  const childrenWithFeatures = withFeatures(childrenWorkItems);
+
+  const changedWorkItem = changeWorkItemParentMutationResponse.data.workItemUpdate.workItem;
+  const changeWorkItemParentFeaturesResponse = {
+    data: {
+      workItemUpdate: {
+        ...changeWorkItemParentMutationResponse.data.workItemUpdate,
+        workItem: { ...changedWorkItem, features: mockWorkItemFeaturesData() },
+      },
+    },
+  };
+
   const $toast = {
     show: jest.fn(),
   };
   const getWorkItemQueryHandler = jest.fn().mockResolvedValue(workItemByIidResponseFactory());
   const updateWorkItemMutationHandler = jest
     .fn()
-    .mockResolvedValue(changeWorkItemParentMutationResponse);
-  const getWorkItemTreeQueryHandler = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+    .mockResolvedValue(changeWorkItemParentFeaturesResponse);
+  const getWorkItemTreeQueryHandler = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
   const moveWorkItemMutationSuccessHandler = jest
     .fn()
     .mockResolvedValue(mockMoveWorkItemMutationResponse());
@@ -60,7 +79,7 @@ describe('WorkItemChildrenWrapper', () => {
   const createComponent = ({
     workItemType = 'Objective',
     confidential = false,
-    children = childrenWorkItems,
+    children = childrenWithFeatures,
     isTopLevel = true,
     mutationHandler = updateWorkItemMutationHandler,
     disableContent = false,
@@ -232,7 +251,7 @@ describe('WorkItemChildrenWrapper', () => {
       jest.clearAllTimers();
       mockToggleHierarchyTreeChildResolver.mockClear();
       isLoggedIn.mockReturnValue(true);
-      createComponent({ canUpdate: true, children: childrenWorkItemsObjectives });
+      createComponent({ canUpdate: true, children: withFeatures(childrenWorkItemsObjectives) });
 
       draggedItem = findFirstWorkItemLinkChildItem().element;
 
@@ -474,7 +493,6 @@ describe('WorkItemChildrenWrapper', () => {
               parentId: null,
             },
           },
-          useWorkItemFeatures: false,
         });
       });
 

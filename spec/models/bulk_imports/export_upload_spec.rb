@@ -2,13 +2,33 @@
 
 require 'spec_helper'
 
-RSpec.describe BulkImports::ExportUpload, type: :model, feature_category: :importers do
+RSpec.describe BulkImports::ExportUpload, feature_category: :importers do
   let(:export) { create(:bulk_import_export) }
 
   subject(:bulk_import_export) { described_class.new(export: export) }
 
   describe 'associations' do
     it { is_expected.to belong_to(:export) }
+  end
+
+  describe 'scopes' do
+    let_it_be(:export) { create(:bulk_import_export) }
+    let_it_be(:batch) { create(:bulk_import_export_batch, export: export, upload: nil) }
+    let_it_be(:batch_upload) { create(:bulk_import_export_upload, export: export, batch: batch) }
+    let_it_be(:export_upload) { create(:bulk_import_export_upload, export: export) }
+    let_it_be(:other_batch_upload) { create(:bulk_import_export_upload, batch: create(:bulk_import_export_batch)) }
+
+    describe '.for_batches' do
+      it 'returns the uploads of the given batches' do
+        expect(described_class.for_batches(export.batches)).to contain_exactly(batch_upload)
+      end
+    end
+
+    describe '.without_batch' do
+      it 'returns the uploads that do not belong to a batch' do
+        expect(described_class.without_batch).to contain_exactly(export_upload)
+      end
+    end
   end
 
   it 'stores export file' do

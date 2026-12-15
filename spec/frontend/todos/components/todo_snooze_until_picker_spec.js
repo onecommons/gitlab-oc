@@ -23,8 +23,9 @@ describe('SnoozeTimePicker', () => {
   const getPredefinedSnoozingOption = (index) =>
     findSnoozeDropdown().props('items')[0].items[index];
 
-  const createComponent = () => {
+  const createComponent = (props = {}) => {
     wrapper = shallowMountExtended(SnoozeTimePicker, {
+      propsData: props,
       provide: {
         currentTime: mockCurrentTime,
       },
@@ -33,6 +34,12 @@ describe('SnoozeTimePicker', () => {
       },
     });
   };
+
+  it('renders the dropdown toggle as a tertiary button', () => {
+    createComponent();
+
+    expect(findSnoozeDropdown().props('category')).toBe('tertiary');
+  });
 
   it('renders the snoozing options', () => {
     createComponent();
@@ -82,7 +89,7 @@ describe('SnoozeTimePicker', () => {
       const trackingSpy = mockTracking(undefined, wrapper.element, jest.spyOn);
       getPredefinedSnoozingOption(index).action();
 
-      expect(wrapper.emitted()['snooze-until'][0]).toEqual([new Date(expectedDate)]);
+      expect(wrapper.emitted('snooze-until')[0]).toEqual([new Date(expectedDate)]);
       expect(trackingSpy).toHaveBeenCalledWith(undefined, 'click_todo_item_action', {
         label: expectedTrackingLabel,
       });

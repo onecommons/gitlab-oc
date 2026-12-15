@@ -12,7 +12,8 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
   let(:gist_file) { { file_name: '_Summary.md', file_content: 'File content' } }
   let(:url) { 'https://host.com/gistid.git' }
   let(:gist_object) do
-    instance_double('Gitlab::GithubGistsImport::Representation::Gist',
+    instance_double(
+      Gitlab::GithubGistsImport::Representation::Gist,
       truncated_title: 'My Gist',
       visibility_level: 0,
       files: { '_Summary.md': gist_file },
@@ -71,7 +72,7 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
           result = subject.execute
 
           expect(user.snippets.count).to eq(0)
-          expect(result.error?).to eq(true)
+          expect(result.error?).to be(true)
           expect(result.errors).to match_array(['Snippet maximum file count exceeded'])
         end
       end
@@ -80,8 +81,10 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
         before do
           files = [{ "file1.txt" => {} }, { "file2.txt" => {} }]
 
-          allow(gist_object).to receive(:files).and_return(files)
-          allow(gist_object).to receive(:total_files_size).and_return(Gitlab::CurrentSettings.snippet_size_limit + 1)
+          allow(gist_object).to receive_messages(
+            files: files,
+            total_files_size: Gitlab::CurrentSettings.snippet_size_limit + 1
+          )
         end
 
         it 'validates input and returns error' do
@@ -89,7 +92,7 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
 
           result = subject.execute
 
-          expect(result.error?).to eq(true)
+          expect(result.error?).to be(true)
           expect(result.errors).to match_array(['Snippet repository size exceeded'])
         end
       end
@@ -167,12 +170,11 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
 
       context 'when local network is allowed' do
         before do
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:allow_local_requests_from_web_hooks_and_services?).and_return(true)
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:deny_all_requests_except_allowed?).and_return(true)
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:outbound_local_requests_allowlist?).and_return([])
+          allow(::Gitlab::CurrentSettings).to receive_messages(
+            allow_local_requests_from_web_hooks_and_services?: true,
+            deny_all_requests_except_allowed?: true,
+            outbound_local_requests_allowlist?: []
+          )
         end
 
         it 'raises error' do
@@ -190,12 +192,11 @@ RSpec.describe Gitlab::GithubGistsImport::Importer::GistImporter, feature_catego
 
       context 'when local network is not allowed' do
         before do
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:allow_local_requests_from_web_hooks_and_services?).and_return(false)
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:deny_all_requests_except_allowed?).and_return(true)
-          allow(::Gitlab::CurrentSettings)
-            .to receive(:outbound_local_requests_allowlist?).and_return([])
+          allow(::Gitlab::CurrentSettings).to receive_messages(
+            allow_local_requests_from_web_hooks_and_services?: false,
+            deny_all_requests_except_allowed?: true,
+            outbound_local_requests_allowlist?: []
+          )
         end
 
         it 'raises error' do

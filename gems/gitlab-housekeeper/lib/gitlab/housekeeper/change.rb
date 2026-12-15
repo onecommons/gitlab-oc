@@ -17,9 +17,12 @@ module Gitlab
         :push_options,
         :non_housekeeper_changes,
         :context,
-        :has_conflicts
+        :has_conflicts,
+        :rotate_assignees_and_reviewers
       attr_reader :assignees,
         :reviewers
+
+      HOUSEKEEPER_LABEL = 'automation:gitlab-housekeeper-authored'
 
       def initialize
         @labels = []
@@ -29,6 +32,7 @@ module Gitlab
         @push_options = PushOptions.new
         @aborted = false
         @has_conflicts = false
+        @rotate_assignees_and_reviewers = false
       end
 
       def assignees=(assignees)
@@ -37,6 +41,10 @@ module Gitlab
 
       def reviewers=(reviewers)
         @reviewers = Array(reviewers)
+      end
+
+      def add_standard_data!
+        self.labels = Array(labels) + [HOUSEKEEPER_LABEL]
       end
 
       def abort!

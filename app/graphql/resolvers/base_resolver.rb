@@ -6,6 +6,7 @@ module Resolvers
     include ::Gitlab::Utils::StrongMemoize
     include Gitlab::Graphql::Authorize::AuthorizeResource
     include Gitlab::Graphql::Authz::AuthorizeGranularToken
+    extend Gitlab::Graphql::FeatureCategory
 
     argument_class ::Types::BaseArgument
 
@@ -30,6 +31,10 @@ module Resolvers
     # thus disabling the default `connection` option.
     def self.calculate_ext_conn_complexity
       false
+    end
+
+    def self.authorization_scopes
+      [:api, :read_api]
     end
 
     def self.singular_type
@@ -113,8 +118,10 @@ module Resolvers
       end
     end
 
+    # Resolver-backed fields compute their complexity from `resolver_complexity` and the
+    # connection multiplier, so we return `nil` rather than a number here.
     def self.complexity
-      0
+      nil
     end
 
     def self.resolver_complexity(args, child_complexity:)
@@ -123,6 +130,11 @@ module Resolvers
       complexity += 5 if args[:search]
 
       complexity
+    end
+
+    # @note Override when the cost depends on the fields selected on the resolver's field.
+    def self.selection_complexity(_args, _lookahead)
+      0
     end
 
     def self.complexity_multiplier(args)
@@ -148,6 +160,8 @@ module Resolvers
       end
     end
 
+    # Called with (nodes, current_user, context) once the connection's nodes load,
+    # before any of their fields resolve.
     def self.before_connection_authorization(&block)
       @before_connection_authorization_block = block
     end
@@ -157,6 +171,16 @@ module Resolvers
       @before_connection_authorization_block
     end
     # rubocop: enable Style/TrivialAccessors
+
+    def self.authorization
+      @authorization ||= ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(
+        try(:required_permissions), authorization_scopes
+      )
+    end
+
+    def self.authorized?(object, context)
+      authorization.ok?(object, context[:current_user], scope_validator: context[:scope_validator])
+    end
 
     def offset_pagination(relation)
       ::Gitlab::Graphql::Pagination::OffsetPaginatedRelation.new(relation)
@@ -181,14 +205,6 @@ module Resolvers
     # Overridden in sub-classes (see .single, .last)
     def select_result(results)
       results
-    end
-
-    def self.authorization
-      @authorization ||= ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(try(:required_permissions))
-    end
-
-    def self.authorized?(object, context)
-      authorization.ok?(object, context[:current_user], scope_validator: context[:scope_validator])
     end
 
     private

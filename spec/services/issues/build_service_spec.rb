@@ -48,10 +48,10 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
     end
 
     describe '#item_for_discussion' do
-      let(:service) { described_class.new(container: project, current_user: user, params: { merge_request_to_resolve_discussions_of: merge_request.iid }) }
+      let(:service) { described_class.new(container: project, current_user: user) }
 
       it 'mentions the author of the note' do
-        discussion = create(:diff_note_on_merge_request, author: create(:user, username: 'author')).to_discussion
+        discussion = build_stubbed(:diff_note_on_merge_request, author: build_stubbed(:user, username: 'author')).to_discussion
         expect(service.item_for_discussion(discussion)).to include('@author')
       end
 
@@ -68,7 +68,7 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
                       "> with a blockquote\n    "\
                       "> > That has a quote\n    "\
                       "> >>>\n"
-        discussion = create(:diff_note_on_merge_request, note: note_text).to_discussion
+        discussion = build_stubbed(:diff_note_on_merge_request, note: note_text).to_discussion
         expect(service.item_for_discussion(discussion)).to include(note_result)
       end
     end
@@ -186,10 +186,12 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
     end
 
     describe 'setting issue type' do
+      let_it_be(:issue_type) { build(:work_item_system_defined_type, :issue) }
+
       context 'with a corresponding WorkItem Type' do
         let_it_be(:type_task) { build(:work_item_system_defined_type, :task) }
         let_it_be(:type_task_id) { type_task.id }
-        let_it_be(:type_issue_id) { build(:work_item_system_defined_type, :issue).id }
+        let_it_be(:type_issue_id) { issue_type.id }
         let_it_be(:type_incident_id) { build(:work_item_system_defined_type, :incident).id }
         let(:combined_params) { { work_item_type: type_task, issue_type: 'issue' } }
         let(:work_item_params) { { work_item_type_id: type_task_id } }
@@ -248,7 +250,7 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
           incident_type = build(:work_item_system_defined_type, :incident)
           issue = build_issue(work_item_type_id: incident_type.id)
 
-          expect(issue.work_item_type).to eq(WorkItems::TypesFramework::Provider.new.default_issue_type)
+          expect(issue.work_item_type).to eq(issue_type)
           expect(issue.errors[:work_item_type]).to include(
             s_('WorkItem|could not be found or is not accessible.')
           )
@@ -258,10 +260,21 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
       context 'when type is resolved but not enabled' do
         let_it_be(:task_type) { build(:work_item_system_defined_type, :task) }
 
-        shared_examples 'rejects the type and adds an error' do
-          it 'adds an error' do
+        before do
+          stub_feature_flags(enforce_work_item_type_availability: false)
+        end
+
+        context 'when enforce_work_item_type_availability is enabled' do
+          before do
+            stub_feature_flags(enforce_work_item_type_availability: true)
+          end
+
+          it 'keeps the type without an error so CreateService can reject it' do
             service = described_class.new(
               container: project, current_user: user, params: { work_item_type_id: task_type.id }
+            )
+            namespaced_type = WorkItems::TypesFramework::NamespacedType.new(
+              task_type, enabled: false, is_a_group: false, tasks_on_boards: false
             )
             allow(service).to receive(:work_item_type_provider).and_return(
               instance_double(
@@ -273,8 +286,28 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
 
             issue = service.execute
 
+            expect(issue.work_item_type.base_type).to eq('task')
+            expect(issue.errors).to be_empty
+          end
+        end
+
+        shared_examples 'rejects the type and adds an error' do
+          it 'adds an error' do
+            service = described_class.new(
+              container: project, current_user: user, params: { work_item_type_id: task_type.id }
+            )
+            allow(service).to receive(:work_item_type_provider).and_return(
+              instance_double(
+                WorkItems::TypesFramework::Provider,
+                fetch_work_item_type: namespaced_type,
+                default_issue_type: issue_type
+              )
+            )
+
+            issue = service.execute
+
             expect(issue.errors[:work_item_type]).to include(
-              s_('WorkItem|could not be found or is not accessible.')
+              'Task is disabled or archived for this project or group.'
             )
           end
         end
@@ -294,6 +327,7 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
             archived_type = instance_double(
               WorkItems::TypesFramework::SystemDefined::Type,
               base_type: 'task',
+              name: 'Task',
               archived?: true,
               only_for_group?: false,
               creatable?: true
@@ -322,7 +356,7 @@ RSpec.describe Issues::BuildService, :request_store, feature_category: :team_pla
               instance_double(
                 WorkItems::TypesFramework::Provider,
                 fetch_work_item_type: namespaced_type,
-                default_issue_type: WorkItems::TypesFramework::Provider.new.default_issue_type
+                default_issue_type: issue_type
               )
             )
 

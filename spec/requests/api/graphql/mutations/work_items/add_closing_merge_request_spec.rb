@@ -56,7 +56,7 @@ RSpec.describe 'Add a closing merge request to a work item', feature_category: :
       it 'adds the closing merge request by falling back to the work item parent' do
         expect do
           post_graphql_mutation(mutation, current_user: current_user)
-        end.to change { MergeRequestsClosingIssues.count }.by(1)
+        end.to change { MergeRequestIssue.count }.by(1)
       end
     end
 
@@ -68,6 +68,21 @@ RSpec.describe 'Add a closing merge request to a work item', feature_category: :
       end
 
       let(:request) { post_graphql_mutation(mutation, token: { personal_access_token: pat }) }
+    end
+
+    context 'when a granular token has update_work_item on the project' do
+      let(:fields) { 'closingMergeRequest { fromMrDescription } errors' }
+      let(:pat) do
+        create(:granular_pat, user: current_user, boundary: ::Authz::Boundary.for(project),
+          permissions: :update_work_item)
+      end
+
+      it 'returns the closing merge request in the payload' do
+        post_graphql_mutation(mutation, token: { personal_access_token: pat })
+
+        expect(graphql_errors).to be_nil
+        expect(mutation_response).to include('closingMergeRequest' => { 'fromMrDescription' => false }, 'errors' => [])
+      end
     end
   end
 end

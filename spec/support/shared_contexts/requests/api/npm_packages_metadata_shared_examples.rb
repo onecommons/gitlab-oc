@@ -17,7 +17,12 @@ RSpec.shared_examples 'generates metadata response "on-the-fly"' do
           'version' => package.version
         }
       }
-    }
+    }.tap do |metadata|
+      next unless Feature.enabled?(:npm_metadata_time, project.root_ancestor)
+
+      published_at = Packages::Package.find(package.id).created_at.utc.iso8601(3)
+      metadata['time'] = { 'created' => published_at, 'modified' => published_at, package.version => published_at }
+    end
   end
 
   before do

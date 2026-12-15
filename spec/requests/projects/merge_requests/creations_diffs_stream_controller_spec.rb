@@ -69,6 +69,9 @@ RSpec.describe 'Merge Request Creations diffs stream', feature_category: :code_r
 
     include_examples 'diffs stream tests'
 
+    it_behaves_like 'diffs stream tests with a relative URL root',
+      ::Projects::MergeRequests::CreationsDiffsStreamController
+
     context 'when user does not access to create merge request' do
       let(:user) { create(:user) }
 

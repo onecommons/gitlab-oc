@@ -1,5 +1,6 @@
 import { GlFilteredSearchToken } from '@gitlab/ui';
 import { s__, __ } from '~/locale';
+import { ACCESS_SELECTED_MEMBERSHIPS_ENUM } from '~/vue_shared/access_tokens/constants';
 import {
   OPERATORS_AFTER_BEFORE,
   OPERATORS_IS,
@@ -185,7 +186,6 @@ export const STATISTICS_FILTERS = {
 };
 
 export const ACCESS_PERSONAL_PROJECTS_ENUM = 'PERSONAL_PROJECTS';
-export const ACCESS_SELECTED_MEMBERSHIPS_ENUM = 'SELECTED_MEMBERSHIPS';
 export const ACCESS_ALL_MEMBERSHIPS_ENUM = 'ALL_MEMBERSHIPS';
 
 export const NAMESPACE_ACCESS_TYPES = [
@@ -193,17 +193,6 @@ export const NAMESPACE_ACCESS_TYPES = [
   ACCESS_SELECTED_MEMBERSHIPS_ENUM,
   ACCESS_ALL_MEMBERSHIPS_ENUM,
 ];
-
-export const ACCESS_USER_ENUM = 'USER';
-export const ACCESS_INSTANCE_ENUM = 'INSTANCE';
-export const ACCESS_NAMESPACE_ENUMS = ['GROUP', 'PROJECT'];
-export const ACCESS_SCOPES = [
-  { key: 'namespace', boundaries: ACCESS_NAMESPACE_ENUMS },
-  { key: 'user', boundaries: [ACCESS_USER_ENUM] },
-  { key: 'instance', boundaries: [ACCESS_INSTANCE_ENUM] },
-];
-
-export const ACCESS_SCOPE_KEYS = ACCESS_SCOPES.map(({ key }) => key);
 
 export const MAX_NAME_LENGTH = 200;
 export const MAX_DESCRIPTION_LENGTH = 255;

@@ -17,7 +17,7 @@ import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
 import { useBatchComments } from '~/batch_comments/store';
 import currentUserQuery from '~/graphql_shared/queries/current_user.query.graphql';
-import { noteableDataMock, notesDataMock, discussionMock } from '../mock_data';
+import { noteableDataMock, notesDataMock, discussionMock, userDataMock } from '../mock_data';
 
 jest.mock('~/lib/utils/autosave');
 
@@ -33,7 +33,7 @@ describe('issue_note_form component', () => {
 
   const createComponentWrapper = (propsData = {}, provide = {}, stubs = {}) => {
     wrapper = mountExtended(NoteForm, {
-      pinia,
+      global: { plugins: [pinia] },
       apolloProvider: createMockApollo([
         [currentUserQuery, jest.fn().mockResolvedValue({ data: { currentUser: null } })],
       ]),
@@ -63,7 +63,6 @@ describe('issue_note_form component', () => {
     useBatchComments().$patch({ isMergeRequest: true });
 
     props = {
-      isEditing: false,
       noteBody: 'Magni suscipit eius consectetur enim et ex et commodi.',
       noteId: '545',
     };
@@ -92,6 +91,26 @@ describe('issue_note_form component', () => {
     createComponentWrapper();
 
     expect(wrapper.text()).toContain('Switch to rich text editing');
+  });
+
+  describe('markdown editor', () => {
+    it('shows markdown editor', () => {
+      createComponentWrapper();
+
+      expect(wrapper.findComponent(MarkdownEditor).exists()).toBe(true);
+    });
+
+    it('passes the thread participants to the editor', () => {
+      createComponentWrapper({ threadParticipants: ['arlie'] });
+
+      expect(wrapper.findComponent(MarkdownEditor).props('threadParticipants')).toEqual(['arlie']);
+    });
+
+    it('passes down restoreFromAutosave prop to the editor', () => {
+      createComponentWrapper({ restoreFromAutosave: true });
+
+      expect(wrapper.findComponent(MarkdownEditor).props('restoreFromAutosave')).toBe(true);
+    });
   });
 
   describe('conflicts editing', () => {
@@ -135,6 +154,32 @@ describe('issue_note_form component', () => {
       expect(textarea.attributes('data-supports-quick-actions')).toBe('true');
     });
 
+    it('does not opt out of any quick action by default', () => {
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
+    });
+
+    it.each`
+      context                             | formProps
+      ${'a diff comment'}                 | ${{ diffFile: { file_path: 'file.rb', diff_refs: {} } }}
+      ${'a reply draft on a diff thread'} | ${{ isDraft: true, note: { id: 1 }, discussion: { diff_file: { file_path: 'file.rb', diff_refs: {} } } }}
+    `('opts $context out of the /internal_note quick action', ({ formProps }) => {
+      createComponentWrapper(formProps);
+
+      expect(wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands')).toBe(
+        'internal_note',
+      );
+    });
+
+    it('keeps the /internal_note quick action on a top-level draft', () => {
+      createComponentWrapper({ isDraft: true, note: { id: 1 } });
+
+      expect(
+        wrapper.findComponent(MarkdownEditor).attributes('data-exclude-commands'),
+      ).toBeUndefined();
+    });
+
     it.each`
       confidential | placeholder
       ${false}     | ${'Write a comment or drag your files here…'}
@@ -164,12 +209,26 @@ describe('issue_note_form component', () => {
       });
 
       describe('up', () => {
-        it('should ender edit mode', () => {
+        it('does not emit `enter-edit-mode` while the form still has content', () => {
           const eventHubSpy = jest.spyOn(notesEventHub, '$emit');
 
           textarea.trigger('keydown.up');
 
           expect(eventHubSpy).not.toHaveBeenCalled();
+        });
+
+        it('emits `enter-edit-mode` with your last note when the form is empty', () => {
+          const noteId = 42;
+          useNotes().userData = userDataMock;
+          createComponentWrapper({
+            noteBody: '',
+            discussion: { ...discussionMock, notes: [{ id: noteId, author: userDataMock }] },
+          });
+          const eventHubSpy = jest.spyOn(notesEventHub, '$emit');
+
+          textarea.trigger('keydown.up');
+
+          expect(eventHubSpy).toHaveBeenCalledWith('enter-edit-mode', { noteId });
         });
       });
 
@@ -177,13 +236,13 @@ describe('issue_note_form component', () => {
         it('should save note when cmd+enter is pressed', () => {
           textarea.trigger('keydown.enter', { metaKey: true });
 
-          expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+          expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
         });
 
         it('should save note when ctrl+enter is pressed', () => {
           textarea.trigger('keydown.enter', { ctrlKey: true });
 
-          expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+          expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
         });
 
         it('should disable textarea when ctrl+enter is pressed', async () => {
@@ -226,7 +285,7 @@ describe('issue_note_form component', () => {
         const saveButton = wrapper.findComponent('.js-vue-issue-save');
         saveButton.vm.$emit('click');
 
-        expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+        expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
       });
 
       it('tracks event when save button is clicked', () => {
@@ -288,6 +347,44 @@ describe('issue_note_form component', () => {
 
       expect(wrapper.findComponent(GlFormCheckbox).exists()).toBe(true);
     });
+
+    describe('when the checkbox changes the resolved state', () => {
+      const submitAndRunCallback = async (...callbackArgs) => {
+        createComponentWrapper({
+          discussion: {
+            ...discussionMock,
+            notes: discussionMock.notes.map((n) => ({
+              ...n,
+              resolvable: true,
+              current_user: { ...n.current_user, can_resolve_discussion: true },
+            })),
+          },
+        });
+
+        await wrapper.findComponent(GlFormCheckbox).find('input').setChecked();
+        textarea.setValue('Foo');
+        wrapper.findComponent('.js-vue-issue-save').vm.$emit('click');
+
+        const [, , callback] = wrapper.emitted('handle-form-update')[0];
+        callback(...callbackArgs);
+      };
+
+      beforeEach(() => {
+        useNotes().toggleResolveNote.mockResolvedValue();
+      });
+
+      it('toggles the resolved state after the note saves', async () => {
+        await submitAndRunCallback();
+
+        expect(useNotes().toggleResolveNote).toHaveBeenCalledTimes(1);
+      });
+
+      it('does not toggle the resolved state when the save request already did', async () => {
+        await submitAndRunCallback(undefined, { resolvedStateSaved: true });
+
+        expect(useNotes().toggleResolveNote).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('with batch comments', () => {
@@ -318,7 +415,7 @@ describe('issue_note_form component', () => {
 
         await nextTick();
 
-        expect(wrapper.emitted('handleFormUpdateAddToReview')).toStrictEqual([
+        expect(wrapper.emitted('handle-form-update-add-to-review')).toStrictEqual([
           ['Foo', false, wrapper.vm.$refs.editNoteForm, expect.any(Function)],
         ]);
       });
@@ -331,7 +428,7 @@ describe('issue_note_form component', () => {
 
         await nextTick();
 
-        expect(wrapper.emitted('handleFormUpdate')).toHaveLength(1);
+        expect(wrapper.emitted('handle-form-update')).toHaveLength(1);
       });
     });
 
@@ -350,8 +447,8 @@ describe('issue_note_form component', () => {
 
         findAddToStartReviewButton().trigger('click');
 
-        expect(notesEventHub.$emit).toHaveBeenCalledWith('noteFormAddToReview', {
-          name: 'noteFormAddToReview',
+        expect(notesEventHub.$emit).toHaveBeenCalledWith('note-form-add-to-review', {
+          name: 'note-form-add-to-review',
         });
       });
 
@@ -364,8 +461,8 @@ describe('issue_note_form component', () => {
 
         findAddToStartReviewButton().trigger('click');
 
-        expect(notesEventHub.$emit).toHaveBeenCalledWith('noteFormStartReview', {
-          name: 'noteFormStartReview',
+        expect(notesEventHub.$emit).toHaveBeenCalledWith('note-form-start-review', {
+          name: 'note-form-start-review',
         });
       });
     });

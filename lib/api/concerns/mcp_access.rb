@@ -14,6 +14,10 @@ module API
           allow_mcp_access_for_verb(->(request) { request.post? })
         end
 
+        def allow_mcp_access_update
+          allow_mcp_access_for_verb(->(request) { request.put? || request.patch? })
+        end
+
         def allow_mcp_access_delete
           allow_mcp_access_for_verb(->(request) { request.delete? })
         end

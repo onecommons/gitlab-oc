@@ -35,6 +35,7 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `golang_max_file_size` | `plan_limits` | Maximum file size for a GoProxy package file. |
 | `debian_max_file_size` | `plan_limits` | Maximum file size for a Debian package file. |
 | `rubygems_max_file_size` | `plan_limits` | Maximum file size for a RubyGems package file. |
+| `swift_max_file_size` | `plan_limits` | Maximum file size for a Swift package file. |
 | `terraform_module_max_file_size` | `plan_limits` | Maximum file size for a Terraform package file. |
 | `helm_max_file_size` | `plan_limits` | Maximum file size for a Helm package file. |
 | `helm_max_packages_count` | `application_settings` | Maximum number of Helm packages that can be listed per channel. Must be at least 1. Default is 1000. |
@@ -73,6 +74,8 @@ This page includes an exhaustive list of settings related to and maintained by t
 | `nuget_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate NuGet packages. |
 | `nuget_duplicate_exception_regex` | `namespace_package_settings` | Regex defining NuGet packages that are allowed to be duplicate when duplicates are not allowed. |
 | `nuget_symbol_server_enabled` | `namespace_package_settings` | Enable or disable the NuGet symbol server. |
+| `rubygems_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate RubyGems packages. |
+| `rubygems_duplicate_exception_regex` | `namespace_package_settings` | Regex defining RubyGems packages that are allowed to be duplicate when duplicates are not allowed. This matches the name and version of the package. |
 | `terraform_module_duplicates_allowed` | `namespace_package_settings` | Allow or prevent duplicate Terraform module packages. |
 | `terraform_module_duplicate_exception_regex` | `namespace_package_settings` | Regex defining Terraform module packages that are allowed to be duplicate when duplicates are not allowed. |
 | Dependency Proxy Cleanup Policies - `ttl` | `dependency_proxy_image_ttl_group_policies` | Number of days to retain an unused Dependency Proxy file before it is removed. |

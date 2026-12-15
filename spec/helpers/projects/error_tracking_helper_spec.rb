@@ -21,7 +21,7 @@ RSpec.describe Projects::ErrorTrackingHelper do
     before do
       allow(helper)
         .to receive(:can?)
-        .with(current_user, :admin_operations, project)
+        .with(current_user, :update_error_tracking_setting, project)
         .and_return(can_enable_error_tracking)
     end
 

@@ -6,6 +6,9 @@ module Subscriptions
       class StatusesUpdated < ::Subscriptions::BaseSubscription
         include Gitlab::Graphql::Laziness
 
+        rate_limit :ci_pipeline_statuses_subscription, scope: ->(_args, pipeline) { { project: pipeline.project } }
+        coalesce
+
         argument :project_id,
           ::Types::GlobalIDType[::Project],
           required: false,

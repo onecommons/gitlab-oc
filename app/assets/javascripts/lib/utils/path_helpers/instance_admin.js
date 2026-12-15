@@ -3,7 +3,7 @@
 // To regenerate, run: bin/rake gitlab:js:routes
 
 import { __jsr } from '~/lib/utils/path_helpers/core';
-import { hasOrganizationScopedPaths } from '~/lib/utils/path_helpers/utils';
+import { resolveOrganizationScope } from '~/lib/utils/path_helpers/utils';
 
 
 /**
@@ -436,9 +436,21 @@ export const removeEmailAdminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"
  * - controller#action: `admin/users#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const adminUsersPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+export const adminUsersPath = /*#__PURE__*/ (...args) => {
+  const _organizationAdminUsersPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+  const _adminUsersPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAdminUsersPath(organizationPath, ...routeArgs);
+  }
+
+  return _adminUsersPath(...routeArgs);
+};
 
 /**
  * Generates the Rails route:
@@ -463,9 +475,21 @@ export const newAdminUserPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],
  *
  * @param {any} id
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const editAdminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+export const editAdminUserPath = /*#__PURE__*/ (...args) => {
+  const _editOrganizationAdminUserPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]]]);
+  const _editAdminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _editOrganizationAdminUserPath(organizationPath, ...routeArgs);
+  }
+
+  return _editAdminUserPath(...routeArgs);
+};
 
 /**
  * Generates the Rails route:
@@ -477,9 +501,21 @@ export const editAdminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format"
  *
  * @param {any} id
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const adminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+export const adminUserPath = /*#__PURE__*/ (...args) => {
+  const _organizationAdminUserPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]]]);
+  const _adminUserPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"users"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAdminUserPath(organizationPath, ...routeArgs);
+  }
+
+  return _adminUserPath(...routeArgs);
+};
 
 /**
  * Generates the Rails route:
@@ -980,6 +1016,73 @@ export const adminDeployKeyPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format
 /**
  * Generates the Rails route:
  *
+ * - href: `/admin/o11y_service_settings(.:format)`
+ * - Path helper: `admin_o11y_service_settings_path`
+ * - URL helper: `admin_o11y_service_settings_url`
+ * - controller#action: `admin/o11y_service_settings#index`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const adminO11yServiceSettingsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"o11y_service_settings"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/o11y_service_settings/new(.:format)`
+ * - Path helper: `new_admin_o11y_service_setting_path`
+ * - URL helper: `new_admin_o11y_service_setting_url`
+ * - controller#action: `admin/o11y_service_settings#new`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const newAdminO11yServiceSettingPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"o11y_service_settings"],[2,[7,"/"],[2,[6,"new"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/o11y_service_settings/:id/edit(.:format)`
+ * - Path helper: `edit_admin_o11y_service_setting_path`
+ * - URL helper: `edit_admin_o11y_service_setting_url`
+ * - controller#action: `admin/o11y_service_settings#edit`
+ *
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const editAdminO11yServiceSettingPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"o11y_service_settings"],[2,[7,"/"],[2,[3,"id"],[2,[7,"/"],[2,[6,"edit"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/o11y_service_settings/:id(.:format)`
+ * - Path helper: `admin_o11y_service_setting_path`
+ * - URL helper: `admin_o11y_service_setting_url`
+ * - controller#action: `admin/o11y_service_settings#update`
+ *
+ * @param {any} id
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const adminO11yServiceSettingPath = /*#__PURE__*/ __jsr.r({"id":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"o11y_service_settings"],[2,[7,"/"],[2,[3,"id"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/ssh_certificates(.:format)`
+ * - Path helper: `admin_ssh_certificates_path`
+ * - URL helper: `admin_ssh_certificates_url`
+ * - controller#action: `admin/ssh_certificates#index`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const adminSshCertificatesPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"ssh_certificates"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
  * - href: `/admin/hooks/:id/test(.:format)`
  * - Path helper: `test_admin_hook_path`
  * - URL helper: `test_admin_hook_url`
@@ -1320,6 +1423,45 @@ export const lfkBacklogCheckResultsAdminDatabaseDiagnosticsPath = /*#__PURE__*/ 
 /**
  * Generates the Rails route:
  *
+ * - href: `/admin/database_diagnostics/active_session_history(.:format)`
+ * - Path helper: `active_session_history_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_diagnostics/active_session_history_queries(.:format)`
+ * - Path helper: `active_session_history_queries_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_queries_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history_queries`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryQueriesAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history_queries"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_diagnostics/active_session_history_timeline(.:format)`
+ * - Path helper: `active_session_history_timeline_admin_database_diagnostics_path`
+ * - URL helper: `active_session_history_timeline_admin_database_diagnostics_url`
+ * - controller#action: `admin/database_diagnostics#active_session_history_timeline`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const activeSessionHistoryTimelineAdminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[2,[7,"/"],[2,[6,"active_session_history_timeline"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
  * - href: `/admin/database_diagnostics(.:format)`
  * - Path helper: `admin_database_diagnostics_path`
  * - URL helper: `admin_database_diagnostics_url`
@@ -1329,6 +1471,19 @@ export const lfkBacklogCheckResultsAdminDatabaseDiagnosticsPath = /*#__PURE__*/ 
  * @returns {string} route path
  */
 export const adminDatabaseDiagnosticsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_diagnostics"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+/**
+ * Generates the Rails route:
+ *
+ * - href: `/admin/database_pre_upgrade_checks(.:format)`
+ * - Path helper: `admin_database_pre_upgrade_checks_path`
+ * - URL helper: `admin_database_pre_upgrade_checks_url`
+ * - controller#action: `admin/database_pre_upgrade_checks#index`
+ *
+ * @param {object | undefined} options
+ * @returns {string} route path
+ */
+export const adminDatabasePreUpgradeChecksPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"database_pre_upgrade_checks"],[1,[2,[8,"."],[3,"format"]]]]]]]);
 
 /**
  * Generates the Rails route:
@@ -1429,9 +1584,21 @@ export const adminDevOpsReportPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,
  * - controller#action: `admin/cohorts#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
-export const adminCohortsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"cohorts"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+export const adminCohortsPath = /*#__PURE__*/ (...args) => {
+  const _organizationAdminCohortsPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"cohorts"],[1,[2,[8,"."],[3,"format"]]]]]]]]]]]);
+  const _adminCohortsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[2,[7,"/"],[2,[6,"cohorts"],[1,[2,[8,"."],[3,"format"]]]]]]]);
+
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAdminCohortsPath(organizationPath, ...routeArgs);
+  }
+
+  return _adminCohortsPath(...routeArgs);
+};
 
 /**
  * Generates the Rails route:
@@ -2221,17 +2388,20 @@ export const adminDashboardStatsPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[
  * - controller#action: `admin/dashboard#index`
  *
  * @param {object | undefined} options
+ * @param {string | null | undefined} options.organizationPath Path of organization to nest under. Pass `null` to remove path from URL params when outside of an organization data context.
  * @returns {string} route path
  */
 export const adminRootPath = /*#__PURE__*/ (...args) => {
   const _organizationAdminRootPath = /*#__PURE__*/ __jsr.r({"organization_path":{"r":true},"format":{}}, [2,[7,"/"],[2,[6,"o"],[2,[7,"/"],[2,[3,"organization_path"],[2,[7,"/"],[2,[6,"admin"],[1,[2,[8,"."],[3,"format"]]]]]]]]]);
   const _adminRootPath = /*#__PURE__*/ __jsr.r({"format":{}}, [2,[7,"/"],[2,[6,"admin"],[1,[2,[8,"."],[3,"format"]]]]]);
 
-  if (hasOrganizationScopedPaths()) {
-    return _organizationAdminRootPath(gon.current_organization.path, ...args);
+  const { organizationPath, routeArgs } = resolveOrganizationScope(args);
+
+  if (organizationPath) {
+    return _organizationAdminRootPath(organizationPath, ...routeArgs);
   }
 
-  return _adminRootPath(...args);
+  return _adminRootPath(...routeArgs);
 };
 
 /**

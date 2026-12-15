@@ -6,7 +6,7 @@ RSpec.describe Projects::BatchOpenIssuesCountService, feature_category: :groups_
   let!(:project_1) { create(:project) }
   let!(:project_2) { create(:project) }
 
-  let(:subject) { described_class.new([project_1, project_2]) }
+  subject { described_class.new([project_1, project_2]) }
 
   describe '#refresh_cache_and_retrieve_data', :use_clean_rails_memory_store_caching do
     before do

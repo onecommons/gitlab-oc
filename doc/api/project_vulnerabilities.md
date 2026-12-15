@@ -1,7 +1,7 @@
 ---
 stage: Security Risk Management
-group: Security Insights
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Vulnerability Management
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Project vulnerabilities API
 description: Project Vulnerabilities API for listing and creating project vulnerabilities. Requires authentication and appropriate permissions.
 ---
@@ -27,7 +27,7 @@ description: Project Vulnerabilities API for listing and creating project vulner
 > This API is in the process of being deprecated and considered unstable.
 > The response payload may be subject to change or breakage
 > across GitLab releases. Use the
-> [GraphQL API](graphql/reference/_index.md#queryvulnerabilities)
+> [GraphQL API](graphql/reference/queries.md#vulnerabilities)
 > instead.
 
 Use this API to manage [project vulnerabilities](../user/application_security/vulnerabilities/_index.md).

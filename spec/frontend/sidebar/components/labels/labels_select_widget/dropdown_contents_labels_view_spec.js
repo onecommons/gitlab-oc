@@ -40,7 +40,6 @@ describe('DropdownContentsLabelsView', () => {
   const createComponent = ({
     initialState = mockConfig,
     queryHandler = successfulQueryHandler,
-    injected = {},
     searchKey = '',
   } = {}) => {
     const mockApollo = createMockApollo([[projectLabelsQuery, queryHandler]]);
@@ -49,7 +48,6 @@ describe('DropdownContentsLabelsView', () => {
       apolloProvider: mockApollo,
       provide: {
         variant: VARIANT_SIDEBAR,
-        ...injected,
       },
       propsData: {
         ...initialState,
@@ -152,9 +150,31 @@ describe('DropdownContentsLabelsView', () => {
     createComponent();
     await makeObserverAppear();
     await waitForPromises();
-    findFirstLabel().trigger('click');
+    const event = new MouseEvent('click');
+    jest.spyOn(event, 'stopPropagation');
+    findFirstLabel().vm.$emit('click', event);
 
     expect(wrapper.emitted('input')[0][0]).toEqual(expect.arrayContaining(localSelectedLabels));
+    expect(wrapper.emitted('label-click')).toEqual([[]]);
+    expect(event.stopPropagation).toHaveBeenCalled();
+  });
+
+  it('moves focus past the highlighted first label when it receives focus', async () => {
+    createComponent();
+    await makeObserverAppear();
+    await waitForPromises();
+    const container = wrapper.find('[data-testid="dropdown-content"]').element;
+    container.insertAdjacentHTML(
+      'beforeend',
+      '<li><button class="is-focused"></button></li><li><button></button></li>',
+    );
+    const [first, next] = container.querySelectorAll('button');
+    document.body.appendChild(container);
+
+    first.dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+
+    expect(first.classList).not.toContain('is-focused');
+    expect(document.activeElement).toBe(next);
   });
 
   it('does not trigger query when component did not appear', () => {

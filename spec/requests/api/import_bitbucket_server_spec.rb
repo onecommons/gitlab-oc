@@ -76,6 +76,26 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
         expect(json_response).to be_a Hash
         expect(json_response['name']).to eq(project.name)
       end
+
+      describe 'request_channel' do
+        it 'defaults to :api' do
+          expect_next_instance_of(Import::BitbucketServerService) do |service|
+            expect(service).to receive(:request_channel=).with(:api)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api("/import/bitbucket_server", user), params: params
+        end
+
+        it 'is :congregate when the caller identifies as Congregate' do
+          expect_next_instance_of(Import::BitbucketServerService) do |service|
+            expect(service).to receive(:request_channel=).with(:congregate)
+            allow(service).to receive(:execute).and_return(status: :success, project: project)
+          end
+
+          post api("/import/bitbucket_server", user), params: params, headers: { 'User-Agent' => 'GitLabApiClient' }
+        end
+      end
     end
 
     context 'with a new project name' do
@@ -191,6 +211,58 @@ RSpec.describe API::ImportBitbucketServer, :with_current_organization, feature_c
         )
 
         expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when unauthenticated' do
+      it 'returns 401 and does not build the import service' do
+        expect(Import::BitbucketServerService).not_to receive(:new)
+
+        post api("/import/bitbucket_server"), params: params
+
+        expect(response).to have_gitlab_http_status(:unauthorized)
+      end
+    end
+
+    context 'when the endpoint rate limit is reached', :clean_gitlab_redis_rate_limiting do
+      let(:other_user) { create(:user, organizations: [current_organization]) }
+
+      before do
+        allow(Import::BitbucketServerService).to receive(:new).and_return(
+          instance_double(Import::BitbucketServerService, :request_channel= => nil,
+            execute: { status: :success, project: project })
+        )
+      end
+
+      it_behaves_like 'rate limited endpoint', rate_limit_key: :project_import do
+        let(:current_user) { user }
+
+        def request
+          post api("/import/bitbucket_server", user), params: params
+        end
+
+        def request_with_second_scope
+          post api("/import/bitbucket_server", other_user), params: params
+        end
+      end
+
+      it 'does not call the import service' do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_return(true)
+
+        expect(Import::BitbucketServerService).not_to receive(:new)
+
+        post api("/import/bitbucket_server", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+      end
+
+      it 'returns 429 once the project import limit is reached', :freeze_time do
+        stub_application_setting(project_import_limit: 2)
+
+        2.times { post api("/import/bitbucket_server", user), params: params }
+        post api("/import/bitbucket_server", user), params: params
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
       end
     end
 

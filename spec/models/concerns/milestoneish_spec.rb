@@ -21,7 +21,10 @@ RSpec.describe Milestone, 'Milestoneish', factory_default: :keep do
   let_it_be_with_reload(:closed_incident) { create(:work_item, :incident, :closed, milestone: milestone) }
   let_it_be_with_reload(:closed_security_issue_1) { create(:work_item, :confidential, :closed, author: author, milestone: milestone) }
   let_it_be_with_reload(:closed_security_issue_2) { create(:work_item, :confidential, :closed, assignees: [assignee], milestone: milestone) }
-  let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project, target_project: project, milestone: milestone) }
+  let_it_be(:merge_request, freeze: false) do
+    create(:merge_request, :skip_diff_creation, source_project: project, target_project: project, milestone: milestone)
+  end
+
   let_it_be(:label_1, freeze: false) { create(:label, title: 'label_1', priority: 1) }
   let_it_be(:label_2, freeze: false) { create(:label, title: 'label_2', priority: 2) }
   let_it_be(:label_3, freeze: false) { create(:label, title: 'label_3') }
@@ -196,7 +199,9 @@ RSpec.describe Milestone, 'Milestoneish', factory_default: :keep do
       let_it_be(:group, freeze: false) { create(:group, parent: parent_group) }
       let_it_be(:project, freeze: false) { create(:project, :empty_repo, namespace: group) }
       let_it_be(:milestone, freeze: false) { create(:milestone, group: parent_group) }
-      let_it_be(:merge_request, freeze: false) { create(:merge_request, source_project: project, milestone: milestone) }
+      let_it_be(:merge_request, freeze: false) do
+        create(:merge_request, :skip_diff_creation, source_project: project, milestone: milestone)
+      end
 
       it 'does not return any merge request for a non member' do
         merge_requests = milestone.merge_requests_visible_to_user(non_member)
@@ -207,6 +212,30 @@ RSpec.describe Milestone, 'Milestoneish', factory_default: :keep do
         merge_requests = milestone.merge_requests_visible_to_user(member)
         expect(merge_requests).to contain_exactly(merge_request)
       end
+    end
+  end
+
+  describe '#merge_requests_count_for_display' do
+    it 'returns the count of merge requests visible to the user' do
+      expect(milestone.merge_requests_count_for_display(member)).to eq(1)
+    end
+
+    it 'returns 0 when no merge requests are visible' do
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PRIVATE)
+
+      expect(milestone.merge_requests_count_for_display(non_member)).to eq(0)
+    end
+
+    it 'caps the count at DISPLAY_MERGE_REQUESTS_LIMIT + 1' do
+      stub_const('Milestoneish::DISPLAY_MERGE_REQUESTS_LIMIT', 1)
+
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+        source_branch: 'fix-1', milestone: milestone)
+      create(:merge_request, :skip_diff_creation, source_project: project, target_project: project,
+        source_branch: 'fix-2', milestone: milestone)
+
+      expect(milestone.merge_requests_visible_to_user(member).count).to eq(3)
+      expect(milestone.merge_requests_count_for_display(member)).to eq(2)
     end
   end
 
@@ -241,6 +270,12 @@ RSpec.describe Milestone, 'Milestoneish', factory_default: :keep do
   describe '#total_issues_count' do
     it 'counts all issues including confidential' do
       expect(milestone.total_issues_count).to eq 8
+    end
+  end
+
+  describe '#total_merge_requests_count' do
+    it 'counts merge requests' do
+      expect(milestone.total_merge_requests_count).to eq 1
     end
   end
 

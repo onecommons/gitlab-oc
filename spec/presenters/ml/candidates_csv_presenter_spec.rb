@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe ::Ml::CandidatesCsvPresenter, feature_category: :mlops do
   # rubocop:disable RSpec/FactoryBot/AvoidCreate
-  let_it_be(:project) { create(:project, :repository) }
+  let_it_be(:project) { create(:project) }
   let_it_be(:experiment) { create(:ml_experiments, user_id: project.creator, project: project) }
 
   let_it_be(:candidate0) do
@@ -79,6 +79,36 @@ RSpec.describe ::Ml::CandidatesCsvPresenter, feature_category: :mlops do
       row = subject.split("\n")[2].split(",")
 
       expect(row).to match_array(expected_row)
+    end
+
+    context 'when metrics are logged at different rates' do
+      # rubocop:disable RSpec/FactoryBot/AvoidCreate -- the presenter reads the metrics from the database
+      let_it_be(:history_experiment) { create(:ml_experiments, project: project) }
+      let_it_be(:history_candidates) do
+        create_list(:ml_candidates, 2, experiment: history_experiment, project: project).each_with_index do |c, i|
+          c.metrics.create!(name: 'loss', value: 10 * i, step: 0)
+          c.metrics.create!(name: 'accuracy', value: (10 * i) + 0.5, step: 0)
+          c.metrics.create!(name: 'loss', value: (10 * i) + 1, step: 1)
+          c.metrics.create!(name: 'loss', value: (10 * i) + 2, step: 2)
+        end
+      end
+      # rubocop:enable RSpec/FactoryBot/AvoidCreate
+
+      def present_csv
+        described_class.new(history_experiment.candidates.including_relationships.order(:id)).present
+      end
+
+      it 'writes the latest value of each metric, with the metric columns sorted by name', :aggregate_failures do
+        parsed = CSV.parse(present_csv, headers: true)
+
+        expect(parsed.headers.last(2)).to eq(%w[accuracy loss])
+        expect(parsed.map { |row| row.fields.last(2) }).to eq([%w[0.5 2.0], %w[10.5 12.0]])
+      end
+
+      it 'does not load the metric history' do
+        expect { present_csv }
+          .not_to make_queries_matching(/FROM "ml_candidate_metrics" WHERE "ml_candidate_metrics"\."candidate_id" = /)
+      end
     end
   end
 end

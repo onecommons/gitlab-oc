@@ -107,6 +107,7 @@ export default {
     fetchSortedData({ sortBy, sortDesc }) {
       const sortingColumn = convertToSnakeCase(sortBy).toUpperCase();
       const sortingDirection = sortDesc ? 'DESC' : 'ASC';
+      this.sortDesc = sortDesc;
       this.pagination = initialPaginationState;
       this.sort = `${sortingColumn}_${sortingDirection}`;
     },
@@ -128,9 +129,9 @@ export default {
     },
   },
   fields: [
-    { key: 'name', sortable: true },
+    { key: 'name', sortable: true, tdClass: 'gl-break-anywhere' },
     { key: 'defaultRate', sortable: true },
-    { key: 'description', sortable: true },
+    { key: 'description', sortable: true, tdClass: 'gl-break-anywhere' },
     {
       key: 'id',
       label: '',
@@ -218,7 +219,7 @@ export default {
           stacked="md"
           :tbody-tr-class="tbodyTrClass"
           sort-direction="asc"
-          :sort-desc.sync="sortDesc"
+          :sort-desc="sortDesc"
           sort-by="createdAt"
           show-empty
           no-local-sorting

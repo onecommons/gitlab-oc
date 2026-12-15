@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Ci::Config::Entry::Default do
+RSpec.describe Gitlab::Ci::Config::Entry::Default, feature_category: :pipeline_composition do
   let(:config) { {} }
   let(:entry) { described_class.new(config) }
 

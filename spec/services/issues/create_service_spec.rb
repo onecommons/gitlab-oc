@@ -14,7 +14,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
 
   it_behaves_like 'rate limited service' do
     let(:key) { :issues_create }
-    let(:key_scope) { %i[project current_user external_author] }
+    let(:key_scope) { { project: :project, user: :current_user, external_author: :external_author } }
     let(:application_limit_key) { :issues_create_limit }
     let(:created_model) { Issue }
   end
@@ -37,6 +37,38 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         expect(result).to be_error
         expect(result.errors).to include("Title can't be blank")
         expect(issue).not_to be_persisted
+      end
+    end
+
+    context 'when creating a ticket' do
+      let_it_be(:reporter) { create(:user, reporter_of: project) }
+
+      let(:ticket_type) { build(:work_item_system_defined_type, :ticket) }
+      let(:opts) { { title: 'Ticket', work_item_type_id: ticket_type.id, external_author: 'user@example.com' } }
+
+      before do
+        allow(::ServiceDesk).to receive(:enabled?).with(project).and_return(true)
+      end
+
+      context 'when the current user is not the Support Bot' do
+        let(:user) { reporter }
+
+        it 'returns an error and does not create the ticket', :aggregate_failures do
+          expect { result }.not_to change { Issue.count }
+
+          expect(result).to be_error
+          expect(result.http_status).to eq(422)
+          expect(result.message).to contain_exactly('Work item type ticket can only be created by Service Desk.')
+        end
+      end
+
+      context 'when the current user is the Support Bot' do
+        let(:user) { Users::Internal.in_organization(project.organization_id).support_bot }
+
+        it 'creates the ticket', :aggregate_failures do
+          expect(result).to be_success
+          expect(issue.work_item_type).to eq(ticket_type)
+        end
       end
     end
 
@@ -212,21 +244,40 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         issue
       end
 
-      it 'calls GroupMentionWorker' do
-        expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+      it 'does not call GroupMentionWorker' do
+        expect(Integrations::GroupMentionWorker).not_to receive(:perform_async)
 
         issue
       end
 
-      it 'enqueues GroupMentionWorker with native JSON argument types' do
-        expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
-          # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
-          # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
-          # equality here proves the enqueued arguments contain no non-JSON types.
-          expect(args).to eq(args.as_json)
+      context 'when the description mentions a group with group mention integrations' do
+        let_it_be(:mentioned_group) { create(:group, :public) }
+
+        before_all do
+          create(:integrations_slack, :group, group: mentioned_group, group_mention_events: true,
+            group_confidential_mention_events: true)
         end
 
-        issue
+        before do
+          opts[:description] = mentioned_group.to_reference
+        end
+
+        it 'calls GroupMentionWorker' do
+          expect(Integrations::GroupMentionWorker).to receive(:perform_async)
+
+          issue
+        end
+
+        it 'enqueues GroupMentionWorker with native JSON argument types' do
+          expect(Integrations::GroupMentionWorker).to receive(:perform_async) do |args|
+            # Sidekiq rejects job arguments that are not native JSON types (e.g. symbols or
+            # Time objects). `as_json` is idempotent only on fully JSON-native structures, so
+            # equality here proves the enqueued arguments contain no non-JSON types.
+            expect(args).to eq(args.as_json)
+          end
+
+          issue
+        end
       end
 
       context 'when a build_service is provided' do
@@ -299,6 +350,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
           expect(issue).to be_persisted
           expect(issue.relative_position).to be_present
           expect(issue.relative_position).to be_between(issue_before.relative_position, issue_after.relative_position)
+          expect(issue.reload.relative_position).to be_between(issue_before.relative_position, issue_after.relative_position)
         end
       end
 
@@ -877,6 +929,20 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
           expect(discussion.resolved?).to be(true)
         end
 
+        context 'when the user is throttled for thread resolution' do
+          before do
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:discussions_resolve, anything).and_return(true)
+          end
+
+          it 'still resolves the discussion' do
+            described_class.new(container: project, current_user: user, params: opts).execute
+
+            expect(discussion.first_note.reload).to be_resolved
+          end
+        end
+
         it 'added a system note to the discussion' do
           described_class.new(container: project, current_user: user, params: opts).execute
 
@@ -1031,7 +1097,7 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
 
       it 'checks for spam' do
         expect_next_instance_of(Issue) do |instance|
-          expect(instance).to receive(:check_for_spam).with(user: user, action: :create)
+          expect(instance).to receive(:check_for_spam).with(user: user, action: :create, skip_rate_limit: false)
         end
 
         subject.execute
@@ -1043,6 +1109,23 @@ RSpec.describe Issues::CreateService, feature_category: :team_planning do
         it 'does not execute the SpamActionService' do
           expect_next_instance_of(Issue) do |instance|
             expect(instance).not_to receive(:check_for_spam)
+          end
+
+          subject.execute
+        end
+      end
+
+      context 'when `skip_spam_check_rate_limit` is set' do
+        subject do
+          described_class.new(
+            container: project, current_user: user, params: params, perform_spam_check: true,
+            skip_spam_check_rate_limit: true
+          )
+        end
+
+        it 'skips the spam check rate limit' do
+          expect_next_instance_of(Issue) do |instance|
+            expect(instance).to receive(:check_for_spam).with(user: user, action: :create, skip_rate_limit: true)
           end
 
           subject.execute

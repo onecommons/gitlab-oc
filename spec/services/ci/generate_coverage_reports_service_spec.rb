@@ -117,7 +117,7 @@ RSpec.describe Ci::GenerateCoverageReportsService, feature_category: :code_testi
         let(:restricted_status) { :failed }
 
         before do
-          Ci::BuildEraseService.new(restricted, maintainer).execute
+          Ci::BuildEraseService.new(restricted, maintainer, rate_limit: false).execute
         end
 
         it 'returns no coverage data to a reporter' do

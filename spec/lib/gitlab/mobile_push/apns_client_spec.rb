@@ -3,7 +3,7 @@
 require 'spec_helper'
 require 'apnotic' # require: false in the Gemfile; the client requires it lazily
 
-RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :notifications do
+RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :mobile do
   subject(:client) do
     described_class.new(auth_key_path: '/tmp/key.p8', key_id: 'KEYID12345', team_id: 'TEAM123456')
   end
@@ -14,7 +14,8 @@ RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :notifications 
     instance_double(
       Gitlab::MobilePush::Payload,
       title: 'T', subtitle: 'S', body: 'B', badge: 1, thread_id: 'th',
-      collapse_id: 'todo-1', mutable_content?: true, gitlab_data: { version: 1 }
+      collapse_id: 'todo-1', mutable_content?: true, gitlab_data: { version: 1 },
+      gitlab_data_for: { version: 1 }
     )
   end
 
@@ -29,6 +30,57 @@ RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :notifications 
 
     it 'is not configured when the settings are absent' do
       expect(described_class.new).not_to be_configured
+    end
+  end
+
+  describe '#push notification shape' do
+    let(:subscription) { build_stubbed(:mobile_device_push_subscription, :sandbox) }
+    let(:sent) { [] }
+
+    before do
+      allow(Apnotic::Connection).to receive(:development).and_return(connection)
+      allow(connection).to receive(:push) do |notification|
+        sent << notification
+        response
+      end
+    end
+
+    it 'sends an alert payload with alert, sound and default priority' do
+      client.push(subscription, payload)
+
+      expect(sent.size).to eq(1)
+      notification = sent.first
+      expect(notification.alert).to eq('title' => 'T', 'subtitle' => 'S', 'body' => 'B')
+      expect(notification.sound).to eq('default')
+      expect(notification.priority).to be_nil
+      expect(notification.badge).to eq(1)
+      expect(notification.apns_collapse_id).to eq('todo-1')
+      expect(notification.mutable_content).to be(true)
+    end
+
+    context 'with a payload carrying no alert text' do
+      let(:payload) do
+        instance_double(
+          Gitlab::MobilePush::BadgePayload,
+          title: nil, subtitle: nil, body: nil, badge: 4, thread_id: nil,
+          collapse_id: 'badge-7', mutable_content?: false, gitlab_data: { version: 1, type: 'badge' },
+          gitlab_data_for: { version: 1, type: 'badge' }
+        )
+      end
+
+      it 'sends a badge-only notification: no alert, no sound, priority 5' do
+        client.push(subscription, payload)
+
+        expect(sent.size).to eq(1)
+        notification = sent.first
+        expect(notification.alert).to be_nil
+        expect(notification.sound).to be_nil
+        expect(notification.priority).to eq(5)
+        expect(notification.badge).to eq(4)
+        expect(notification.apns_collapse_id).to eq('badge-7')
+        expect(notification.mutable_content).to be_nil
+        expect(notification.custom_payload).to eq(gitlab: { version: 1, type: 'badge' })
+      end
     end
   end
 
@@ -84,6 +136,63 @@ RSpec.describe Gitlab::MobilePush::ApnsClient, feature_category: :notifications 
 
       expect(Apnotic::Connection).to have_received(:development).twice
       expect(broken).to have_received(:close)
+    end
+  end
+
+  describe '#push APNs rejections' do
+    let(:subscription) { build_stubbed(:mobile_device_push_subscription, :sandbox) }
+
+    before do
+      allow(Apnotic::Connection).to receive(:development).and_return(connection)
+    end
+
+    context 'when APNs rejects the provider token' do
+      let(:response) do
+        instance_double(Apnotic::Response, ok?: false, status: '403', body: { 'reason' => 'BadEnvironmentKeyInToken' })
+      end
+
+      it 'returns :failed and logs the status and reason' do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            message: 'APNs rejected mobile push notification',
+            subscription_id: subscription.id,
+            apns_environment: subscription.apns_environment,
+            apns_status: '403',
+            apns_reason: 'BadEnvironmentKeyInToken',
+            result: :failed
+          )
+        )
+
+        expect(client.push(subscription, payload)).to eq(:failed)
+      end
+    end
+
+    context 'when APNs reports a dead device token' do
+      let(:response) do
+        instance_double(Apnotic::Response, ok?: false, status: '410', body: { 'reason' => 'Unregistered' })
+      end
+
+      it 'returns :bad_token and logs the eviction at info level' do
+        expect(Gitlab::AppLogger).to receive(:info).with(
+          hash_including(apns_status: '410', apns_reason: 'Unregistered', result: :bad_token)
+        )
+
+        expect(client.push(subscription, payload)).to eq(:bad_token)
+      end
+    end
+
+    context 'when APNs does not answer' do
+      let(:response) { nil }
+
+      it 'returns :failed and logs the missing response' do
+        expect(Gitlab::AppLogger).to receive(:warn).with(
+          hash_including(
+            subscription_id: subscription.id, apns_status: nil, apns_reason: 'no response', result: :failed
+          )
+        )
+
+        expect(client.push(subscription, payload)).to eq(:failed)
+      end
     end
   end
 

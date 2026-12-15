@@ -53,27 +53,6 @@ module Gitlab
         end
         alias_method :eql, :==
 
-        def markdown(context: :inline)
-          parts = [
-            "#{changed_in_milestone}.",
-            [reason_text, replacement_markdown.then { |r| "Use #{r} instead." if r }].compact.join(' ')
-          ].compact
-
-          case context
-          when :block
-            ['{{< details >}}', '', *parts.map { |p| "- #{p}" }, '', '{{< /details >}}'].join("\n")
-          when :inline
-            parts.join(' ')
-          end
-        end
-
-        def replacement_markdown
-          return unless replacement.present?
-          return "`#{replacement}`" unless replacement.include?('.') # only fully qualified references can be linked
-
-          "[`#{replacement}`](##{replacement.downcase.tr('.', '-')})"
-        end
-
         def edit_description(original_description)
           @original_description = original_description&.strip
           return unless @original_description

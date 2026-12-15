@@ -63,4 +63,81 @@ RSpec.describe Import::PrepareService, feature_category: :importers do
       expect(result[:message]).to eq('File upload error.')
     end
   end
+
+  describe 'rate limiting' do
+    let(:upload_id) { 99 }
+    let(:worker) { class_double(WorkItems::ImportWorkItemsCsvWorker, perform_async: nil) }
+    let(:service) { new_service }
+
+    def new_service
+      described_class.new(project, user, file: file).tap do |service|
+        allow(service).to receive_messages(worker: worker, success_message: 'It works!')
+      end
+    end
+
+    before do
+      mock_upload
+    end
+
+    context 'when the user is over the rate limit' do
+      before do
+        allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:issuable_csv_import, scope: { user: user }, users_allowlist: [])
+          .and_return(true)
+      end
+
+      it 'raises a rate limit error and does not upload or enqueue the import', :aggregate_failures do
+        expect(UploadService).not_to receive(:new)
+        expect(worker).not_to receive(:perform_async)
+
+        expect { subject }.to raise_error(RateLimitedService::RateLimitedError)
+      end
+    end
+
+    context 'when the user reaches the limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      it 'raises a rate limit error after 20 imports in an hour', :aggregate_failures do
+        20.times { new_service.execute }
+
+        expect { new_service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(worker).to have_received(:perform_async).exactly(20).times
+      end
+    end
+
+    context 'when the limit is changed in the application settings', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(issuable_csv_import_limit: 2)
+      end
+
+      it 'raises a rate limit error after the configured number of imports', :aggregate_failures do
+        2.times { new_service.execute }
+
+        expect { new_service.execute }.to raise_error(RateLimitedService::RateLimitedError)
+        expect(worker).to have_received(:perform_async).twice
+      end
+    end
+
+    context 'when the limit is set to 0', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_application_setting(issuable_csv_import_limit: 0)
+      end
+
+      it 'does not rate limit the imports' do
+        21.times { new_service.execute }
+
+        expect(worker).to have_received(:perform_async).exactly(21).times
+      end
+    end
+
+    context 'when issuable_csv_import_rate_limit is disabled', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      before do
+        stub_feature_flags(issuable_csv_import_rate_limit: false)
+      end
+
+      it 'does not rate limit the imports' do
+        21.times { new_service.execute }
+
+        expect(worker).to have_received(:perform_async).exactly(21).times
+      end
+    end
+  end
 end

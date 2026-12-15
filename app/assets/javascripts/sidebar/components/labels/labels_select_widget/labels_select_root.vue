@@ -11,7 +11,6 @@ import {
   TYPE_TEST_CASE,
 } from '~/issues/constants';
 import { __ } from '~/locale';
-import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import { issuableLabelsQueries } from '../../../queries/constants';
 import DropdownContents from './dropdown_contents.vue';
 import DropdownContentsCreateView from './dropdown_contents_create_view.vue';
@@ -42,7 +41,6 @@ export default {
     GlDisclosureDropdown,
     GlLoadingIcon,
   },
-  mixins: [glSlotsMixin],
   inject: {
     allowLabelEdit: {
       default: false,
@@ -201,6 +199,9 @@ export default {
   },
   apollo: {
     issuable: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return issuableLabelsQueries[this.issuableType].issuableQuery;
       },
@@ -239,6 +240,8 @@ export default {
             },
           },
         ) {
+          // TODO: Remove this null check. Subscriptions no longer start with a null payload.
+          // https://gitlab.com/gitlab-org/gitlab/-/work_items/629373
           if (issuableLabelsUpdated) {
             const {
               id,
@@ -250,6 +253,9 @@ export default {
       },
     },
     searchLabels: {
+      context: {
+        batchKey: 'MRSidebarData',
+      },
       query() {
         return this.workspaceType === NAMESPACE_GROUP ? groupLabelsQuery : projectLabelsQuery;
       },
@@ -282,7 +288,7 @@ export default {
   mounted() {
     document.addEventListener('toggleSidebarRevealLabelsDropdown', this.onCollapsedValueClick);
   },
-  beforeDestroy() {
+  beforeUnmount() {
     document.removeEventListener('toggleSidebarRevealLabelsDropdown', this.onCollapsedValueClick);
   },
   methods: {
@@ -520,8 +526,8 @@ export default {
             :label-create-type="labelCreateType"
             :search-key="searchTerm"
             :workspace-type="workspaceType"
-            @hideCreateView="showLabelForm = false"
-            @labelCreated="handleLabelCreated"
+            @hide-create-view="showLabelForm = false"
+            @label-created="handleLabelCreated"
           />
         </gl-disclosure-dropdown>
       </div>
@@ -537,7 +543,7 @@ export default {
         @on-collapsed-value-click="onCollapsedValueClick"
         @label-removed="handleLabelRemove"
       >
-        <template v-if="glSlots().default" #default><slot></slot></template>
+        <slot>{{ __('None') }}</slot>
       </dropdown-value>
     </template>
     <template v-else>

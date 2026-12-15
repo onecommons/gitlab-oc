@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe RoutableActions do
+RSpec.describe RoutableActions, feature_category: :groups_and_projects do
   controller(::ApplicationController) do
     include RoutableActions
 
@@ -138,6 +138,51 @@ RSpec.describe RoutableActions do
       end
     end
 
+    context 'when the route constraint already resolved the routable' do
+      let(:user) { create(:user) }
+      let(:routable) { create(:project) }
+
+      before do
+        sign_in(user)
+        routable.add_guest(user)
+      end
+
+      def hand_over(klass: Project, path: routable.full_path, follow_redirects: true)
+        Gitlab::Routing::ConstraintLookup.store(request, klass, path, follow_redirects, routable)
+      end
+
+      it 'reuses it instead of looking it up again' do
+        hand_over
+
+        expect(Project).not_to receive(:find_by_full_path)
+
+        get_routable(routable)
+
+        expect(assigns[:routable]).to eq(routable)
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      where(:case_name, :handed_over) do
+        [
+          ['the class differs', { klass: Group }],
+          ['the path differs', { path: 'other/path' }],
+          ['follow_redirects differs', { follow_redirects: false }]
+        ]
+      end
+
+      with_them do
+        it 'looks it up again' do
+          hand_over(**handed_over)
+
+          expect(Project).to receive(:find_by_full_path).and_call_original
+
+          get_routable(routable)
+
+          expect(assigns[:routable]).to eq(routable)
+        end
+      end
+    end
+
     context 'when not signed in' do
       it 'redirects to sign in for private resouces' do
         routable = create(:project, :private)
@@ -184,6 +229,29 @@ RSpec.describe RoutableActions do
       get_routable(routable)
 
       expect(response.body).to eq('first')
+    end
+  end
+
+  describe '#routable_moved_notice' do
+    where(:factory, :type_prefix) do
+      [
+        [:project, 'Project '],
+        [:group, 'Group '],
+        [:user, 'User '],
+        [:namespace, ''] # falls through to the generic message
+      ]
+    end
+
+    with_them do
+      it 'builds the message for the routable type' do
+        routable = build(factory)
+        notice = controller.send(:routable_moved_notice, routable, 'old/path', 'new/path')
+
+        expect(notice).to eq(
+          "#{type_prefix}'old/path' was moved to 'new/path'. " \
+            'Please update any links and bookmarks that may still have the old path.'
+        )
+      end
     end
   end
 end

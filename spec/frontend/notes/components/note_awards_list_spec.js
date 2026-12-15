@@ -12,6 +12,10 @@ import awardsNote from '~/notes/components/note_awards_list.vue';
 import { globalAccessorPlugin } from '~/pinia/plugins';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { useNotes } from '~/notes/store/legacy_notes';
+import { createAlert } from '~/alert';
+import waitForPromises from 'helpers/wait_for_promises';
+
+jest.mock('~/alert');
 
 Vue.use(PiniaVuePlugin);
 
@@ -47,7 +51,7 @@ describe('Note Awards List', () => {
 
   const createComponent = (props = defaultProps) => {
     wrapper = mountExtended(awardsNote, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         ...props,
       },
@@ -100,6 +104,16 @@ describe('Note Awards List', () => {
         endpoint: toggleAwardPath,
         noteId,
       });
+    });
+
+    it('shows the error message from the server when the toggle fails', async () => {
+      const message = 'This item has the maximum number of emoji reactions.';
+      useNotes().toggleAwardRequest.mockRejectedValue({ response: { data: { message } } });
+
+      await findAwardButton().vm.$emit('click');
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith({ message });
     });
   });
 

@@ -23,9 +23,9 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     end
   end
 
-  shared_context 'with observability settings' do |url|
+  shared_context 'with observability settings' do |url = 'https://example.com'|
     let(:observability_settings) do
-      instance_double(Observability::GroupO11ySetting, otel_https_endpoint: url || 'https://example.com')
+      instance_double(Observability::GroupO11ySetting, otel_https_endpoint: url)
     end
 
     before do
@@ -72,6 +72,19 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
         allow(Observability::GroupO11ySetting).to receive(:observability_setting_for)
           .with(project)
           .and_return(nil)
+      end
+
+      it 'does not export data' do
+        expect(service).not_to receive(:export_data)
+        service.execute
+      end
+    end
+
+    context 'when otel endpoint is not configured' do
+      include_context 'with observability settings', nil
+
+      before do
+        allow(service).to receive(:should_export?).and_return(true)
       end
 
       it 'does not export data' do
@@ -256,35 +269,40 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
     it_behaves_like 'exports data type', 'metrics', Gitlab::Observability::PipelineToMetrics, :export_metrics
     it_behaves_like 'exports data type', 'logs', Gitlab::Observability::PipelineToLogs, :export_logs
 
-    describe 'trace correlation feature flag' do
+    describe 'requested tags enrichment' do
+      using RSpec::Parameterized::TableSyntax
+
+      let!(:tagged_build) { create(:ci_build, pipeline: pipeline, tag_list: %w[linux docker]) }
+
       before do
-        allow(variables_collection).to receive(:[]).and_return(create_export_variable('traces'))
-        allow(Gitlab::Observability::PipelineToTraces).to receive(:new).and_return(instance_double(
-          Gitlab::Observability::PipelineToTraces, convert: {}))
-        allow(exporter).to receive(:export_traces)
-      end
+        allow(Gitlab::DataBuilder::Pipeline).to receive(:build).and_call_original
 
-      context 'when the flag is enabled', :aggregate_failures do
-        before do
-          stub_feature_flags(ci_pipeline_otlp_trace_correlation: pipeline.project)
-        end
-
-        it 'sets trace_correlation_enabled to true on pipeline data' do
-          service.send(:export_data)
-
-          expect(pipeline_data[:trace_correlation_enabled]).to be(true)
+        [Gitlab::Observability::PipelineToTraces, Gitlab::Observability::PipelineToMetrics,
+          Gitlab::Observability::PipelineToLogs].each do |converter_class|
+          allow(converter_class).to receive(:new).and_return(instance_double(converter_class, convert: nil))
         end
       end
 
-      context 'when the flag is disabled' do
-        before do
-          stub_feature_flags(ci_pipeline_otlp_trace_correlation: false)
-        end
+      def tagged_build_sent_to(converter_class)
+        data = nil
+        expect(converter_class).to have_received(:new) { |_integration, pipeline_data| data = pipeline_data }
 
-        it 'sets trace_correlation_enabled to false' do
+        data[:builds].find { |build| build[:id] == tagged_build.id }
+      end
+
+      where(:export_type, :converter_class, :requested_tags) do
+        'traces'  | Gitlab::Observability::PipelineToTraces  | %w[linux docker]
+        'logs'    | Gitlab::Observability::PipelineToLogs    | %w[linux docker]
+        'metrics' | Gitlab::Observability::PipelineToMetrics | nil
+      end
+
+      with_them do
+        it 'passes requested tags to the converter only for traces and logs' do
+          allow(service).to receive(:export_types).and_return([export_type])
+
           service.send(:export_data)
 
-          expect(pipeline_data[:trace_correlation_enabled]).to be(false)
+          expect(tagged_build_sent_to(converter_class)[:requested_tags]).to eq(requested_tags)
         end
       end
     end
@@ -389,6 +407,42 @@ RSpec.describe Ci::Observability::ExportService, feature_category: :observabilit
         expect(exporter).not_to receive(:export_logs)
         service.send(:export_data)
       end
+    end
+  end
+
+  describe '#with_requested_tags' do
+    let_it_be(:tagged_pipeline) { create(:ci_pipeline, project: project) }
+    let_it_be(:tagged_build) { create(:ci_build, pipeline: tagged_pipeline, tag_list: %w[linux docker]) }
+    let_it_be(:untagged_build) { create(:ci_build, pipeline: tagged_pipeline) }
+    let_it_be(:bridge) { create(:ci_bridge, pipeline: tagged_pipeline) }
+
+    def with_requested_tags(pipeline, data)
+      described_class.new(pipeline).send(:with_requested_tags, data)
+    end
+
+    it 'adds requested tags to builds without changing the webhook payload', :aggregate_failures do
+      data = Gitlab::DataBuilder::Pipeline.build(tagged_pipeline)
+
+      result = with_requested_tags(tagged_pipeline, data)
+
+      expect(result[:builds].to_h { |build| [build[:id], build[:requested_tags]] }).to eq(
+        tagged_build.id => %w[linux docker],
+        untagged_build.id => []
+      )
+      expect(result[:bridges].first).not_to have_key(:requested_tags)
+      expect(data[:builds].flat_map(&:keys)).not_to include(:requested_tags)
+    end
+
+    it 'does not add queries beyond building the payload' do
+      control_pipeline = Ci::Pipeline.find(tagged_pipeline.id)
+      control = ActiveRecord::QueryRecorder.new do
+        Gitlab::DataBuilder::Pipeline.build(control_pipeline)[:builds].to_a
+      end
+
+      fresh_pipeline = Ci::Pipeline.find(tagged_pipeline.id)
+
+      expect { with_requested_tags(fresh_pipeline, Gitlab::DataBuilder::Pipeline.build(fresh_pipeline)) }
+        .not_to exceed_query_limit(control)
     end
   end
 

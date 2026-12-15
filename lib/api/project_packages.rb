@@ -23,13 +23,14 @@ module API
     end
 
     params do
-      requires :id, types: [String, Integer], desc: 'The ID or URL-encoded path of the project'
+      requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the project.'
     end
     resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS do
       desc 'List all packages for a project' do
         detail 'Lists all packages for a specified project. All package types are included in results. ' \
           'Unauthenticated requests return only packages of public projects. By default, packages with `default`, ' \
-          '`deprecated`, and `error` status are returned. Use the `status` parameter to view other packages.'
+          '`deprecated`, and `error` status are returned. Use the `status` parameter to view other packages. ' \
+          'Packages with `processing` status can contain malformed data or be broken.'
         success code: 200, model: ::API::Entities::Package
         failure [
           { code: 403, message: 'Forbidden' },
@@ -41,19 +42,19 @@ module API
       params do
         use :pagination
         optional :order_by, type: String, values: %w[created_at name version type], default: 'created_at',
-          desc: 'Return packages ordered by `created_at`, `name`, `version` or `type` fields.'
+          desc: 'Sort results by the specified field.'
         optional :sort, type: String, values: %w[asc desc], default: 'asc',
-          desc: 'Return packages sorted in `asc` or `desc` order.'
+          desc: 'Sort results in ascending or descending order.'
         optional :package_type, type: String, values: Packages::Package.package_types.keys,
-          desc: 'Return packages of a certain type'
+          desc: 'Filter packages by type.'
         optional :package_name, type: String,
-          desc: 'Return packages with this name'
+          desc: 'Filter packages by name, using a fuzzy search.'
         optional :package_version, type: String,
-          desc: 'Return packages with this version'
+          desc: 'Filter packages by version. When used together with `include_versionless`, versionless packages are not returned.'
         optional :include_versionless, type: Boolean,
-          desc: 'Returns packages without a version'
+          desc: 'If `true`, includes versionless packages in the response.'
         optional :status, type: String, values: Packages::Package.statuses.keys,
-          desc: 'Return packages with specified status'
+          desc: 'Filter packages by status.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_package, boundary_type: :project,
@@ -61,15 +62,26 @@ module API
       get ':id/packages' do
         packages = ::Packages::PackagesFinder.new(
           user_project,
-          declared_params.slice(:order_by, :sort, :package_type, :package_name, :package_version, :include_versionless, :status)
+          declared_params.slice(
+            :order_by, :sort, :package_type, :package_name, :package_version, :include_versionless, :status
+          ).merge(preload_pipelines: false)
         ).execute
 
-        present paginate(packages), with: ::API::Entities::Package, user: current_user, namespace: user_project.namespace
+        paginated_packages = paginate(packages)
+
+        present paginated_packages, with: ::API::Entities::Package, user: current_user,
+          namespace: user_project.namespace,
+          last_build_infos: ::Packages::BuildInfo.latest_per_package(paginated_packages.map(&:id))
       end
 
       desc 'Retrieve a project package' do
         detail 'Retrieves a specified project package. Only packages with status `default` or `deprecated` are ' \
-          'returned.'
+          'returned. ' \
+          'In the response, `creator_id` is the ID of the user who created the package, and is `null` when a ' \
+          'deploy token created the package. For a Conan package, `name` contains the recipe, and ' \
+          '`conan_package_name` contains the package name. Other package types do not have this field. ' \
+          'In `_links`, `web_path` is the path to the package details page in GitLab, and `delete_api_path` ' \
+          'is the API path to delete the package, returned only if you have permission to delete it.'
         success code: 200, model: ::API::Entities::Package
         failure [
           { code: 403, message: 'Forbidden' },
@@ -78,7 +90,7 @@ module API
         tags %w[packages]
       end
       params do
-        requires :package_id, type: Integer, desc: 'The ID of a package'
+        requires :package_id, type: Integer, desc: 'ID of the package.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :read_package, boundary_type: :project,
@@ -86,13 +98,18 @@ module API
       get ':id/packages/:package_id' do
         render_api_error!('Package not found', 404) unless package.detailed_info?
 
-        present package, with: ::API::Entities::Package, user: current_user, namespace: user_project.namespace
+        versions = package.versions.to_a
+
+        present package, with: ::API::Entities::Package, user: current_user, namespace: user_project.namespace,
+          versions: versions,
+          last_build_infos: ::Packages::BuildInfo.latest_per_package([package.id, *versions.map(&:id)])
       end
 
       desc 'List all package pipelines' do
         detail 'Lists all pipelines for a specified package. The results are sorted by `id` in descending order. The ' \
           'results are paginated and return up to 20 records per page. This feature was introduced in GitLab 16.1.'
         success code: 200, model: ::API::Entities::Package::Pipeline
+        is_array true
         failure [
           { code: 401, message: 'Unauthorized' },
           { code: 403, message: 'Forbidden' },
@@ -102,8 +119,8 @@ module API
       end
       params do
         use :pagination
-        requires :package_id, type: Integer, desc: 'The ID of a package'
-        optional :cursor, type: String, desc: 'Cursor for obtaining the next set of records'
+        requires :package_id, type: Integer, desc: 'ID of the package.'
+        optional :cursor, type: String, desc: 'Cursor for obtaining the next set of records.'
         # Overrides the original definition to add the `values: 1..20` restriction
         optional :per_page, type: Integer, default: 20,
           desc: 'Number of items per page', documentation: { example: 20 },
@@ -132,7 +149,10 @@ module API
       end
 
       desc 'Delete a project package' do
-        detail 'Deletes a specified project package.'
+        detail 'Deletes a specified project package. If request forwarding is enabled, deleting a package can ' \
+          'introduce a dependency confusion risk. Deleting a package protected by a protection rule is forbidden. ' \
+          'The protection check is behind a feature flag named `packages_protected_packages_delete`, disabled by ' \
+          'default.'
         success code: 204
         failure [
           { code: 403, message: 'Forbidden' },
@@ -141,13 +161,13 @@ module API
         tags %w[packages]
       end
       params do
-        requires :package_id, type: Integer, desc: 'The ID of a package'
+        requires :package_id, type: Integer, desc: 'ID of the package.'
       end
       route_setting :authentication, job_token_allowed: true
       route_setting :authorization, permissions: :delete_package, boundary_type: :project,
         job_token_policies: :admin_packages
       delete ':id/packages/:package_id' do
-        authorize_destroy_package!(user_project)
+        authorize_delete_package!(user_project)
 
         destroy_conditionally!(package) do |package|
           result = ::Packages::MarkPackageForDestructionService.new(container: package, current_user: current_user).execute

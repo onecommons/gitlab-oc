@@ -1,5 +1,5 @@
-import { GlLoadingIcon } from '@gitlab/ui';
-import Vue from 'vue';
+import { GlLoadingIcon, GlTable } from '@gitlab/ui';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -23,6 +23,7 @@ describe('Customer relations organizations root app', () => {
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findNewOrganizationButton = () => wrapper.findByTestId('new-organization-button');
   const findTable = () => wrapper.findComponent(PaginatedTableWithSearchAndTabs);
+  const findGlTable = () => wrapper.findComponent(GlTable);
   const successQueryHandler = jest.fn().mockResolvedValue(getGroupOrganizationsQueryResponse);
   const successCountQueryHandler = jest
     .fn()
@@ -82,6 +83,17 @@ describe('Customer relations organizations root app', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
+  describe('table fields', () => {
+    it('wraps the name and description columns so long values do not overflow into neighboring columns', () => {
+      mountComponent();
+
+      const fields = findGlTable().props('fields');
+
+      expect(fields.find((field) => field.key === 'name').tdClass).toBe('gl-break-anywhere');
+      expect(fields.find((field) => field.key === 'description').tdClass).toBe('gl-break-anywhere');
+    });
+  });
+
   describe('contacts link', () => {
     it('renders when canReadContact is true', () => {
       mountComponent();
@@ -128,6 +140,16 @@ describe('Customer relations organizations root app', () => {
       await waitForPromises();
 
       expect(findTable().props('showErrorMsg')).toBe(false);
+    });
+  });
+
+  describe('sorting', () => {
+    it('passes the new sort direction back to the table', async () => {
+      mountComponent();
+      findGlTable().vm.$emit('sort-changed', { sortBy: 'createdAt', sortDesc: true });
+      await nextTick();
+
+      expect(findGlTable().props('sortDesc')).toBe(true);
     });
   });
 

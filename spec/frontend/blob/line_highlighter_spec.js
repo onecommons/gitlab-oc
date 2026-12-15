@@ -68,6 +68,53 @@ describe('LineHighlighter', () => {
       }
     });
 
+    it.each`
+      hash                                     | lookups
+      ${'#L20-100'}                            | ${6}
+      ${'#L9007199254740992-9007199254740993'} | ${0}
+    `('stops a range from $hash at the last line on the page', ({ hash, lookups }) => {
+      const lineElementsSpy = jest.spyOn(LineHighlighter.prototype, 'lineElements');
+      new LineHighlighter({ hash });
+
+      expect(lineElementsSpy).toHaveBeenCalledTimes(lookups);
+    });
+
+    it('adds top/bottom border classes only to the range boundaries', () => {
+      new LineHighlighter({ hash: '#L5-25' });
+
+      expect(document.querySelector('#LC5').classList).toContain('highlight-top');
+      expect(document.querySelector('#LC5').classList).not.toContain('highlight-bottom');
+      expect(document.querySelector('#LC25').classList).toContain('highlight-bottom');
+      expect(document.querySelector('#LC25').classList).not.toContain('highlight-top');
+
+      // Middle lines get neither border
+      expect(document.querySelector('#LC15').classList).not.toContain('highlight-top');
+      expect(document.querySelector('#LC15').classList).not.toContain('highlight-bottom');
+    });
+
+    it('adds both border classes to a single highlighted line', () => {
+      new LineHighlighter({ hash: '#L13' });
+
+      expect(document.querySelector('#LC13').classList).toContain('highlight-top');
+      expect(document.querySelector('#LC13').classList).toContain('highlight-bottom');
+    });
+
+    it('extends the highlight into the line-number gutter', () => {
+      new LineHighlighter({ hash: '#L5-25' });
+
+      const firstGutter = document.querySelector('#L5').closest('.diff-line-num');
+      const lastGutter = document.querySelector('#L25').closest('.diff-line-num');
+      const middleGutter = document.querySelector('#L15').closest('.diff-line-num');
+
+      expect(firstGutter.classList).toContain(testContext.css);
+      expect(firstGutter.classList).toContain('highlight-top');
+      expect(lastGutter.classList).toContain(testContext.css);
+      expect(lastGutter.classList).toContain('highlight-bottom');
+      expect(middleGutter.classList).toContain(testContext.css);
+      expect(middleGutter.classList).not.toContain('highlight-top');
+      expect(middleGutter.classList).not.toContain('highlight-bottom');
+    });
+
     it('scrolls to the first highlighted line on initial load', () => {
       jest.spyOn(utils, 'scrollToElement');
       new LineHighlighter({ hash: '#L5-25' });
@@ -160,7 +207,7 @@ describe('LineHighlighter', () => {
           });
 
           expect(document.querySelector('#LC13').classList).toContain(testContext.css);
-          expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(1);
+          expect(document.querySelectorAll(`pre .${testContext.css}`)).toHaveLength(1);
         });
 
         it('sets the hash', () => {
@@ -180,7 +227,7 @@ describe('LineHighlighter', () => {
             shiftKey: true,
           });
 
-          expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(6);
+          expect(document.querySelectorAll(`pre .${testContext.css}`)).toHaveLength(6);
           for (let line = 15; line <= 20; line += 1) {
             expect(document.querySelector(`#LC${line}`).classList).toContain(testContext.css);
           }
@@ -192,7 +239,7 @@ describe('LineHighlighter', () => {
             shiftKey: true,
           });
 
-          expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(6);
+          expect(document.querySelectorAll(`pre .${testContext.css}`)).toHaveLength(6);
           for (let line = 5; line <= 10; line += 1) {
             expect(document.querySelector(`#LC${line}`).classList).toContain(testContext.css);
           }
@@ -214,7 +261,7 @@ describe('LineHighlighter', () => {
             shiftKey: true,
           });
 
-          expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(6);
+          expect(document.querySelectorAll(`pre .${testContext.css}`)).toHaveLength(6);
           for (let line = 5; line <= 10; line += 1) {
             expect(document.querySelector(`#LC${line}`).classList).toContain(testContext.css);
           }
@@ -225,7 +272,7 @@ describe('LineHighlighter', () => {
             shiftKey: true,
           });
 
-          expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(6);
+          expect(document.querySelectorAll(`pre .${testContext.css}`)).toHaveLength(6);
           for (let line = 10; line <= 15; line += 1) {
             expect(document.querySelector(`#LC${line}`).classList).toContain(testContext.css);
           }
@@ -270,6 +317,17 @@ describe('LineHighlighter', () => {
     });
   });
 
+  describe('clearHighlight', () => {
+    it('removes the highlight and border classes from all lines', () => {
+      testContext.class.highlightRange([5, 10]);
+      testContext.class.clearHighlight();
+
+      expect(document.querySelectorAll(`.${testContext.css}`)).toHaveLength(0);
+      expect(document.querySelectorAll('.highlight-top')).toHaveLength(0);
+      expect(document.querySelectorAll('.highlight-bottom')).toHaveLength(0);
+    });
+  });
+
   describe('setHash', () => {
     beforeEach(() => {
       testContext.subject = testContext.class.setHash;
@@ -297,6 +355,81 @@ describe('LineHighlighter', () => {
       testContext.subject(5, 15);
 
       expect(updateHash).toHaveBeenCalledWith('#L5-15');
+    });
+  });
+
+  describe('__setLocationHash__', () => {
+    beforeEach(() => {
+      jest.spyOn(window.history, 'pushState');
+    });
+
+    describe('without a router', () => {
+      beforeEach(() => {
+        new LineHighlighter().__setLocationHash__('#L5');
+      });
+
+      it('pushes the hash onto the browser history', () => {
+        expect(window.history.pushState).toHaveBeenCalledWith(
+          { url: '#L5' },
+          document.title,
+          '#L5',
+        );
+      });
+    });
+
+    describe('with a router', () => {
+      let router;
+
+      const setLocationHash = () => new LineHighlighter({ router }).__setLocationHash__('#L5');
+
+      beforeEach(() => {
+        router = {
+          currentRoute: { path: '/-/blob/main/README.md', query: { ref_type: 'heads' } },
+          push: jest.fn().mockResolvedValue(),
+        };
+      });
+
+      describe('when the navigation succeeds', () => {
+        beforeEach(() => {
+          setLocationHash();
+        });
+
+        it('navigates to the hash on the current route', () => {
+          expect(router.push).toHaveBeenCalledWith({
+            path: '/-/blob/main/README.md',
+            query: { ref_type: 'heads' },
+            hash: '#L5',
+          });
+        });
+
+        it('does not write its own history state', () => {
+          expect(window.history.pushState).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when the navigation is a duplicate', () => {
+        beforeEach(() => {
+          const error = new Error('Avoided redundant navigation');
+          error.name = 'NavigationDuplicated';
+          router.push.mockRejectedValue(error);
+        });
+
+        it('ignores the rejection', async () => {
+          await expect(setLocationHash()).resolves.toBeUndefined();
+        });
+      });
+
+      describe('when the navigation fails for another reason', () => {
+        const error = new Error('Navigation aborted');
+
+        beforeEach(() => {
+          router.push.mockRejectedValue(error);
+        });
+
+        it('rethrows the error', async () => {
+          await expect(setLocationHash()).rejects.toThrow(error);
+        });
+      });
     });
   });
 });

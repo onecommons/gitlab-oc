@@ -9,9 +9,7 @@ class CommitStatus < Ci::ApplicationRecord
   include BulkInsertableAssociations
   include Ci::PartitionableFinder
 
-  ignore_column :environment_auto_stop_in, remove_with: '18.4', remove_after: '2025-09-01'
   ignore_columns %i[options yaml_variables], remove_with: '19.3', remove_after: '2026-08-15' # https://gitlab.com/gitlab-org/gitlab/-/work_items/604404
-  ignore_column :execution_config_id, remove_with: '19.4', remove_after: '2026-08-21' # https://gitlab.com/gitlab-org/gitlab/-/work_items/583736
 
   self.table_name = :p_ci_builds
   self.sequence_name = :ci_builds_id_seq
@@ -35,7 +33,11 @@ class CommitStatus < Ci::ApplicationRecord
     foreign_key: :stage_id,
     partition_foreign_key: :partition_id
 
-  has_many :needs, class_name: 'Ci::BuildNeed', foreign_key: :build_id, inverse_of: :build
+  has_many :needs,
+    class_name: 'Ci::BuildNeed',
+    foreign_key: [:build_id, :partition_id],
+    primary_key: [:id, :partition_id],
+    inverse_of: :build
 
   attribute :retried, default: false
 
@@ -128,7 +130,7 @@ class CommitStatus < Ci::ApplicationRecord
     # we mark `processed` as always changed:
     # another process might change its value and our object
     # will not be refreshed to pick the change
-    self.processed_will_change!
+    processed_will_change!
 
     if latest?
       self.processed = false # force refresh of all dependent ones
@@ -402,6 +404,7 @@ class CommitStatus < Ci::ApplicationRecord
   private
 
   def unrecoverable_failure?
-    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? || data_integrity_failure?
+    script_failure? || missing_dependency_failure? || archived_failure? || scheduler_failure? ||
+      data_integrity_failure? || pipeline_variables_file_missing? || runtime_environment_unavailable?
   end
 end

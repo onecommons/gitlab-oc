@@ -1,7 +1,7 @@
 ---
-stage: GitLab Delivery
-group: Operate
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+stage: Developer Experience
+group: Application Lifecycle
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Linux cheat sheet
 ---
 
@@ -19,7 +19,7 @@ having an issue with GitLab, you may want to check your [support options](https:
 first, before attempting to use this information.
 
 > [!warning]
-> It is [beyond the scope of GitLab Support to assist in systems administration](https://about.gitlab.com/support/statement-of-support/#training). GitLab administrators are expected to know these commands for their distribution
+> It is [beyond the scope of GitLab Support to assist in systems administration](https://support.gitlab.com/hc/en-us/articles/11625911285404-Statement-of-Support#user-content-training). GitLab administrators are expected to know these commands for their distribution
 > of choice. If you are a GitLab Support Engineer, consider this a cross-reference to
 > translate `yum` -> `apt-get` and the like.
 

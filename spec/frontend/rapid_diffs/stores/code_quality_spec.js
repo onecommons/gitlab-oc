@@ -6,6 +6,7 @@ import { createAlert } from '~/alert';
 import { useCodeQuality } from '~/rapid_diffs/stores/code_quality';
 import axios from '~/lib/utils/axios_utils';
 import {
+  HTTP_STATUS_BAD_REQUEST,
   HTTP_STATUS_OK,
   HTTP_STATUS_NO_CONTENT,
   HTTP_STATUS_INTERNAL_SERVER_ERROR,
@@ -98,6 +99,24 @@ describe('Code quality store', () => {
         }),
       );
       expect(store.loaded).toBe(false);
+    });
+
+    it('shows no alert when the head pipeline has no code quality reports', async () => {
+      mockAxios
+        .onGet(endpoint)
+        .reply(
+          HTTP_STATUS_BAD_REQUEST,
+          { status_reason: 'This merge request does not have codequality reports' },
+          {},
+        );
+
+      store.fetchCodeQuality();
+      await waitForPromises();
+
+      expect(createAlert).not.toHaveBeenCalled();
+      expect(store.files).toBeNull();
+      expect(store.loaded).toBe(false);
+      expect(mockAxios.history.get).toHaveLength(1);
     });
   });
 

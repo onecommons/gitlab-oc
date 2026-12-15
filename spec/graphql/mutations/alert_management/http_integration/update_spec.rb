@@ -11,7 +11,7 @@ RSpec.describe Mutations::AlertManagement::HttpIntegration::Update, feature_cate
 
   let(:args) { { id: GitlabSchema.id_from_object(integration), active: false, name: 'New Name' } }
 
-  specify { expect(described_class).to require_graphql_authorizations(:admin_operations) }
+  specify { expect(described_class).to require_graphql_authorizations(:update_http_integration) }
 
   describe '#resolve' do
     subject(:resolve) { mutation_for(project, current_user).resolve(args) }

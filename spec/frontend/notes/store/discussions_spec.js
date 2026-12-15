@@ -377,6 +377,27 @@ describe('discussions store', () => {
       expect(note.award_emoji).toHaveLength(0);
     });
 
+    it("drops the user's other tones of the emoji when a tone is added with the preference on", () => {
+      window.gon.emoji_skin_tone = 'medium';
+      const note = {
+        id: 'foo',
+        award_emoji: [
+          { name: 'thumbsup', user: { id: 1, name: 'Test User' } },
+          { name: 'thumbsup_tone1', user: { id: 2, name: 'Other User' } },
+          { name: 'thumbsdown', user: { id: 1, name: 'Test User' } },
+        ],
+      };
+      useDiscussions().discussions = [{ id: 'abc', notes: [note] }];
+
+      useDiscussions().toggleAward({ note, award: 'thumbsup_tone3' });
+
+      expect(note.award_emoji.map(({ name, user }) => [name, user.id])).toEqual([
+        ['thumbsup_tone1', 2],
+        ['thumbsdown', 1],
+        ['thumbsup_tone3', 1],
+      ]);
+    });
+
     it('does not remove award from another user', () => {
       const note = {
         id: 'foo',

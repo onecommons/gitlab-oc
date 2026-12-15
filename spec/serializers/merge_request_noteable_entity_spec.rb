@@ -11,6 +11,12 @@ RSpec.describe MergeRequestNoteableEntity, feature_category: :code_review_workfl
   let(:request) { EntityRequest.new(current_user: user) }
   let(:entity) { described_class.new(merge_request, request: request).as_json }
 
+  it 'does not expose new_blob_path or look up the source branch' do
+    expect(merge_request).not_to receive(:source_branch_exists?)
+
+    expect(entity).not_to have_key(:new_blob_path)
+  end
+
   describe '#is_project_archived' do
     subject { entity[:is_project_archived] }
 

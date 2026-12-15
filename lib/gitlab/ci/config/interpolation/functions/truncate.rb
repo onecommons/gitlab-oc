@@ -16,7 +16,9 @@ module Gitlab
 
             def execute(input_value)
               if input_value.is_a?(String)
-                input_value[offset, length].to_s
+                # String#[] raises RangeError for an Integer that does not fit in a C long.
+                size = input_value.length
+                input_value[offset.clamp(0, size), length.clamp(0, size)].to_s
               else
                 error('invalid input type: truncate can only be used with string inputs')
                 nil

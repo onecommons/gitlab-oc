@@ -24,7 +24,9 @@ RSpec.describe Gitlab::Daemon do
     end
 
     it 'subsequent invocations provide the same instance' do
-      expect(described_class.instance).to eq(described_class.instance)
+      first_instance = described_class.instance
+
+      expect(described_class.instance).to be(first_instance)
     end
 
     it 'creates at_exit hook when instance is created' do
@@ -121,13 +123,13 @@ RSpec.describe Gitlab::Daemon do
     describe '#start_working' do
       context 'when start_working fails' do
         before do
-          expect(subject).to receive(:start_working) { false }
+          expect(subject).to receive(:start_working).and_return(false)
         end
 
         it 'does not start thread' do
           expect(subject).not_to receive(:run_thread)
 
-          expect(subject.start).to eq(nil)
+          expect(subject.start).to be_nil
         end
       end
     end

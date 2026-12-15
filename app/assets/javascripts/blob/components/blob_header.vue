@@ -86,8 +86,15 @@ export default {
     },
   },
   watch: {
+    activeViewerType(newVal) {
+      // Browser Back can switch the viewer without a click. Blame owns the selection while it's on
+      if (this.viewer && !this.showBlameInfo) this.viewer = newVal;
+    },
     showBlameInfo(newVal) {
-      if (!newVal && this.viewer === BLAME_VIEWER) {
+      // Blame can also be turned on through the URL, so keep the switcher in sync
+      if (newVal && this.viewer) {
+        this.viewer = BLAME_VIEWER;
+      } else if (!newVal && this.viewer === BLAME_VIEWER) {
         this.viewer = this.activeViewerType;
       }
     },

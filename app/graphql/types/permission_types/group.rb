@@ -5,6 +5,8 @@ module Types
     class Group < BasePermissionType
       graphql_name 'GroupPermissions'
 
+      authorize_granular_token parent_authorizes: :read_group
+
       abilities(
         :read_group,
         :change_group,
@@ -27,7 +29,7 @@ module Types
       def can_leave
         return false unless current_user
 
-        current_user.can_leave_group?(object)
+        Ability.allowed?(current_user, :delete_group_member, object.member(current_user))
       end
 
       def admin_all_resources

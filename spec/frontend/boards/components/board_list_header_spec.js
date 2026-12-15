@@ -1,6 +1,7 @@
 import { GlButtonGroup, GlAnimatedChevronLgRightDownIcon } from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { createControlledMockApollo } from 'helpers/mock_apollo_helper';
 import { mountExtended, shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
@@ -11,8 +12,8 @@ import {
   mockMilestoneQueryResponse,
   mockMilestoneQueryList,
 } from 'jest/boards/mock_data';
-import { parseBoolean } from '~/lib/utils/common_utils';
 import BoardListHeader from '~/boards/components/board_list_header.vue';
+import ItemCount from '~/boards/components/item_count.vue';
 import MilestonePopover from '~/issuable/popover/components/milestone_popover.vue';
 import updateBoardListMutation from '~/boards/graphql/board_list_update.mutation.graphql';
 import { ListType } from '~/boards/constants';
@@ -51,7 +52,6 @@ describe('Board List Header Component', () => {
     currentUserId = 1,
     listQueryHandler = jest.fn().mockResolvedValue(boardListQueryResponse()),
     updateListHandler = updateListHandlerSuccess,
-    injectedProps = {},
     mountFn = shallowMountExtended,
     additionalApolloMocks = [],
     list = null,
@@ -101,7 +101,6 @@ describe('Board List Header Component', () => {
         currentUserId,
         isEpicBoard: false,
         disabled: false,
-        ...injectedProps,
       },
       stubs: {
         GlButtonGroup,
@@ -121,6 +120,51 @@ describe('Board List Header Component', () => {
   const findBoardListHeader = () => wrapper.findByTestId('board-list-header');
   const findMilestoneTrigger = () => wrapper.findByTestId('milestone-trigger');
   const findMilestonePopover = () => wrapper.findComponent(MilestonePopover);
+
+  it('only shows the grab cursor on a movable list when list dragging is enabled', async () => {
+    createComponent({ listType: ListType.label });
+    expect(findTitle().classes()).toContain('gl-cursor-grab');
+
+    await wrapper.setProps({ listDragDisabled: true });
+    expect(findTitle().classes()).not.toContain('gl-cursor-grab');
+
+    await wrapper.setProps({ listDragDisabled: false });
+    expect(findTitle().classes()).toContain('gl-cursor-grab');
+  });
+
+  describe('item count', () => {
+    beforeEach(() => {
+      createComponent();
+    });
+
+    describe('while the list query is loading', () => {
+      it('renders the count icon without a number', () => {
+        expect(wrapper.findByTestId('item-count').exists()).toBe(true);
+        expect(wrapper.findComponent(ItemCount).exists()).toBe(false);
+      });
+    });
+
+    describe('when the list query returns a count', () => {
+      beforeEach(async () => {
+        await mockApollo.resolveQuery(listQuery, boardListQueryResponse({ issuesCount: 5 }));
+      });
+
+      it('renders the item count', () => {
+        expect(wrapper.findComponent(ItemCount).props('currentCount')).toBe(5);
+      });
+    });
+
+    describe('when the list query returns no list', () => {
+      beforeEach(async () => {
+        await mockApollo.resolveQuery(listQuery, { data: { boardList: null } });
+      });
+
+      it('does not render the item count', () => {
+        expect(wrapper.findByTestId('item-count').exists()).toBe(false);
+        expect(wrapper.findComponent(ItemCount).exists()).toBe(false);
+      });
+    });
+  });
 
   it('renders border when label color is present', async () => {
     const expected = [
@@ -223,6 +267,21 @@ describe('Board List Header Component', () => {
     it('does not render for non-milestone lists', async () => {
       await createComponent({ listType: ListType.label });
       expect(findMilestonePopover().exists()).toBe(false);
+    });
+  });
+
+  describe('assignee list', () => {
+    it('links the assignee avatar to the assignee webPath', () => {
+      createComponent({
+        list: {
+          ...mockLabelList,
+          label: null,
+          listType: ListType.assignee,
+          assignee: { name: 'Administrator', avatarUrl: '/avatar.png', webPath: '/root' },
+        },
+      });
+
+      expect(wrapper.find('.user-avatar-link').attributes('href')).toBe('/root');
     });
   });
 

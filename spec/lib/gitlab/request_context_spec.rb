@@ -9,10 +9,13 @@ RSpec.describe Gitlab::RequestContext, :request_store, feature_category: :applic
     allow(subject).to receive(:enabled?).and_return(true)
   end
 
-  it { is_expected.to have_attributes(client_ip: nil, start_thread_cpu_time: nil, request_start_time: nil) }
+  it 'starts with nothing recorded' do
+    is_expected.to have_attributes(client_ip: nil, user_agent: nil, start_thread_cpu_time: nil, request_start_time: nil)
+  end
 
   describe '.start_request_context' do
-    let(:request) { ActionDispatch::Request.new({ 'REMOTE_ADDR' => '1.2.3.4' }) }
+    let(:user_agent) { 'GitLabMobile/1.2.0 (iOS 26.0.1; build 45)' }
+    let(:request) { ActionDispatch::Request.new({ 'REMOTE_ADDR' => '1.2.3.4', 'HTTP_USER_AGENT' => user_agent }) }
     let(:start_request_context) { described_class.start_request_context(request: request) }
 
     before do
@@ -23,12 +26,44 @@ RSpec.describe Gitlab::RequestContext, :request_store, feature_category: :applic
       expect { start_request_context }.to change { subject.client_ip }.from(nil).to('1.2.3.4')
     end
 
+    it 'sets the user agent' do
+      expect { start_request_context }.to change { subject.user_agent }.from(nil).to(user_agent)
+    end
+
     it 'sets the spam params' do
       expect { start_request_context }.to change { subject.spam_params }.from(nil).to(::Spam::SpamParams)
     end
 
     it 'sets the request start time' do
       expect { start_request_context }.to change { subject.request_start_time }.from(nil).to(123)
+    end
+
+    it 'leaves the request timeout unset when Rack::Timeout enforces no timeout' do
+      expect { start_request_context }.not_to change { subject.request_timeout_at }.from(nil)
+    end
+
+    context 'when Rack::Timeout is enforcing a timeout' do
+      let(:rack_timeout_info) { ::Rack::Timeout::RequestDetails.new(nil, nil, nil, 60) }
+      let(:request) do
+        ActionDispatch::Request.new(
+          { 'REMOTE_ADDR' => '1.2.3.4', ::Rack::Timeout::ENV_INFO_KEY => rack_timeout_info })
+      end
+
+      before do
+        allow(Gitlab::Metrics::System).to receive(:monotonic_time).and_return(1000.0)
+      end
+
+      it 'sets the request timeout to the time it computed' do
+        expect { start_request_context }.to change { subject.request_timeout_at }.from(nil).to(1060.0)
+      end
+
+      context 'when the request already spent time being serviced' do
+        let(:rack_timeout_info) { ::Rack::Timeout::RequestDetails.new(nil, nil, 5, 60) }
+
+        it 'discounts the time already spent' do
+          expect { start_request_context }.to change { subject.request_timeout_at }.from(nil).to(1055.0)
+        end
+      end
     end
   end
 

@@ -1,4 +1,10 @@
-import { orderGroups, reorderGroupIds } from '~/work_items/board/grouping/ordering';
+import {
+  GROUP_SORT,
+  orderGroups,
+  reorderGroupIds,
+  effectiveGroupSort,
+  applyGroupSort,
+} from '~/work_items/board/grouping/ordering';
 
 describe('work_items/board/grouping/ordering', () => {
   const groupBy = { property: 'status' };
@@ -32,7 +38,7 @@ describe('work_items/board/grouping/ordering', () => {
     });
 
     it('appends groups absent from groupOrder after the ordered ones, in default order', () => {
-      // Only c and a are ordered; b (e.g. a newly-added status) falls to the end.
+      // groupOrder only mentions c and a; b is like a newly-added status, so it falls to the end.
       const groupOrder = [groupId(values[2]), groupId(values[0])];
 
       expect(orderGroups({ groupOrder, groupBy, values })).toEqual([
@@ -109,6 +115,61 @@ describe('work_items/board/grouping/ordering', () => {
         values[1],
         values[0],
         values[2],
+      ]);
+    });
+  });
+
+  describe('effectiveGroupSort', () => {
+    it.each(Object.values(GROUP_SORT))('returns an explicit %s as-is', (groupSort) => {
+      expect(effectiveGroupSort({ groupSort, groupOrder: [] })).toBe(groupSort);
+    });
+
+    it('defaults to manual when unset but a groupOrder was already saved (pre-existing drag)', () => {
+      expect(effectiveGroupSort({ groupOrder: ['status:a'] })).toBe(GROUP_SORT.MANUAL);
+    });
+
+    it('defaults to ascending when unset and there is no groupOrder', () => {
+      expect(effectiveGroupSort({ groupOrder: [] })).toBe(GROUP_SORT.ASC);
+      expect(effectiveGroupSort({})).toBe(GROUP_SORT.ASC);
+    });
+  });
+
+  describe('applyGroupSort', () => {
+    it('returns values in their incoming order for ascending', () => {
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.ASC, groupBy })).toEqual(values);
+    });
+
+    it('reverses the values for descending', () => {
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.DESC, groupBy })).toEqual([
+        values[2],
+        values[1],
+        values[0],
+      ]);
+    });
+
+    it('does not mutate the input values array for descending', () => {
+      const input = [...values];
+
+      applyGroupSort({ values: input, groupSort: GROUP_SORT.DESC, groupBy });
+
+      expect(input).toEqual(values);
+    });
+
+    it('delegates to orderGroups for manual', () => {
+      const groupOrder = [groupId(values[2]), groupId(values[0]), groupId(values[1])];
+
+      expect(applyGroupSort({ values, groupSort: GROUP_SORT.MANUAL, groupOrder, groupBy })).toEqual(
+        [values[2], values[0], values[1]],
+      );
+    });
+
+    it('falls back to manual when groupSort is unset but groupOrder was already saved', () => {
+      const groupOrder = [groupId(values[2]), groupId(values[0])];
+
+      expect(applyGroupSort({ values, groupOrder, groupBy })).toEqual([
+        values[2],
+        values[0],
+        values[1],
       ]);
     });
   });

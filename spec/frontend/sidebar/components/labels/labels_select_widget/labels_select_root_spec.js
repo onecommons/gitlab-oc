@@ -46,7 +46,7 @@ const GlCollapsibleListboxStub = stubComponent(GlCollapsibleListbox, {
 
 // Stub that renders toggle and default slots so buttons inside are accessible in tests.
 const GlDisclosureDropdownStub = stubComponent(GlDisclosureDropdown, {
-  template: `<div><slot name="toggle" :toggle-props="{}" /><slot /></div>`,
+  template: `<div><slot name="toggle" :accessibility-attributes="{}" /><slot /></div>`,
 });
 
 const successfulQueryHandler = jest.fn().mockResolvedValue(issuableLabelsQueryResponse);
@@ -133,6 +133,18 @@ describe('LabelsSelectRoot', () => {
     },
   );
 
+  describe('when the collapsed sidebar icon requests the labels dropdown', () => {
+    it('emits `toggle-collapse`', async () => {
+      createComponent();
+      await waitForPromises();
+
+      document.dispatchEvent(new Event('toggleSidebarRevealLabelsDropdown'));
+      await nextTick();
+
+      expect(wrapper.emitted('toggle-collapse')).toEqual([[]]);
+    });
+  });
+
   describe('if dropdown variant is `sidebar`', () => {
     it('renders the listbox and the edit toggle button', () => {
       createComponent();
@@ -169,6 +181,21 @@ describe('LabelsSelectRoot', () => {
       it('emits `toggle-collapse` when the dropdown value emits `on-collapsed-value-click`', () => {
         findDropdownValue().vm.$emit('on-collapsed-value-click');
         expect(wrapper.emitted('toggle-collapse')).toEqual([[]]);
+      });
+
+      it('passes None to the dropdown value as the empty text', () => {
+        expect(findDropdownValue().text()).toBe('None');
+      });
+    });
+
+    describe('when a default slot is passed', () => {
+      beforeEach(async () => {
+        createComponent({ slots: { default: 'No labels' } });
+        await waitForPromises();
+      });
+
+      it('passes the slot to the dropdown value as the empty text', () => {
+        expect(findDropdownValue().text()).toBe('No labels');
       });
     });
 
@@ -239,10 +266,10 @@ describe('LabelsSelectRoot', () => {
         expect(findCreateView().exists()).toBe(true);
       });
 
-      it('restores the listbox when hideCreateView is emitted', async () => {
+      it('restores the listbox when `hide-create-view` is emitted', async () => {
         createComponent();
         await openCreateForm();
-        findCreateView().vm.$emit('hideCreateView');
+        findCreateView().vm.$emit('hide-create-view');
         await nextTick();
         expect(findCreateFormDropdown().exists()).toBe(false);
         expect(findListbox().exists()).toBe(true);
@@ -261,7 +288,7 @@ describe('LabelsSelectRoot', () => {
         createComponent();
         await openCreateForm();
         const newLabel = { id: 'gid://gitlab/ProjectLabel/99', title: 'New', color: '#FF0000' };
-        findCreateView().vm.$emit('labelCreated', newLabel);
+        findCreateView().vm.$emit('label-created', newLabel);
         await nextTick();
         expect(findCreateFormDropdown().exists()).toBe(false);
         expect(findListbox().props('selected')).toContain(newLabel.id);

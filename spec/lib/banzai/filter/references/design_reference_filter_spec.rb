@@ -129,7 +129,7 @@ RSpec.describe Banzai::Filter::References::DesignReferenceFilter, feature_catego
   end
 
   describe '#data_attributes_for' do
-    let(:subject) { filter_instance.data_attributes_for(input_text, project, design) }
+    subject { filter_instance.data_attributes_for(input_text, project, design) }
 
     it 'includes expected attributes' do
       is_expected.to include(

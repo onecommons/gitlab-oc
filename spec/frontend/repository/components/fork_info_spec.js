@@ -47,19 +47,23 @@ describe('ForkInfo component', () => {
 
   const createSyncForkDetailsData = (
     forkDetails = { ahead: 3, behind: 7, isSyncing: false, hasConflicts: false },
+    errors = [],
   ) => {
     return {
       data: {
-        projectSyncFork: { details: forkDetails, errors: [] },
+        projectSyncFork: { details: forkDetails, errors },
       },
     };
   };
 
-  const createComponent = (props = {}, mutationData = {}) => {
+  const createComponent = (props = {}, mutationData = {}, mutationErrors = []) => {
     wrapper = shallowMountExtended(ForkInfo, {
       apolloProvider: createMockApollo([
         [forkDetailsQuery, mockForkDetailsQuery],
-        [syncForkMutation, jest.fn().mockResolvedValue(createSyncForkDetailsData(mutationData))],
+        [
+          syncForkMutation,
+          jest.fn().mockResolvedValue(createSyncForkDetailsData(mutationData, mutationErrors)),
+        ],
       ]),
       propsData: { ...propsForkInfo, ...props },
       stubs: {
@@ -305,6 +309,44 @@ describe('ForkInfo component', () => {
   });
 
   describe('projectSyncFork mutation', () => {
+    it('shows the first mutation error', async () => {
+      const errors = ['This service has been called too many times.', 'Another error'];
+      await createComponent({}, null, errors);
+
+      await startForkUpdate();
+
+      expect(createAlert).toHaveBeenCalledTimes(1);
+      expect(createAlert).toHaveBeenCalledWith({ message: errors[0] });
+    });
+
+    it('preserves fork details when the mutation returns no details', async () => {
+      await createComponent({}, null, ['Target branch does not exist']);
+      const divergenceMessage = findDivergenceMessage().text();
+
+      await startForkUpdate();
+      await waitForPolling();
+
+      expect(findDivergenceMessage().text()).toBe(divergenceMessage);
+      expect(findUpdateForkButton().exists()).toBe(true);
+      expect(findUpdateForkButton().props('disabled')).toBe(false);
+      expect(mockForkDetailsQuery).toHaveBeenCalledTimes(1);
+    });
+
+    it('updates fork details even when the mutation returns errors', async () => {
+      const errors = ['Another fork sync is already in progress'];
+      await createComponent(
+        {},
+        { ahead: 0, behind: 3, isSyncing: true, hasConflicts: false },
+        errors,
+      );
+
+      await startForkUpdate();
+
+      expect(createAlert).toHaveBeenCalledWith({ message: errors[0] });
+      expect(findLoadingIcon().exists()).toBe(true);
+      expect(findUpdateForkButton().props('disabled')).toBe(true);
+    });
+
     it('changes button to have loading state', async () => {
       await createComponent({}, { ahead: 0, behind: 3, isSyncing: true, hasConflicts: false });
       mockResolvedForkDetailsQuery({ ahead: 0, behind: 3, isSyncing: false, hasConflicts: false });

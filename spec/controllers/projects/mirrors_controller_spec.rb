@@ -96,7 +96,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'setting up SSH public-key authentication' do
+    context 'when setting up SSH public-key authentication' do
       let(:ssh_mirror_attributes) do
         {
           'auth_method' => 'ssh_public_key',
@@ -129,7 +129,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       sign_in(project.first_owner)
     end
 
-    context 'With valid URL for a push' do
+    context 'with valid URL for a push' do
       let(:remote_mirror_attributes) do
         { "0" => { "enabled" => "0", url: 'https://updated.example.com' } }
       end
@@ -158,7 +158,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'With invalid URL for a push' do
+    context 'with invalid URL for a push' do
       let(:remote_mirror_attributes) do
         { "0" => { "enabled" => "0", url: 'ftp://invalid.invalid' } }
       end
@@ -177,7 +177,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       context 'when service returns an error' do
         before do
           allow(::RemoteMirrors::CreateService).to receive(:new).and_return(
-            instance_double('RemoteMirrors::CreateService', execute: ServiceResponse.error(message: 'ServiceError'))
+            instance_double(RemoteMirrors::CreateService, execute: ServiceResponse.error(message: 'ServiceError'))
           )
         end
 
@@ -250,13 +250,19 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       sign_in(project.first_owner)
     end
 
-    context 'invalid URLs' do
-      %w[
-        INVALID
-        git@example.com:foo/bar.git
-        ssh://git@example.com:foo/bar.git
-        ssh://127.0.0.1/foo/bar.git
-      ].each do |url|
+    context 'when the SSH URL is missing' do
+      it 'returns an invalid URL error with a 400 response', :aggregate_failures do
+        get :ssh_host_keys,
+          params: { namespace_id: project.namespace, project_id: project }
+
+        expect(response).to have_gitlab_http_status(:bad_request)
+        expect(json_response).to eq('message' => 'Invalid URL')
+      end
+    end
+
+    context 'with invalid URLs' do
+      ['', 'INVALID', 'git@example.com:foo/bar.git', 'ssh://git@example.com:foo/bar.git',
+        'ssh://127.0.0.1/foo/bar.git'].each do |url|
         it "returns an error with a 400 response for URL #{url.inspect}" do
           do_get(project, url)
 
@@ -266,7 +272,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'no data in cache' do
+    context 'with no data in cache' do
       it 'requests the cache to be filled and returns a 204 response' do
         expect(ExternalServiceReactiveCachingWorker).to receive(:perform_async).with(cache.class.name, cache.id).at_least(:once)
 
@@ -276,7 +282,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'error in the cache' do
+    context 'with error in the cache' do
       it 'returns the error with a 400 response' do
         stub_reactive_cache(cache, error: 'An error')
 
@@ -287,7 +293,7 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    context 'data in the cache' do
+    context 'with data in the cache' do
       let(:ssh_key) { 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAfuCHKVTjquxvt6CM6tdG4SLp1Btn/nOeHHE5UOzRdf' }
       let(:ssh_fp) { { type: 'ed25519', bits: 256, fingerprint: '2e:65:6a:c8:cf:bf:b2:8b:9a:bd:6d:9f:11:5c:12:16', fingerprint_sha256: 'SHA256:eUXGGm1YGsMAS7vkcx6JOJdOGHPem5gQp4taiCfCLB8', index: 0 } }
 
@@ -301,8 +307,19 @@ RSpec.describe Projects::MirrorsController, feature_category: :source_code_manag
       end
     end
 
-    def do_get(project, url = 'ssh://example.com')
-      get :ssh_host_keys, params: { namespace_id: project.namespace, project_id: project, ssh_url: url }
+    context 'when compare_host_keys is given' do
+      it 'passes it to SshHostKey' do
+        expect(SshHostKey).to receive(:new)
+          .with(hash_including(compare_host_keys: 'true'))
+          .and_call_original
+
+        do_get(project, 'ssh://example.com', compare_host_keys: 'true')
+      end
+    end
+
+    def do_get(project, url = 'ssh://example.com', extra_params = {})
+      get :ssh_host_keys,
+        params: { namespace_id: project.namespace, project_id: project, ssh_url: url }.merge(extra_params)
     end
   end
 

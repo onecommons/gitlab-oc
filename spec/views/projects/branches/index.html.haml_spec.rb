@@ -24,6 +24,7 @@ RSpec.describe 'projects/branches/index.html.haml', feature_category: :source_co
     assign(:related_merge_requests, {})
     assign(:overview_max_branches, 5)
     assign(:branch_pipeline_statuses, {})
+    assign(:merged_branch_names, Set.new)
   end
 
   it 'renders list of active and stale branches' do

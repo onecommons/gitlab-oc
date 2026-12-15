@@ -16,6 +16,7 @@ module API
         expose :owner, using: ::API::Entities::UserBasic
         expose :inputs,
           using: Entities::Ci::Input,
+          documentation: { is_array: true },
           if: ->(schedule, options) {
             options[:user] && Ability.allowed?(options[:user], :read_pipeline_schedule_inputs, schedule)
           }

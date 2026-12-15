@@ -98,6 +98,7 @@ describe('IssuableForm', () => {
         },
       ])('creates $id autosave when $id input exist', ({ id, input, selector }) => {
         $form.append(input);
+        // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery expects a selector.
         const $input = $form.find(selector);
         createIssuable($form);
 

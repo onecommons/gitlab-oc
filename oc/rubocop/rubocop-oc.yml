@@ -41,7 +41,16 @@ API/EntityFieldType:
 API/GrapeArrayMissingCoerce:
   Include:
   - oc/**/api/**/*.rb
+API/HiddenEndpointReason:
+  Include:
+  - oc/lib/**/api/**/*.rb
 API/LifecycleInDescription:
+  Include:
+  - oc/lib/**/api/**/*.rb
+API/ListEndpointPagination:
+  Include:
+  - oc/lib/**/api/**/*.rb
+API/PaginatedEndpointIsArray:
   Include:
   - oc/lib/**/api/**/*.rb
 API/ParameterDescription:
@@ -56,6 +65,9 @@ API/ParameterType:
 API/ParameterValuesProc:
   Include:
   - oc/lib/**/api/**/*.rb
+API/PresentedEntityMatchesSuccess:
+  Include:
+  - oc/lib/**/api/**/*.rb
 API/RouteSettingLifecycle:
   Include:
   - oc/lib/**/api/**/*.rb
@@ -63,6 +75,9 @@ API/RouteSettingTier:
   Include:
   - oc/lib/**/api/**/*.rb
 API/SameAsDescription:
+  Include:
+  - oc/lib/**/api/**/*.rb
+API/TierInDescription:
   Include:
   - oc/lib/**/api/**/*.rb
 Capybara/TestidFinders:
@@ -113,6 +128,12 @@ Cop/StaticTranslationDefinition:
 Cop/UserAdmin:
   Exclude:
   - oc/spec/**/*.rb
+Database/AvoidFactoryBotInSeeds:
+  Exclude:
+  - oc/db/seeds/data_seeder/**/*
+  Include:
+  - oc/db/fixtures/**/*.rb
+  - oc/db/seeds/**/*.rb
 Database/AvoidUnpartitionedCiRelations:
   Exclude:
   - oc/spec/**/*
@@ -123,6 +144,11 @@ Database/MultipleDatabases:
   Exclude:
   - oc/db/**/*.rb
   - oc/lib/oc/gitlab/background_migration/**/*.rb
+Gitlab/Authz/AvoidGranularTokenTodo:
+  Include:
+  - oc/lib/api/**/*.rb
+  - oc/lib/gitlab_subscriptions/api/**/*.rb
+  - oc/lib/oc/api/**/*.rb
 Gitlab/Authz/AvoidHighestRoleUsage:
   Include:
   - oc/app/policies/**/*.rb
@@ -135,9 +161,14 @@ Gitlab/Authz/DisallowAbilityAllowed:
 Gitlab/Authz/RoleCheckInRule:
   Include:
   - oc/app/policies/**/*.rb
+Gitlab/Authz/UseGranularTokenDirective:
+  Include:
+  - oc/app/graphql/**/*.rb
 Gitlab/Authz/UsePolicyHelpers:
   Include:
   - oc/spec/policies/**/*
+  - oc/spec/support/shared_examples/authz/**/*
+  - oc/spec/support/shared_examples/policies/**/*
 Gitlab/AvoidCurrentOrganization:
   Exclude:
   - oc/app/controllers/**/*
@@ -147,6 +178,10 @@ Gitlab/AvoidCurrentOrganization:
   - oc/app/workers/**/*
   - oc/lib/api/**/*
   - oc/spec/**/*
+Gitlab/AvoidDirectGitlabSubscriptionUsage:
+  Include:
+  - oc/app/**/*.rb
+  - oc/lib/**/*.rb
 Gitlab/AvoidGitlabDedicatedInstanceChecks:
   Exclude:
   - oc/db/fixtures/**/*
@@ -205,6 +240,9 @@ Gitlab/HardDeleteCalls:
   - oc/db/fixtures/**/*
   - oc/lib/tasks/**/*.rake
   - oc/spec/**/*
+Gitlab/LogExceptionKey:
+  Exclude:
+  - oc/spec/**/*.rb
 Gitlab/ModuleWithInstanceVariables:
   Exclude:
   - oc/**/emails/**/*.rb
@@ -222,6 +260,26 @@ Gitlab/NoFindInWorkers:
 Gitlab/NoHelpersInPresenters:
   Include:
   - oc/app/presenters/**/*.rb
+Gitlab/PackageMetadataBoundary:
+  Exclude:
+  - oc/app/events/package_metadata/**/*
+  - oc/app/finders/package_metadata/**/*
+  - oc/app/graphql/resolvers/package_metadata/**/*
+  - oc/app/models/package_metadata/**/*
+  - oc/app/services/package_metadata/**/*
+  - oc/app/workers/package_metadata/**/*
+  - oc/db/**/*
+  - oc/lib/gitlab/package_metadata/**/*
+  - oc/spec/**/*
+Gitlab/PackageMetadataDataStore:
+  Exclude:
+  - oc/app/services/package_metadata/data_store/**/*
+  Include:
+  - oc/app/finders/package_metadata/**/*
+  - oc/app/models/package_metadata/**/*
+  - oc/app/services/package_metadata/**/*
+  - oc/app/workers/package_metadata/**/*
+  - oc/lib/gitlab/package_metadata/**/*
 Gitlab/PolicyRuleBoolean:
   Include:
   - oc/app/policies/**/*
@@ -231,6 +289,13 @@ Gitlab/RSpec/AvoidCreateDefaultOrganization:
 Gitlab/Rails/AttrEncrypted:
   Include:
   - oc/app/models/**/*.rb
+  - oc/lib/gitlab/background_migration/**/*.rb
+  - oc/lib/oc/gitlab/background_migration/**/*.rb
+Gitlab/Rails/EncryptsDeterministic:
+  Include:
+  - oc/app/models/**/*.rb
+  - oc/lib/gitlab/background_migration/**/*.rb
+  - oc/lib/oc/gitlab/background_migration/**/*.rb
 Gitlab/RailsLogger:
   Exclude:
   - oc/spec/**/*.rb
@@ -285,6 +350,11 @@ Graphql/ResolverType:
   - oc/app/graphql/resolvers/**/*
 Mcp/UseGraphqlQueryFile:
   Include:
+  - oc/app/services/mcp/tools/**/*
+  - oc/app/services/oc/mcp/tools/**/*
+Mcp/VersionedMethodNaming:
+  Include:
+  - oc/app/services/mcp/tools/**/*
   - oc/app/services/oc/mcp/tools/**/*
 Naming/FileName:
   Exclude:
@@ -310,6 +380,9 @@ Performance/ChainArrayAllocation:
 QA/SelectorUsage:
   Include:
   - oc/spec/**/*.rb
+RSpec/ApiListQueryCount:
+  Include:
+  - oc/spec/requests/api/**/*_spec.rb
 RSpec/AvoidConditionalStatements:
   Include:
   - oc/spec/features/**/*.rb
@@ -375,6 +448,9 @@ RSpec/FeatureSpecMaxExamples:
 RSpec/HaveGitlabHttpStatus:
   Include:
   - oc/spec/**/*
+RSpec/LocaleMocking:
+  Include:
+  - oc/spec/**/*.rb
 RSpec/MissingMatchWhenNegated:
   Include:
   - oc/spec/**/*

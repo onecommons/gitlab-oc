@@ -33,9 +33,7 @@ module Sidebars
         private
 
         def configuration_menu_item
-          unless render_configuration_menu_item?
-            return ::Sidebars::NilMenuItem.new(item_id: :configuration)
-          end
+          return ::Sidebars::NilMenuItem.new(item_id: :configuration) unless render_configuration_menu_item?
 
           ::Sidebars::MenuItem.new(
             title: _('Security configuration'),
@@ -43,6 +41,7 @@ module Sidebars
             super_sidebar_parent: ::Sidebars::Projects::SuperSidebarMenus::SecureMenu,
             active_routes: { path: configuration_menu_item_paths },
             item_id: :configuration,
+            badge: configuration_menu_item_badge,
             description: _('Configure security scanning and settings'),
             library_icon: 'secrets-manager'
           )
@@ -56,6 +55,10 @@ module Sidebars
           %w[
             projects/security/configuration#show
           ]
+        end
+
+        def configuration_menu_item_badge
+          nil
         end
       end
     end

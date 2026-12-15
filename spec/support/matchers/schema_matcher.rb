@@ -59,6 +59,22 @@ RSpec::Matchers.define :match_response_schema do |schema, dir: nil, **options|
   end
 end
 
+# Checks a JSON body against an OpenAPI schema file in lib/api/schemas, the
+# files `success schema:` publishes for responses no Grape entity describes.
+RSpec::Matchers.define :match_api_schema_file do |name|
+  match do |body|
+    @schema_path = Rails.root.join("lib/api/schemas/#{name}.json")
+    @data = body.is_a?(String) ? Gitlab::Json.parse(body) : body
+    @schema_errors = JSONSchemer.schema(@schema_path, meta_schema: JSONSchemer.openapi30).validate(@data).to_a
+    @schema_errors.none?
+  end
+
+  failure_message do
+    "expected JSON to match #{@schema_path}:\n" \
+      "#{@schema_errors.map { |error| JSONSchemer::Errors.pretty(error) }.join("\n")}"
+  end
+end
+
 RSpec::Matchers.define :match_metric_definition_schema do |path, dir: nil, **options|
   match do |data|
     schema_path = Pathname.new(Rails.root.join(dir.to_s, path).to_s)

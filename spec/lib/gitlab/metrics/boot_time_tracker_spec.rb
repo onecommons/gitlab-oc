@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Metrics::BootTimeTracker, feature_category: :observability do
+RSpec.describe Gitlab::Metrics::BootTimeTracker, feature_category: :scalability do
   let(:logger) { double('logger') }
   let(:gauge) { double('gauge') }
   let(:counter) { double('counter') }

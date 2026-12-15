@@ -45,7 +45,9 @@ describe('Settings Panels', () => {
     });
 
     it('should expand panel containing linked hash', () => {
-      window.location.hash = '#group_description';
+      // Use the server-rendered Vue mount point nested in the panel. Fields
+      // rendered by the Vue app are not in the fixture.
+      window.location.hash = '#js-group-general-settings';
 
       const panel = document.querySelector('#js-general-settings');
       // Our test environment automatically expands everything so we need to clear that out first
@@ -81,10 +83,12 @@ describe('Settings Panels', () => {
       $section = $('#js-general-settings');
     });
 
-    it('removes no-animate class when toggling', () => {
-      $section.addClass('no-animate');
-      toggleSection($section);
-      expect($section.hasClass('no-animate')).toBe(false);
+    describe('when toggling', () => {
+      it('removes no-animate class', () => {
+        $section.addClass('no-animate');
+        toggleSection($section);
+        expect($section.hasClass('no-animate')).toBe(false);
+      });
     });
 
     describe('when section is not expanded', () => {

@@ -3,9 +3,6 @@
 Rails/RedundantForeignKey:
   Exclude:
     - 'app/models/alert_management/metric_image.rb'
-    - 'app/models/ci/build.rb'
-    - 'app/models/ci/daily_build_group_report_result.rb'
-    - 'app/models/ci/job_variable.rb'
     - 'app/models/ci/pipeline.rb'
     - 'app/models/ci/sources/pipeline.rb'
     - 'app/models/ci/unit_test_failure.rb'
@@ -26,7 +23,6 @@ Rails/RedundantForeignKey:
     - 'app/models/review.rb'
     - 'app/models/time_tracking/timelog_category.rb'
     - 'app/models/user.rb'
-    - 'app/models/work_item.rb'
     - 'app/models/x509_certificate.rb'
     - 'ee/app/models/allowed_email_domain.rb'
     - 'ee/app/models/boards/epic_board.rb'
@@ -43,9 +39,3 @@ Rails/RedundantForeignKey:
     - 'ee/app/models/incident_management/pending_escalations/issue.rb'
     - 'ee/app/models/issuable_metric_image.rb'
     - 'ee/app/models/iteration.rb'
-    - 'ee/app/models/security/orchestration_policy_configuration.rb'
-    - 'ee/app/models/security/orchestration_policy_rule_schedule.rb'
-    - 'ee/app/models/vulnerabilities/feedback.rb'
-    - 'ee/app/models/vulnerabilities/finding.rb'
-    - 'ee/app/models/vulnerabilities/finding_signature.rb'
-    - 'ee/app/models/vulnerabilities/identifier.rb'

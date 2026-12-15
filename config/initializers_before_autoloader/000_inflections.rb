@@ -64,7 +64,6 @@ ActiveSupport::Inflector.inflections do |inflect|
     bulk_import_export_upload_upload_registry
     packages_debian_project_component_file_registry
     import_export_upload_upload_registry
-    ai_vectorizable_file_upload_registry
     project_import_export_relation_export_upload_upload_registry
     design_management_action_upload_registry
     user_upload_registry

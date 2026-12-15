@@ -55,8 +55,7 @@ RSpec.describe Ci::ListConfigVariablesService,
 
         before do
           allow_next_instance_of(Gitlab::Ci::ProjectConfig) do |instance|
-            allow(instance).to receive(:exists?).and_return(true)
-            allow(instance).to receive(:content).and_return(YAML.dump(ci_config))
+            allow(instance).to receive_messages(exists?: true, content: YAML.dump(ci_config))
           end
         end
 
@@ -266,6 +265,34 @@ RSpec.describe Ci::ListConfigVariablesService,
           .with(service.class.name, service.id, *reactive_cache_params)
 
         expect(result).to be_nil
+      end
+    end
+
+    context 'when new cache entries are rate limited' do
+      let(:reactive_cache_params) { [sha, ref] }
+
+      before do
+        allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+          .with(:ci_config_cache_entries_per_user, scope: { user: user })
+          .and_return(true)
+      end
+
+      it 'raises a rate limited error and does not enqueue the worker' do
+        expect(ReactiveCachingWorker).not_to receive(:perform_async)
+
+        expect { result }.to raise_error(::RateLimitedService::RateLimitedError)
+      end
+
+      context 'when the cache entry already exists' do
+        let(:return_value) { { 'KEY1' => { value: 'val 1', description: 'description 1' } } }
+
+        before do
+          stub_reactive_cache(service, return_value, reactive_cache_params)
+        end
+
+        it 'returns the cached variables' do
+          expect(result).to eq(return_value)
+        end
       end
     end
   end

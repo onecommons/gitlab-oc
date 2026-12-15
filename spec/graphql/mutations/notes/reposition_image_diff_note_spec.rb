@@ -25,7 +25,8 @@ RSpec.describe Mutations::Notes::RepositionImageDiffNote do
     end
 
     context 'when the user does not have permission' do
-      let(:current_user) { nil }
+      # Not nil: GraphQL rejects anonymous mutations before resolve runs.
+      let(:current_user) { create(:user) }
 
       it 'raises an error if the resource is not accessible to the user' do
         expect { subject }.to raise_error(

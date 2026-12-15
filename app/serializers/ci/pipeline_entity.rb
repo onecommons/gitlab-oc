@@ -51,14 +51,10 @@ class Ci::PipelineEntity < Grape::Entity
   end
 
   expose :ref do
-    expose :name do |pipeline|
-      pipeline.ref
-    end
+    expose :name, &:ref
 
     expose :path do |pipeline|
-      if pipeline.ref
-        project_ref_path(pipeline.project, pipeline.ref)
-      end
+      project_ref_path(pipeline.project, pipeline.ref) if pipeline.ref
     end
 
     expose :tag?, as: :tag
@@ -118,7 +114,7 @@ class Ci::PipelineEntity < Grape::Entity
   end
 
   def can_delete?
-    can?(request.current_user, :destroy_pipeline, pipeline)
+    can?(request.current_user, :delete_pipeline, pipeline)
   end
 
   def has_presentable_merge_request?

@@ -6,7 +6,6 @@ RSpec.describe Gitlab::GithubImport::Importer::LfsObjectsImporter, feature_categ
   let_it_be(:project) { create(:project, :import_started) }
 
   let(:client) { double(:client) }
-  let(:download_link) { "http://www.gitlab.com/lfs_objects/oid" }
 
   let(:lfs_attributes) do
     {
@@ -256,6 +255,35 @@ RSpec.describe Gitlab::GithubImport::Importer::LfsObjectsImporter, feature_categ
       waiter = importer.parallel_import
 
       expect(waiter.jobs_remaining).to eq(0)
+    end
+  end
+
+  describe '#each_object_to_import' do
+    let(:importer) { described_class.new(project, client, parallel: false) }
+    let(:download_service) { instance_double(Projects::LfsPointers::LfsObjectDownloadListService, each_list_item: nil) }
+
+    it 'lists downloads from the import copy URL when there is no linked credential' do
+      expect(Projects::LfsPointers::LfsObjectDownloadListService)
+        .to receive(:new).with(project, nil, { import_url: project.unsafe_import_url })
+        .and_return(download_service)
+
+      importer.each_object_to_import { |_object| nil }
+    end
+
+    context 'when the project has a linked credential' do
+      before do
+        allow_next_instance_of(::Import::Github::RefreshOauthTokenService) do |service|
+          allow(service).to receive(:fetch_url).and_return('https://ghu_linked@github.com/foo/bar.git')
+        end
+      end
+
+      it 'lists downloads from the linked credential URL' do
+        expect(Projects::LfsPointers::LfsObjectDownloadListService)
+          .to receive(:new).with(project, nil, { import_url: 'https://ghu_linked@github.com/foo/bar.git' })
+          .and_return(download_service)
+
+        importer.each_object_to_import { |_object| nil }
+      end
     end
   end
 

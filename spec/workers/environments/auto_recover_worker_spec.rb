@@ -59,7 +59,7 @@ RSpec.describe Environments::AutoRecoverWorker, feature_category: :continuous_de
   end
 
   context 'when there are no corresponding environment record' do
-    let!(:environment) { instance_double('Environment', id: non_existing_record_id) }
+    let!(:environment) { instance_double(Environment, id: non_existing_record_id) }
 
     it 'ignores the invalid record' do
       expect { subject }.not_to raise_error

@@ -14,6 +14,10 @@ RSpec.describe 'Commit diffs stream', feature_category: :source_code_management 
   end
 
   describe 'GET diffs_stream' do
+    before do
+      stub_feature_flags(rapid_diffs_diff_blobs: false)
+    end
+
     def go(**extra_params)
       params = {
         namespace_id: project.namespace,
@@ -37,7 +41,11 @@ RSpec.describe 'Commit diffs stream', feature_category: :source_code_management 
 
     include_examples 'diffs stream tests'
 
-    include_examples 'with diffs_blobs param'
+    it_behaves_like 'diffs stream tests for anonymous users', ::Projects::CommitDiffsStreamController
+
+    it_behaves_like 'diffs stream tests with a relative URL root', ::Projects::CommitDiffsStreamController
+
+    include_examples 'with rapid_diffs_diff_blobs enabled'
 
     context 'with environment' do
       let(:environment) { create(:environment, project: project, external_url: 'https://example.com') }

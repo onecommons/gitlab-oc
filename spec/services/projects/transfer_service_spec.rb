@@ -362,6 +362,14 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
       end
 
       it 'updates pending builds for the project', :aggregate_failures do
+        expect(::Ci::PendingBuilds::UpdateProjectWorker).to receive(:perform_async).with(
+          project.id,
+          {
+            'namespace_traversal_ids' => group.traversal_ids,
+            'namespace_id' => group.id
+          }
+        ).and_call_original
+
         execute_transfer
 
         pending_build.reload
@@ -944,25 +952,18 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
       execute_transfer
     end
 
-    it 'enqueues a EnqueueUsersRefreshAuthorizedProjectsWorker job' do
-      expect(AuthorizedProjectUpdate::EnqueueUsersRefreshAuthorizedProjectsWorker)
-        .to receive(:perform_async).with(user_ids)
-
-      execute_transfer
+    it_behaves_like 'leaves the project refresh to the refresh queue' do
+      let(:refresh_action) { execute_transfer }
+      let(:queued_refresh_event) { { target_type: :project, target_id: project.id } }
+      let(:skipped_user_refresh_ids) { [user_ids] }
     end
 
-    context 'when project_authorizations_update_in_background_in_transfer_service feature flag is disabled' do
-      before do
-        stub_feature_flags(project_authorizations_update_in_background_in_transfer_service: false)
+    it 'calls UserProjectAccessChangedService with user_ids to update project authorizations' do
+      expect_next_instance_of(UserProjectAccessChangedService, user_ids) do |instance|
+        expect(instance).to receive(:execute).with(priority: UserProjectAccessChangedService::LOW_PRIORITY)
       end
 
-      it 'calls UserProjectAccessChangedService with user_ids to update project authorizations' do
-        expect_next_instance_of(UserProjectAccessChangedService, user_ids) do |instance|
-          expect(instance).to receive(:execute).with(priority: UserProjectAccessChangedService::LOW_PRIORITY)
-        end
-
-        execute_transfer
-      end
+      execute_transfer
     end
 
     it 'refreshes the permissions of the members of the old and new namespace', :sidekiq_inline do
@@ -980,12 +981,11 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
     end
 
     def design_repository
-      project.design_repository
+      DesignManagement.repository_for(project)
     end
 
     def clear_design_repo_memoization
       project&.design_management_repository&.clear_memoization(:repository)
-      project.clear_memoization(:design_repository)
     end
 
     it 'does not create a design repository' do
@@ -1087,7 +1087,7 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
     end
   end
 
-  describe 'lock retries in proceed_to_transfer' do
+  describe 'lock retries in commit_transfer' do
     before do
       group.add_owner(user)
     end
@@ -1107,6 +1107,52 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
         .and_raise(Gitlab::Database::WithLockRetries::AttemptsExhaustedError)
 
       expect { execute_transfer }.to raise_error(Gitlab::Database::WithLockRetries::AttemptsExhaustedError)
+    end
+  end
+
+  context 'when a step fails after the transfer has committed' do
+    before do
+      group.add_owner(user)
+    end
+
+    it 'keeps the transfer and tracks the error', :aggregate_failures do
+      allow_next_instance_of(described_class) do |service|
+        allow(service).to receive(:post_update_hooks).and_raise(StandardError, 'boom')
+      end
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(an_instance_of(StandardError), project_id: project.id)
+
+      expect(execute_transfer).to be(true)
+      expect(project.namespace).to eq(group)
+      expect(project.project_namespace.reload.parent_id).to eq(group.id)
+      expect(project.project_repository.disk_path).to eq(project.disk_path)
+    end
+
+    it 'still runs the later steps when an earlier one fails', :aggregate_failures do
+      allow_next_instance_of(described_class) do |service|
+        allow(service).to receive(:remove_paid_features).and_raise(StandardError, 'boom')
+      end
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(an_instance_of(StandardError), project_id: project.id).once
+      expect(Ci::PendingBuilds::UpdateProjectWorker).to receive(:perform_async).with(project.id, anything)
+
+      expect { execute_transfer }.to publish_event(Projects::ProjectTransferedEvent)
+    end
+
+    it 'keeps the transfer when a run_after_commit block raises', :aggregate_failures do
+      allow_next_instance_of(described_class) do |service|
+        allow(service).to receive(:execute_system_hooks).and_wrap_original do |method|
+          method.call
+          project.run_after_commit { raise StandardError, 'boom' }
+        end
+      end
+      expect(Gitlab::ErrorTracking).to receive(:track_and_raise_for_dev_exception)
+        .with(an_instance_of(StandardError), project_id: project.id)
+      expect(AuthorizedProjectUpdate::ProjectRecalculateWorker).to receive(:perform_async).with(project.id)
+
+      expect(execute_transfer).to be(true)
+      expect(project.namespace).to eq(group)
+      expect(project.project_repository.disk_path).to eq(project.disk_path)
     end
   end
 
@@ -1132,7 +1178,7 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
       result = service.schedule_async_transfer(new_namespace)
 
       expect(result).to be_success
-      expect(result.message).to eq('Project transfer has been queued. You will be notified when it completes.')
+      expect(result.message).to eq('Project transfer is scheduled. If it fails, you get a to-do item with the reason.')
 
       project_namespace = project.project_namespace.reload
       expect(project_namespace.state).to eq('transfer_scheduled')
@@ -1151,6 +1197,23 @@ RSpec.describe Projects::TransferService, feature_category: :groups_and_projects
 
         expect(result).to be_error
         expect(result.message).to eq('Unable to initiate transfer. The project may already have a transfer in progress.')
+      end
+    end
+
+    context 'when the target namespace already holds a project with the same name or path' do
+      before do
+        create(:project, namespace: new_namespace, name: project.name, path: project.path)
+      end
+
+      it 'fails immediately instead of enqueuing a doomed job', :aggregate_failures do
+        expect(Projects::TransferWorker).not_to receive(:perform_async)
+
+        result = service.schedule_async_transfer(new_namespace)
+
+        expect(result).to be_error
+        expect(result.message).to eq('Project with same name or path in target namespace already exists')
+        expect(service.error).to eq('Project with same name or path in target namespace already exists')
+        expect(project.project_namespace.reload.state).not_to eq('transfer_scheduled')
       end
     end
 

@@ -3,42 +3,49 @@
 module API
   module WorkItems
     class RelatedMergeRequests < ::API::Base
-      include PaginationParams
+      include APIGuard
+
+      allow_access_with_scope :ai_workflows, if: ->(request) { request.get? || request.head? }
 
       before { authenticate! }
+      before { check_work_item_rest_api_feature_flag! }
 
       feature_category :portfolio_management
       urgency :low
 
+      helpers ::API::Helpers::WorkItems::Authorization
+      helpers ::API::Helpers::WorkItems::CursorPagination
       helpers ::API::Helpers::WorkItems::Preloads
       helpers ::API::Helpers::WorkItems::Rendering
 
       helpers do
         def render_related_merge_requests_for(parent_work_item)
           authorize_work_item_feature!(parent_work_item)
+          check_pagination_param!
 
           project = parent_work_item.project
 
           # Sourced from the same service as the GraphQL development widget
           # (Resolvers::MergeRequests::WorkItemRelatedResolver) so REST tracks GraphQL instead of
           # reimplementing the derivation. Group-level work items have no project to search.
-          referenced = if project
-                         ::Issues::ReferencedMergeRequestsService
-                           .new(container: project, current_user: current_user)
-                           .referenced_merge_requests(parent_work_item)
-                       else
-                         []
-                       end
+          related_ids = if project
+                          ::Issues::ReferencedMergeRequestsService
+                            .new(container: project, current_user: current_user)
+                            .related_merge_request_ids(parent_work_item)
+                        else
+                          []
+                        end
 
           # Re-loaded as a relation so with_api_entity_associations can preload what MergeRequestBasic
           # renders. Querying by id is safe because the service already filtered them through
-          # Ability.merge_requests_readable_by_user. Ordered by iid to match
-          # GET /issues/:iid/related_merge_requests and to keep pagination deterministic.
-          merge_requests = ::MergeRequest.id_in(referenced.map(&:id))
+          # Ability.merge_requests_readable_by_user. Ordered by iid, with id as a tiebreak so
+          # pagination stays stable across pages.
+          merge_requests = ::MergeRequest.id_in(related_ids)
             .order_iid_asc
+            .with_order_id_asc
             .with_api_entity_associations
 
-          present paginate(merge_requests),
+          present paginate_with_offset_cursor(merge_requests),
             with: ::API::Entities::MergeRequestBasic,
             current_user: current_user,
             project: project,
@@ -48,14 +55,14 @@ module API
 
       resource :namespaces do
         params do
-          requires :id, types: [String, Integer], desc: 'The ID or URL-encoded full path of the namespace'
+          requires :id, types: [String, Integer], desc: 'ID or URL-encoded path of the namespace.'
         end
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item.' do
-            detail 'Get a paginated list of merge requests related to a work item in a namespace. ' \
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a namespace. ' \
               'Project and group namespaces are supported.'
-            hidden true
             success ::API::Entities::MergeRequestBasic
             failure FAILURE_RESPONSES
             is_array true
@@ -63,14 +70,13 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
             boundary: -> { namespace_path_boundary },
-            boundaries: [{ boundary_type: :group }, { boundary_type: :project }],
-            job_token_policies: :read_work_items
+            boundaries: [{ boundary_type: :group }, { boundary_type: :project }]
           get ':work_item_iid/related_merge_requests' do
             render_related_merge_requests_for(work_item_for_namespace!(params[:id], params[:work_item_iid]))
           end
@@ -84,8 +90,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item in a project.' do
-            detail 'Get a paginated list of merge requests related to a work item in a project.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a project.'
             success ::API::Entities::MergeRequestBasic
             failure FAILURE_RESPONSES
             is_array true
@@ -93,15 +99,15 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
             boundary_type: :project,
-            job_token_policies: :read_work_items
+            boundary_param: :id
           get ':work_item_iid/related_merge_requests' do
-            render_related_merge_requests_for(work_item_for!(find_project!(params[:id]), params[:work_item_iid]))
+            render_related_merge_requests_for(work_item_for!(user_project, params[:work_item_iid]))
           end
         end
       end
@@ -113,8 +119,8 @@ module API
 
         namespace ':id/-/work_items', requirements: { id: FULL_PATH_ID_REQUIREMENT } do
           desc 'List related merge requests of a work item in a group.' do
-            detail 'Get a paginated list of merge requests related to a work item in a group.'
-            hidden true
+            detail 'This feature was introduced in GitLab 19.3. ' \
+              'Get a paginated list of merge requests related to a work item in a group.'
             success ::API::Entities::MergeRequestBasic
             failure FAILURE_RESPONSES
             is_array true
@@ -122,12 +128,13 @@ module API
           end
           params do
             requires :work_item_iid, type: Integer, desc: 'The internal ID of the work item'
-            use :pagination
+            use :work_items_cursor_pagination_params
           end
-          route_setting :lifecycle, :experiment
+          route_setting :lifecycle, :beta
           route_setting :authorization,
             permissions: :read_work_item,
-            boundary_type: :group
+            boundary_type: :group,
+            boundary_param: :id
           get ':work_item_iid/related_merge_requests' do
             render_related_merge_requests_for(work_item_for!(find_group!(params[:id]), params[:work_item_iid]))
           end

@@ -18,6 +18,9 @@
     "relation_export_batch_size": {
       "type": "integer"
     },
+    "concurrent_relation_export_limit": {
+      "type": "integer"
+    },
     "allow_s3_compatible_storage_for_offline_transfer": {
       "type": "boolean"
     },
@@ -29,6 +32,9 @@
     },
     "offline_transfer_imports_enabled": {
       "type": "boolean"
+    },
+    "max_import_record_size": {
+      "type": "integer"
     }
   },
   "additionalProperties": false

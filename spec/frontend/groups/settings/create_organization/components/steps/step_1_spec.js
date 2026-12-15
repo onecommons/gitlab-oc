@@ -14,6 +14,7 @@ describe('ReconciliationStep1', () => {
     wrapper = shallowMountExtended(Step1, {
       propsData: {
         organization: mockNewOrganization,
+        shouldCreateNewOrganization: true,
         ...props,
       },
       stubs: {
@@ -40,6 +41,26 @@ describe('ReconciliationStep1', () => {
       expect(findBaseStep().props('illustration')).toBe(illustrationUrl);
     });
 
+    it('renders BaseStep with cancel text for prev button', () => {
+      expect(findBaseStep().props('prevButtonText')).toBe('Cancel');
+    });
+
+    it('renders BaseStep with default text for next button', () => {
+      expect(findBaseStep().props('nextButtonText')).toBe('Continue');
+    });
+
+    it('emits cancel event when BaseStep emits prev', () => {
+      findBaseStep().vm.$emit('prev');
+
+      expect(wrapper.emitted('cancel')).toEqual([[]]);
+    });
+
+    it('emits next event when BaseStep emits next', () => {
+      findBaseStep().vm.$emit('next');
+
+      expect(wrapper.emitted('next')).toEqual([[]]);
+    });
+
     it('renders description text', () => {
       expect(wrapper.text()).toContain(
         'Create an organization to manage your top-level groups. You can set up your organization structure in the next step.',
@@ -53,14 +74,57 @@ describe('ReconciliationStep1', () => {
 
     it('renders a single organization card for the organization to be created', () => {
       expect(findOrganizationCards()).toHaveLength(1);
-      expect(findOrganizationCards().at(0).props('organization')).toEqual(mockNewOrganization);
+      expect(findOrganizationCards().at(0).props()).toEqual({
+        organization: mockNewOrganization,
+        allowEditMode: true,
+      });
     });
 
-    it('renders group stats for each group in the organization', () => {
-      const groups = mockNewOrganization.groups.nodes;
+    describe('when organization card emits update event', () => {
+      beforeEach(() => {
+        findOrganizationCards().at(0).vm.$emit('update', mockNewOrganization);
+      });
 
-      expect(findAllGroupStats()).toHaveLength(groups.length);
-      expect(findAllGroupStats().at(0).props('group')).toEqual(groups[0]);
+      it('emits update-organization event', () => {
+        expect(wrapper.emitted('update-organization')).toEqual([[mockNewOrganization]]);
+      });
+    });
+
+    it('renders group stats for the organization group', () => {
+      const [group] = mockNewOrganization.groups.nodes;
+
+      expect(findAllGroupStats()).toHaveLength(1);
+      expect(findAllGroupStats().at(0).props('group')).toEqual(group);
+    });
+  });
+
+  describe('when organization has multiple groups', () => {
+    it('renders group stats for the first group only', () => {
+      const [group] = mockNewOrganization.groups.nodes;
+
+      createComponent({
+        props: {
+          organization: {
+            ...mockNewOrganization,
+            groups: { nodes: [group, { ...group, id: 'gid://gitlab/Group/2' }] },
+          },
+        },
+      });
+
+      expect(findAllGroupStats()).toHaveLength(1);
+      expect(findAllGroupStats().at(0).props('group')).toEqual(group);
+    });
+  });
+
+  describe('when organization has no groups', () => {
+    it('does not render group stats', () => {
+      createComponent({
+        props: {
+          organization: { ...mockNewOrganization, groups: { nodes: [] } },
+        },
+      });
+
+      expect(findAllGroupStats()).toHaveLength(0);
     });
   });
 });

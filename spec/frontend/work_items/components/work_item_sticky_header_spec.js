@@ -29,22 +29,27 @@ describe('WorkItemStickyHeader', () => {
     archived = false,
     workItemState = STATE_OPEN,
     workItemType = taskType,
+    namespaceId = null,
   } = {}) => {
+    const { workItem } = workItemResponseFactory({
+      canUpdate,
+      confidential,
+      discussionLocked,
+      hidden,
+      imported,
+      movedToWorkItemUrl,
+      duplicatedToWorkItemUrl,
+      promotedToEpicUrl,
+      workItemType,
+      state: workItemState,
+    }).data;
+    if (namespaceId) {
+      workItem.namespace.id = namespaceId;
+    }
+
     wrapper = shallowMountExtended(WorkItemStickyHeader, {
       propsData: {
-        workItem: workItemResponseFactory({
-          canUpdate,
-          confidential,
-          discussionLocked,
-          hidden,
-          imported,
-          movedToWorkItemUrl,
-          duplicatedToWorkItemUrl,
-          promotedToEpicUrl,
-          workItemType,
-          state: workItemState,
-        }).data.workItem,
-        updateInProgress: false,
+        workItem,
         workItemState,
         isDrawer,
         archived,
@@ -73,6 +78,18 @@ describe('WorkItemStickyHeader', () => {
     expect(findWorkItemTitle().exists()).toBe(true);
   });
 
+  describe('when content is passed to the append slot', () => {
+    beforeEach(() => {
+      createComponent({
+        slots: { append: '<span data-testid="sticky-header-extra">Extra</span>' },
+      });
+    });
+
+    it('renders it', () => {
+      expect(wrapper.findByTestId('sticky-header-extra').exists()).toBe(true);
+    });
+  });
+
   it('has title with the link to the top', () => {
     createComponent();
     expect(findWorkItemTitle().attributes('href')).toBe('#top');
@@ -85,10 +102,10 @@ describe('WorkItemStickyHeader', () => {
       expect(findWorkItemStateBadge().exists()).toBe(true);
     });
 
-    it('does not render when work item is open', () => {
+    it('renders when work item is open', () => {
       createComponent({ workItemState: STATE_OPEN });
 
-      expect(findWorkItemStateBadge().exists()).toBe(false);
+      expect(findWorkItemStateBadge().exists()).toBe(true);
     });
 
     it('passes URL props correctly when they exist and work item is closed', async () => {
@@ -147,6 +164,23 @@ describe('WorkItemStickyHeader', () => {
         expect(findConfidentialityBadge().exists()).toBe(true);
       });
     });
+
+    describe.each`
+      namespaceId                                      | workspaceType
+      ${'gid://gitlab/Group/1'}                        | ${'group'}
+      ${'gid://gitlab/Namespaces::ProjectNamespace/1'} | ${'project'}
+    `(
+      'when confidential and the namespace ID is $namespaceId',
+      ({ namespaceId, workspaceType }) => {
+        beforeEach(() => {
+          createComponent({ confidential: true, namespaceId });
+        });
+
+        it(`passes workspace type ${workspaceType}`, () => {
+          expect(findConfidentialityBadge().props('workspaceType')).toBe(workspaceType);
+        });
+      },
+    );
   });
 
   describe('locked badge', () => {
@@ -174,11 +208,11 @@ describe('WorkItemStickyHeader', () => {
   describe('archived and status badge', () => {
     describe.each`
       archived | workItemState   | archivedBadgeExists | stateBadgeExists | description
-      ${false} | ${undefined}    | ${false}            | ${false}         | ${'when not archived'}
+      ${false} | ${undefined}    | ${false}            | ${true}          | ${'when not archived'}
       ${true}  | ${undefined}    | ${true}             | ${false}         | ${'when archived'}
       ${true}  | ${STATE_OPEN}   | ${true}             | ${false}         | ${'when archived and work item is open'}
       ${true}  | ${STATE_CLOSED} | ${true}             | ${false}         | ${'when archived and work item is closed'}
-      ${false} | ${STATE_OPEN}   | ${false}            | ${false}         | ${'when not archived and work item is open'}
+      ${false} | ${STATE_OPEN}   | ${false}            | ${true}          | ${'when not archived and work item is open'}
       ${false} | ${STATE_CLOSED} | ${false}            | ${true}          | ${'when not archived and work item is closed'}
     `('$description', ({ archived, workItemState, archivedBadgeExists, stateBadgeExists }) => {
       beforeEach(() => {

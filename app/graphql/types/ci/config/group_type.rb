@@ -7,6 +7,8 @@ module Types
       class GroupType < BaseObject
         graphql_name 'CiConfigGroupV2'
 
+        authorize_granular_token parent_authorizes: :validate_ci_config
+
         field :jobs, [Types::Ci::Config::JobType], null: true,
           description: 'Jobs in group.'
         field :name, GraphQL::Types::String, null: true,

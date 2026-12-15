@@ -178,7 +178,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
           end
         end
 
-        context 'when assginee field is empty' do
+        context 'when assignee field is empty' do
           let(:assignee) { nil }
 
           it 'leaves the assignee empty' do
@@ -188,7 +188,7 @@ RSpec.describe Gitlab::JiraImport::IssueSerializer, feature_category: :team_plan
           end
         end
 
-        context 'when assginee field is missing accountId' do
+        context 'when assignee field is missing accountId' do
           let(:assignee) { double(attrs: { 'displayName' => 'Solver' }) }
 
           it 'leaves the assignee empty' do

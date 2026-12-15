@@ -15,6 +15,17 @@ module API
             }
           }
         }
+      expose :time,
+        expose_nil: false,
+        documentation: {
+          type: 'object',
+          example: {
+            "created" => "2026-01-12T08:41:01.956Z",
+            "modified" => "2026-01-15T10:36:46.866Z",
+            "1.0.0" => "2026-01-12T08:41:01.956Z",
+            "1.0.1" => "2026-01-15T10:36:46.866Z"
+          }
+        }
       expose :dist_tags, as: 'dist-tags', documentation: { type: 'object', example: { "latest" => "1.0.1" } }
     end
   end

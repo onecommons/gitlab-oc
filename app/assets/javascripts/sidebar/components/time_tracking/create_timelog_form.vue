@@ -14,7 +14,6 @@ import { issuableTypeText, TYPE_ISSUE } from '~/issues/constants';
 import { toISOStringWithoutMilliseconds } from '~/lib/utils/datetime_utility';
 import { TYPENAME_ISSUE, TYPENAME_MERGE_REQUEST } from '~/graphql_shared/constants';
 import { n__, s__, sprintf } from '~/locale';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import updateWorkItemTimeTrackingMutation from '~/work_items/graphql/update_work_item_time_tracking.mutation.graphql';
 import { helpPagePath } from '~/lib/utils/path_helpers/help';
 import createTimelogMutation from '../../queries/create_timelog.mutation.graphql';
@@ -32,7 +31,6 @@ export default {
     GlAlert,
     GlLink,
   },
-  mixins: [glFeatureFlagsMixin()],
   inject: {
     issuableType: {
       default: null,
@@ -145,7 +143,6 @@ export default {
                   },
                 },
               },
-              useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
             },
           })
           .then(({ data }) => {

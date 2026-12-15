@@ -55,7 +55,7 @@ RSpec.describe Resolvers::Notes::AvailableQuickActionsResolver, feature_category
     let(:current_user) { security_bot }
 
     it 'returns no commands' do
-      expect(current_user.can?(:use_quick_actions)).to be(false)
+      expect(Ability.allowed?(current_user, :use_quick_actions)).to be(false)
       expect(resolved).to eq([])
     end
   end

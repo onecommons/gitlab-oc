@@ -41,7 +41,7 @@ RSpec.describe SentNotification, :request_store, feature_category: :notification
     end
   end
 
-  describe ' associations' do
+  describe 'associations' do
     subject { build(:sent_notification) }
 
     it { is_expected.to belong_to(:issue_email_participant) }
@@ -520,6 +520,25 @@ RSpec.describe SentNotification, :request_store, feature_category: :notification
         new_note = subject.create_reply('Test')
         expect(new_note.in_reply_to?(note)).to be_truthy
         expect(new_note.discussion_id).to eq(note.discussion_id)
+      end
+    end
+
+    context 'for issue discussion that has reached the notes limit' do
+      let(:note) { create(:discussion_note_on_issue) }
+
+      subject { described_class.record_note(note, note.author.id) }
+
+      before do
+        stub_const('Discussion::MAX_NOTES_LIMIT', 1)
+      end
+
+      it 'records the notification but rejects the reply', :aggregate_failures do
+        expect(subject).to be_persisted
+
+        new_note = subject.create_reply('Test')
+
+        expect(new_note).not_to be_persisted
+        expect(new_note.errors[:base]).to include(_('Maximum number of comments in this thread exceeded'))
       end
     end
 

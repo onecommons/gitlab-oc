@@ -30,19 +30,38 @@ module Gitlab
           end
 
           def seeds
-            @builds.select(&:included?)
+            return included_seeds if included_seeds.any?
+
+            # Dropping the stage would discard any rules error its builds recorded.
+            @builds.select(&:rules_parse_error?).each(&:mark_rules_parse_failure!)
           end
           strong_memoize_attr :seeds
 
           def errors
+            seeds # must run first: marking there decides whether a build reports its rules error
+
             @builds.flat_map(&:errors).compact
           end
           strong_memoize_attr :errors
+
+          def included_seeds
+            @builds.select(&:included?)
+          end
+          strong_memoize_attr :included_seeds
 
           def seeds_names
             seeds.map(&:name).to_set
           end
           strong_memoize_attr :seeds_names
+
+          def find_seed_by_name(name)
+            seeds_by_name[name]
+          end
+
+          def seeds_by_name
+            seeds.index_by(&:name)
+          end
+          strong_memoize_attr :seeds_by_name
 
           def deployments_count
             seeds.count(&:deployment?)

@@ -1,6 +1,7 @@
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { debuglog } from 'node:util';
 import autoprefixer from 'autoprefixer';
 import postcss from 'postcss';
 import postcssCustomProperties from 'postcss-custom-properties';
@@ -15,6 +16,7 @@ import IS_OC from '../../../config/helpers/is_oc_env.js'; // OC Change
 import { postCssColorToHex } from './postcss_color_to_hex.js';
 
 const ROOT_PATH = path.resolve(import.meta.dirname, '../../../');
+const debug = debuglog('compile_css');
 const OUTPUT_PATH = path.join(ROOT_PATH, 'app/assets/builds/');
 
 const BASE_PATH = 'app/assets/stylesheets';
@@ -88,7 +90,7 @@ export function resolveLoadPaths() {
  */
 function findSourceFiles(globPath, options = {}) {
   const { ignore = [SCSS_PARTIAL_GLOB], basePath = BASE_PATH } = options;
-  console.log('Resolving source', globPath);
+  debug('Resolving source %s', globPath);
 
   const scssPaths = path.join(ROOT_PATH, globPath);
 
@@ -98,10 +100,6 @@ function findSourceFiles(globPath, options = {}) {
 
     return { source: sourceFile, dest: destFile };
   });
-}
-
-function alwaysTrue() {
-  return true;
 }
 
 /**
@@ -188,7 +186,7 @@ function resolveCompilationTargets(filter) {
         result.set(dest, source);
       }
     }
-    console.log(`${sourcePath} resolved to:`, log);
+    debug('%s resolved to: %O', sourcePath, log);
   }
 
   /*
@@ -205,32 +203,36 @@ export function resolveCompilationTargetsForVite() {
   );
 }
 
-function createPostCSSProcessors() {
-  return {
-    tailwind: postcss([tailwindcss(tailwindConfig), autoprefixer()]),
-    mailers: postcss([
-      tailwindcss(tailwindConfig),
-      postcssGlobalData({
-        files: [path.join(ROOT_PATH, 'node_modules/@gitlab/ui/src/tokens/build/css/tokens.css')],
-      }),
-      postcssCustomProperties({ preserve: false }),
-      postCssColorToHex(),
-      autoprefixer(),
-    ]),
-    default: postcss([autoprefixer()]),
-  };
+function createMailerPostCSSProcessor() {
+  return postcss([
+    tailwindcss(tailwindConfig),
+    postcssGlobalData({
+      files: [path.join(ROOT_PATH, 'node_modules/@gitlab/ui/src/tokens/build/css/tokens.css')],
+    }),
+    postcssCustomProperties({ preserve: false }),
+    postCssColorToHex(),
+    autoprefixer(),
+  ]);
+}
+
+/**
+ * Emails are the only stylesheets still served by the asset pipeline: Premailer inlines
+ * them from there. Rspack builds every other stylesheet.
+ */
+function isMailerStylesheet(source) {
+  return path.relative(ROOT_PATH, source).startsWith(`${BASE_PATH}/mailers/`);
 }
 
 export async function compileAllStyles({
   shouldWatch = false,
   style = null,
-  filter = alwaysTrue,
+  filter = isMailerStylesheet,
 } = {}) {
   const reverseDependencies = {};
 
   const compilationTargets = resolveCompilationTargets(filter);
 
-  const processors = createPostCSSProcessors();
+  const processor = createMailerPostCSSProcessor();
 
   const sassCompilerOptions = {
     loadPaths: resolveLoadPaths(),
@@ -251,14 +253,6 @@ export async function compileAllStyles({
   }
 
   async function postProcessCSS(content, source) {
-    let processor = processors.default;
-
-    if (source.includes('/mailers/')) {
-      processor = processors.mailers;
-    } else if (content.css.includes('@apply')) {
-      processor = processors.tailwind;
-    }
-
     return processor.process(content.css, {
       from: source,
       map: content.sourceMap

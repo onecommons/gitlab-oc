@@ -23,7 +23,7 @@ RSpec.describe 'Tooltips on .timeago dates', :js, feature_category: :user_profil
       wait_for_requests
     end
 
-    it 'has the datetime formated correctly', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444850' do
+    it 'has the datetime formatted correctly', quarantine: 'https://gitlab.com/gitlab-org/gitlab/-/issues/444850' do
       expect(page).to have_selector('.js-timeago', text: '1 day ago')
 
       page.find('.js-timeago').hover
@@ -41,7 +41,7 @@ RSpec.describe 'Tooltips on .timeago dates', :js, feature_category: :user_profil
       wait_for_requests
     end
 
-    it 'has the datetime formated correctly',
+    it 'has the datetime formatted correctly',
       quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/9315' do
       expect(page).to have_selector('[data-testid=snippet-created-at] .js-timeago', text: '1 day ago')
 
@@ -52,7 +52,7 @@ RSpec.describe 'Tooltips on .timeago dates', :js, feature_category: :user_profil
   end
 
   def datetime_in_tooltip
-    datetime_text = page.find('.tooltip').text
+    datetime_text = page.find('.gl-tooltip').text
     DateTime.parse(datetime_text)
   end
 end

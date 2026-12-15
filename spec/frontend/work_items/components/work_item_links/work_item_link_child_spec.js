@@ -12,7 +12,6 @@ import WorkItemLinkChild from '~/work_items/components/work_item_links/work_item
 import WorkItemChildrenWrapper from '~/work_items/components/work_item_links/work_item_children_wrapper.vue';
 import WorkItemLinkChildContents from 'ee_else_ce/work_items/components/shared/work_item_link_child_contents.vue';
 import {
-  WIDGET_TYPE_HIERARCHY,
   WORK_ITEM_TYPE_NAME_OBJECTIVE,
   WORK_ITEM_TYPE_NAME_TASK,
   DEFAULT_PAGE_SIZE_CHILD_ITEMS,
@@ -23,11 +22,11 @@ import {
   workItemObjectiveWithChild,
   workItemObjectiveWithClosedChild,
   workItemEpic,
-  workItemHierarchyTreeResponse,
-  workItemHierarchyPaginatedTreeResponse,
+  workItemHierarchyTreeFeaturesResponse,
+  workItemHierarchyPaginatedTreeFeaturesResponse,
   workItemHierarchyTreeFailureResponse,
-  workItemHierarchyNoChildrenTreeResponse,
-  workItemHierarchyTreeSingleClosedItemResponse,
+  workItemHierarchyNoChildrenTreeFeaturesResponse,
+  workItemHierarchyTreeSingleClosedItemFeaturesResponse,
   workItemWithParentAsChild,
 } from 'ee_else_ce_jest/work_items/mock_data';
 
@@ -44,15 +43,15 @@ describe('WorkItemLinkChild', () => {
   const findExpandButton = () => wrapper.findComponentByTestId('expand-child');
   const findTreeChildren = () => wrapper.findComponent(WorkItemChildrenWrapper);
   const getWidgetHierarchy = () =>
-    workItemHierarchyTreeResponse.data.workItem.widgets.find(
-      (widget) => widget.type === WIDGET_TYPE_HIERARCHY,
-    );
+    workItemHierarchyTreeFeaturesResponse.data.workItem.features.hierarchy;
   const getChildrenNodes = () => getWidgetHierarchy().children.nodes;
   const findWorkItemLinkChildContentsContainer = () =>
     wrapper.findByTestId('child-contents-container');
 
   const mockToggleHierarchyTreeChildResolver = jest.fn();
-  const getWorkItemTreeQueryHandler = jest.fn().mockResolvedValue(workItemHierarchyTreeResponse);
+  const getWorkItemTreeQueryHandler = jest
+    .fn()
+    .mockResolvedValue(workItemHierarchyTreeFeaturesResponse);
 
   const createComponent = ({
     canUpdate = true,
@@ -132,8 +131,13 @@ describe('WorkItemLinkChild', () => {
 
     it('does not fetch children if already fetched once while clicking expand button', async () => {
       expect(findTreeChildren().exists()).toBe(true);
-      const childrenNodes = getChildrenNodes();
-      expect(findTreeChildren().props('children')).toEqual(childrenNodes);
+      // Apollo returns only the fields the tree query selects, so compare the work items.
+      const childIds = getChildrenNodes().map(({ id }) => id);
+      expect(
+        findTreeChildren()
+          .props('children')
+          .map(({ id }) => id),
+      ).toEqual(childIds);
 
       await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() }); // Collapse
       await findExpandButton().vm.$emit('click', { stopPropagation: jest.fn() }); // Expand again
@@ -236,7 +240,7 @@ describe('WorkItemLinkChild', () => {
       createComponent({
         workItemTreeQueryHandler: jest
           .fn()
-          .mockRejectedValue(workItemHierarchyTreeSingleClosedItemResponse),
+          .mockRejectedValue(workItemHierarchyTreeSingleClosedItemFeaturesResponse),
         workItemType: WORK_ITEM_TYPE_NAME_OBJECTIVE,
         isExpanded: true,
       });
@@ -256,7 +260,7 @@ describe('WorkItemLinkChild', () => {
       beforeEach(async () => {
         workItemTreeQueryHandler = jest
           .fn()
-          .mockResolvedValue(workItemHierarchyPaginatedTreeResponse);
+          .mockResolvedValue(workItemHierarchyPaginatedTreeFeaturesResponse);
 
         createComponent({
           workItemTreeQueryHandler,
@@ -280,7 +284,6 @@ describe('WorkItemLinkChild', () => {
           endCursor: 'Y3Vyc29yOjE=',
           id: 'gid://gitlab/WorkItem/12',
           pageSize: DEFAULT_PAGE_SIZE_CHILD_ITEMS,
-          useWorkItemFeatures: false,
         });
       });
 
@@ -304,7 +307,7 @@ describe('WorkItemLinkChild', () => {
     const allowedChildrenByType = { Issue: ['Task'], Epic: ['Epic', 'Issue'] };
     const getWorkItemTreeNoChildrenQueryHandler = jest
       .fn()
-      .mockResolvedValue(workItemHierarchyNoChildrenTreeResponse);
+      .mockResolvedValue(workItemHierarchyNoChildrenTreeFeaturesResponse);
 
     it('emits drag & drop events from children wrapper', () => {
       createComponent({

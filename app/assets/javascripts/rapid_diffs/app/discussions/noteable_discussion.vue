@@ -6,17 +6,19 @@ import { isLoggedIn } from '~/lib/utils/common_utils';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { ignoreWhilePending } from '~/lib/utils/ignore_while_pending';
 import { suppressShortcutsUntilInputFocus } from '~/lib/mousetrap';
+import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 import { s__, __, sprintf } from '~/locale';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
 import { createAlert } from '~/alert';
-import { getNoteFormErrorMessages } from '~/notes/utils';
 import DiscussionReplyPlaceholder from '~/notes/components/discussion_reply_placeholder.vue';
 import ResolveDiscussionButton from '~/notes/components/resolve_discussion_button.vue';
 import ResolveWithIssueButton from '~/notes/components/discussion_resolve_with_issue_button.vue';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
+import { threadParticipantUsernames } from '~/lib/utils/autocomplete_mentions';
 import NoteSignedOutWidget from './note_signed_out_widget.vue';
 import NoteForm from './note_form.vue';
 import DiscussionNotes from './discussion_notes.vue';
+import { showQuickActionMessages } from './quick_actions';
 
 export default {
   name: 'NoteableDiscussion',
@@ -48,6 +50,14 @@ export default {
     iid: {
       default: null,
     },
+    resolveCodeSuggestions: {
+      default: null,
+    },
+  },
+  provide() {
+    return {
+      codeSuggestions: () => this.resolveCodeSuggestions?.(this.discussion),
+    };
   },
   props: {
     discussion: {
@@ -90,6 +100,9 @@ export default {
     };
   },
   computed: {
+    threadParticipants() {
+      return threadParticipantUsernames(this.discussion.notes.map((note) => note.author));
+    },
     commentType() {
       return this.discussion.internal ? __('internal note') : __('comment');
     },
@@ -173,6 +186,13 @@ export default {
         });
       }
     },
+    async onQuoteReply() {
+      const text = await CopyAsGFM.selectionToGfm();
+      // prevent the hotkey keystroke from landing in the reply form
+      requestAnimationFrame(() => {
+        this.showReplyForm(text);
+      });
+    },
     cancelReplyForm: ignoreWhilePending(async function cancelReplyForm(shouldConfirm, isDirty) {
       if (shouldConfirm && isDirty) {
         const msg = sprintf(
@@ -204,16 +224,9 @@ export default {
         return;
       }
 
-      try {
-        await this.store.replyToDiscussion(this.discussion, noteText);
-        if (shouldResolve) {
-          await this.toggleResolve();
-        }
-        this.$emit('stop-replying');
-      } catch (e) {
-        const message = getNoteFormErrorMessages(e.response)[0];
-        createAlert({ message, parent: this.$el });
-      }
+      const status = await this.store.replyToDiscussion(this.discussion, noteText, shouldResolve);
+      showQuickActionMessages(status);
+      this.$emit('stop-replying');
     },
     async saveDraft(noteText, shouldResolve) {
       if (!noteText) {
@@ -227,13 +240,8 @@ export default {
         return;
       }
 
-      try {
-        await this.store.addDraftToDiscussion(this.discussion, noteText, shouldResolve);
-        this.$emit('stop-replying');
-      } catch (e) {
-        const message = getNoteFormErrorMessages(e.response)[0];
-        createAlert({ message, parent: this.$el });
-      }
+      await this.store.addDraftToDiscussion(this.discussion, noteText, shouldResolve);
+      this.$emit('stop-replying');
     },
   },
 };
@@ -243,9 +251,10 @@ export default {
   <li
     class="js-discussion-container gl-@container/discussion"
     :data-discussion-id="discussion.id"
-    :data-discussion-resolvable="resolvable || undefined"
-    :data-discussion-resolved="discussion.resolved || undefined"
+    :data-discussion-resolvable="String(Boolean(resolvable))"
+    :data-discussion-resolved="String(Boolean(discussion.resolved))"
     data-testid="discussion-content"
+    @quoteReply="onQuoteReply"
   >
     <discussion-notes
       :notes="discussion.notes"
@@ -279,6 +288,7 @@ export default {
             v-else-if="discussion.isReplying"
             ref="noteForm"
             :internal="discussion.internal"
+            :thread-participants="threadParticipants"
             :save-button-title="saveButtonTitle"
             :save-note="saveNote"
             :save-draft="canStartReview ? saveDraft : null"

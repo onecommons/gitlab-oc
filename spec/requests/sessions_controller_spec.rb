@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe SessionsController, type: :request, feature_category: :system_access do
+RSpec.describe SessionsController, feature_category: :system_access do
   include Authn::WebauthnSpecHelpers
   include SessionHelpers
 
@@ -213,27 +213,13 @@ RSpec.describe SessionsController, type: :request, feature_category: :system_acc
         expect(response).to redirect_to(root_path)
       end
     end
-
-    context 'when on a Dedicated instance' do
-      before do
-        stub_application_setting(gitlab_dedicated_instance: true)
-        stub_application_setting(admin_mode: false)
-        allow(Group).to receive(:exists?).and_return(false)
-      end
-
-      it 'redirects to root path' do
-        sign_in_as(admin)
-
-        expect(response).to redirect_to(root_path)
-      end
-    end
   end
 
   describe 'private methods' do
     context 'with .passwordless_passkey_params' do
       before do
         allow_next_instance_of(described_class) do |instance|
-          allow(instance).to receive(:render).with('devise/sessions/passkeys')
+          allow(instance).to receive(:render)
         end
       end
 

@@ -47,6 +47,31 @@ RSpec.describe Gitlab::Ci::ProjectConfig::ProjectSetting, feature_category: :pip
 
         it { is_expected.to eq(config_content_result) }
       end
+
+      context 'when passing string inputs that look like invalid dates' do
+        where(:value) { ['2026-0-0', '2026-00-10 10:00:00 +00:00'] }
+
+        with_them do
+          let(:inputs) { { 'not-a-date' => value } }
+
+          it 'can be loaded with the inputs unchanged' do
+            expect(::Gitlab::Config::Loader::Yaml.new(content).load_raw!).to eq(
+              'include' => [{ 'local' => '.gitlab-ci.yml', 'inputs' => { 'not-a-date' => value } }]
+            )
+          end
+
+          context 'when ci_yaml_dumper_quote_disallowed_scalars is disabled' do
+            before do
+              stub_feature_flags(ci_yaml_dumper_quote_disallowed_scalars: false)
+            end
+
+            it 'dumps the inputs unquoted' do
+              expect { ::Gitlab::Config::Loader::Yaml.new(content).load_raw! }
+                .to raise_error(::Gitlab::Config::Loader::FormatError)
+            end
+          end
+        end
+      end
     end
 
     context 'with external config' do
@@ -124,7 +149,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig::ProjectSetting, feature_category: :pip
   describe '#source' do
     subject { config.source }
 
-    it { is_expected.to eq(nil) }
+    it { is_expected.to be_nil }
 
     context 'with repository config' do
       let(:files) { { '.gitlab-ci.yml' => 'content' } }
@@ -148,7 +173,7 @@ RSpec.describe Gitlab::Ci::ProjectConfig::ProjectSetting, feature_category: :pip
   describe '#internal_include_prepended?' do
     subject { config.internal_include_prepended? }
 
-    it { is_expected.to eq(true) }
+    it { is_expected.to be(true) }
   end
 
   describe '#inputs_for_pipeline_creation' do

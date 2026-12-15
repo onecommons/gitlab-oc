@@ -58,7 +58,6 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
 
   context 'when signed in' do
     let(:user) { create(:user) }
-    let(:current_organization) { user.organization }
 
     before do
       sign_in(user)
@@ -128,8 +127,10 @@ RSpec.describe 'Users > Terms', :js, feature_category: :user_profile do
         end
       end
 
-      # Disabled until https://gitlab.com/gitlab-org/gitlab-foss/issues/37162 is solved properly
-      xit 'redirects back to the page the user was trying to save' do
+      it(
+        'redirects back to the page the user was trying to save',
+        skip: 'Disabled until https://gitlab.com/gitlab-org/gitlab-foss/issues/37162 is solved properly'
+      ) do
         visit new_project_issue_path(project)
 
         fill_in :issue_title, with: 'Hello world, a new issue'

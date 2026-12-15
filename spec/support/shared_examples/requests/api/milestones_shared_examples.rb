@@ -339,6 +339,70 @@ RSpec.shared_examples 'group and project milestones' do |route_definition|
         delete api(resource_route, personal_access_token: pat)
       end
     end
+
+    context 'with the milestone delete rate limit', :freeze_time, :clean_gitlab_redis_rate_limiting do
+      let(:parent) { milestone.resource_parent }
+      let(:large_milestone) do
+        parent.is_a?(Group) ? create(:milestone, group: parent) : create(:milestone, project: parent)
+      end
+
+      before do
+        stub_const('Milestones::DestroyService::RATE_LIMITED_ISSUABLES_THRESHOLD', 1)
+        create_list(:issue, 2, project: project, milestone: large_milestone)
+      end
+
+      def use_rate_limit(times)
+        times.times { Gitlab::ApplicationRateLimiter.throttled?(:milestone_destroy, scope: { user: user }) }
+      end
+
+      it 'deletes the milestone when the user is under the limit', :aggregate_failures do
+        use_rate_limit(9)
+
+        delete api("#{route}/#{large_milestone.id}", user)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(Milestone.find_by_id(large_milestone.id)).to be_nil
+      end
+
+      it 'returns 429, logs the request and keeps the milestone when the user reaches the limit', :aggregate_failures do
+        use_rate_limit(10)
+
+        expect(Gitlab::AuthLogger).to receive(:error)
+          .with(hash_including(message: 'Application_Rate_Limiter_Request', env: :milestone_destroy_request_limit))
+
+        delete api("#{route}/#{large_milestone.id}", user)
+
+        expect(response).to have_gitlab_http_status(:too_many_requests)
+        expect(json_response).to eq(
+          'message' => { 'error' => _('This endpoint has been requested too many times. Try again later.') }
+        )
+        expect(large_milestone.reload).to be_persisted
+      end
+
+      it 'deletes a milestone at the threshold when the user reaches the limit', :aggregate_failures do
+        use_rate_limit(10)
+
+        delete api(resource_route, user)
+
+        expect(response).to have_gitlab_http_status(:no_content)
+        expect(Milestone.find_by_id(milestone.id)).to be_nil
+      end
+
+      context 'when milestone_destroy_rate_limit is disabled' do
+        before do
+          stub_feature_flags(milestone_destroy_rate_limit: false)
+        end
+
+        it 'deletes the milestone in log mode when the user reaches the limit', :aggregate_failures do
+          use_rate_limit(10)
+
+          delete api("#{route}/#{large_milestone.id}", user)
+
+          expect(response).to have_gitlab_http_status(:no_content)
+          expect(Milestone.find_by_id(large_milestone.id)).to be_nil
+        end
+      end
+    end
   end
 
   describe "GET #{route_definition}/:milestone_id/issues" do

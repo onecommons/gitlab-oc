@@ -39,6 +39,7 @@ const createNoteResponse = {
           __typename: 'Discussion',
           id: '2',
           resolvable: true,
+          userPermissions: { __typename: 'DiscussionPermissions', resolveNote: true },
           notes: { __typename: 'NoteConnection', nodes: [wikiPageNote] },
         },
       },
@@ -206,7 +207,6 @@ describe('WikiCommentForm', () => {
             props: {
               discussionId: '1',
               noteableId: '1',
-              internal: false,
               ...props,
             },
           });
@@ -432,7 +432,7 @@ describe('WikiCommentForm', () => {
             const glAlert = wrapper.findComponent(GlAlert);
 
             expect(await glAlert.text()).toBe(
-              'Comment could not be submitted: An unexpected error occurred trying to submit your comment. Please try again..',
+              'An unexpected error occurred trying to submit your comment. Please try again.',
             );
           });
         });

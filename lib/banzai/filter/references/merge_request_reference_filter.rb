@@ -73,9 +73,9 @@ module Banzai
 
           return unless commit_sha = params['commit_id']&.first
 
-          if commit = find_commit_by_sha(object, commit_sha)
-            Commit.from_hash(commit.to_hash, object.project)
-          end
+          return unless commit = find_commit_by_sha(object, commit_sha)
+
+          Commit.from_hash(commit.to_hash, object.project)
         end
 
         def find_commit_by_sha(object, commit_sha)
@@ -88,7 +88,7 @@ module Banzai
 
         def preloaded_all_commits(object)
           commits = object.all_commits
-          preloads = if Feature.enabled?(:mr_diff_commits_read_new_table, object.project)
+          preloads = if MergeRequestDiffCommit.read_new_commits_table?(object.target_project_id)
                        [{ merge_request_commits_metadata: [:commit_author, :committer] }]
                      else
                        [:commit_author, :committer, :merge_request_commits_metadata]

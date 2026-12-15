@@ -17,8 +17,10 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
 
   let(:invalid_object_response) do
     [
-      'oid' => 'whatever',
-      'size' => 123
+      {
+        'oid' => 'whatever',
+        'size' => 123
+      }
     ]
   end
 
@@ -378,6 +380,53 @@ RSpec.describe Projects::LfsPointers::LfsDownloadLinkListService, feature_catego
       result = subject.send(:parse_response_links, invalid_object_response)
 
       expect(result).to be_empty
+    end
+  end
+
+  context 'with an authorization header' do
+    let(:import_url) { 'https://github.com/demo/repo.git' }
+    let(:authorization_origin) { URI.parse(import_url) }
+
+    subject(:service) do
+      described_class.new(
+        project,
+        remote_uri: remote_uri,
+        authorization_header: 'Basic token',
+        authorization_origin: authorization_origin
+      )
+    end
+
+    it 'sends the header without following redirects' do
+      service.each_link(new_oids) { |_| nil }
+
+      expect(Gitlab::HTTP).to have_received(:post).with(
+        remote_uri,
+        hash_including(
+          follow_redirects: false,
+          headers: hash_including('Authorization' => 'Basic token')
+        )
+      )
+    end
+
+    where(
+      endpoint: [
+        'https://lfs.example.com/demo/repo.git/info/lfs/objects/batch',
+        'http://github.com/demo/repo.git/info/lfs/objects/batch',
+        'https://github.com:8443/demo/repo.git/info/lfs/objects/batch',
+        'https://user:pass@github.com/demo/repo.git/info/lfs/objects/batch',
+        '/demo/repo.git/info/lfs/objects/batch'
+      ]
+    )
+
+    with_them do
+      let(:remote_uri) { URI.parse(endpoint) }
+
+      it 'does not send the header to an endpoint outside the repository origin' do
+        expect { service.each_link(new_oids) { |_| nil } }
+          .to raise_error(described_class::UntrustedAuthorizationOriginError)
+
+        expect(Gitlab::HTTP).not_to have_received(:post)
+      end
     end
   end
 end

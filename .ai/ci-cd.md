@@ -28,13 +28,9 @@ The CI/CD configuration spans ~58 YAML files and ~12,500 lines across `.gitlab-c
   qa.gitlab-ci.yml                # E2E QA test triggers
   qa-common/                      # Shared QA config (rules, variables, Allure reporting)
   test-on-cng/                    # Cloud-Native GitLab E2E tests
-  test-on-gdk/                    # GDK-based E2E tests
   test-on-omnibus/                # Omnibus-based E2E tests (internal + external)
   cng/                            # CNG image build jobs
-  templates/
-    gem.gitlab-ci.yml             # Reusable gem child pipeline template (uses spec:inputs)
-  gitlab-gems.gitlab-ci.yml       # Child pipelines for gems/ directory
-  vendored-gems.gitlab-ci.yml     # Child pipelines for vendor/gems/ directory
+  gems.gitlab-ci.yml              # Child pipeline for the gems in gems/ and vendor/gems/ affected by the changes
   overrides/
     skip.yml                      # No-op pipeline for security-canonical-sync MRs
     gem-cache.rails-next.yml      # Cache override for rails-next pipelines
@@ -166,7 +162,7 @@ Defines reusable building blocks:
 - **`.repo-from-artifacts`** -- use cloned repo from artifacts instead of git clone
 - **`.use-docker-in-docker`** -- Docker-in-Docker setup with registry mirror
 - **`.use-pg16`, `.use-pg17`, `.use-pg18`** -- PostgreSQL service configs with auto-explain
-- **`.use-pg17-es7-ee`, `.use-pg17-clickhouse23`, etc.** -- combined service stacks
+- **`.use-pg17-es9-ee`, `.use-pg17-clickhouse25`, etc.** -- combined service stacks
 - **Cache definitions** -- `.ruby-gems-cache`, `.node-modules-cache`, `.assets-cache`, `.rubocop-cache`, etc.
 
 ### `rails/shared.gitlab-ci.yml`
@@ -175,7 +171,7 @@ RSpec-specific foundations:
 
 - **`.rspec-base`** -- base RSpec job (extends retry, before_script, cache; sets stage, needs, script, after_script)
 - **`.rspec-base-pg17`** -- RSpec with PG17 services
-- **`.rspec-ee-base-pg17`** -- EE RSpec with PG17 + Elasticsearch
+- **`.rspec-ee-base-pg17`** -- EE RSpec with PG17, without Elasticsearch specs
 - **Parallel configs** -- `.rspec-unit-parallel: parallel: 44`, `.rspec-system-parallel: parallel: 32`, etc.
 - **DB variants** -- `.single-db`, `.single-db-ci-connection`, `.praefect-with-db`
 
@@ -199,22 +195,11 @@ Set `GLCI_DUO_SYSTEM_TESTS_DISABLED = "true"` to disable Duo selection; the full
 
 ### Gem pipelines
 
-`templates/gem.gitlab-ci.yml` uses `spec:inputs` to create parameterized gem pipelines:
-
-```yaml
-# In vendored-gems.gitlab-ci.yml:
-include:
-  - local: .gitlab/ci/templates/gem.gitlab-ci.yml
-    inputs:
-      gem_name: "microsoft_graph_mailer"
-      gem_path_prefix: "vendor/gems/"
-```
-
-Each gem gets its own child pipeline triggered from its `.gitlab-ci.yml`.
+In `gems.gitlab-ci.yml`, `gems:dependency_graph` selects the changed gems and the gems that depend on them, and generates a child pipeline YAML with one trigger job per selected gem. `gems:test` triggers that child pipeline, and each trigger job runs the `.gitlab-ci.yml` of its gem. Set `GLCI_GEMS_TEST_ALL = "true"` to test all gems.
 
 ### QA/E2E pipelines
 
-`qa.gitlab-ci.yml`, `test-on-cng/`, `test-on-omnibus/`, and `test-on-gdk/` trigger E2E test child pipelines with shared config from `qa-common/`.
+`qa.gitlab-ci.yml`, `test-on-cng/`, and `test-on-omnibus/` trigger E2E test child pipelines with shared config from `qa-common/`.
 
 ## Override Pattern
 
@@ -278,22 +263,12 @@ Target is 30 minutes per job. Snowflake dashboard links are in the comments next
 
 ### Add a new gem child pipeline
 
-In `gitlab-gems.gitlab-ci.yml` or `vendored-gems.gitlab-ci.yml`, add:
-
-```yaml
-- local: .gitlab/ci/templates/gem.gitlab-ci.yml
-  inputs:
-    gem_name: "my-gem"
-    gem_path_prefix: "gems/"  # or "vendor/gems/"
-```
-
-The gem must have its own `.gitlab-ci.yml` at its root.
+Add a `.gitlab-ci.yml` at the root of the gem. `gems:dependency_graph` finds every gem in `gems/` and `vendor/gems/` that has one.
 
 ## External Dependencies
 
 The CI config pulls from external sources:
 
-- **Remote template**: `untamper-my-lockfile` (lockfile integrity check)
 - **CI Components**: `danger-review@2.1.0`, `allure-report@11.18.0`
 - **CI Templates**: SAST, Secret Detection, Dependency Scanning
 - **External project includes**: `gitlab-org/quality/pipeline-common`

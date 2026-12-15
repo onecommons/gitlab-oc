@@ -14,8 +14,8 @@ query securityReportDownloadPaths(
             id
             name
             artifacts {
-              # eslint-disable-next-line @graphql-eslint/require-selections
               nodes {
+                id
                 downloadPath
                 fileType
               }

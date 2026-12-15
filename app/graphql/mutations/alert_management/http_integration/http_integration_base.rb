@@ -9,8 +9,6 @@ module Mutations
           null: true,
           description: "Alerting integration."
 
-        authorize :admin_operations
-
         private
 
         def response(result)

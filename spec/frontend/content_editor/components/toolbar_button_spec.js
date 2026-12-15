@@ -82,9 +82,22 @@ describe('content_editor/components/toolbar_button', () => {
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
 
       expect(findButton().props('selected')).toBe(outcome);
+      expect(findButton().attributes('aria-pressed')).toBe(String(outcome));
       expect(tiptapEditor.isActive).toHaveBeenCalledWith(CONTENT_TYPE);
     },
   );
+
+  it('sets aria-pressed to false before the first editor transaction', () => {
+    buildWrapper();
+
+    expect(findButton().attributes('aria-pressed')).toBe('false');
+  });
+
+  it('does not set aria-pressed when showActiveState is false', () => {
+    buildWrapper({ showActiveState: false });
+
+    expect(findButton().attributes('aria-pressed')).toBeUndefined();
+  });
 
   describe('when button is clicked', () => {
     it('executes the content type command when executeCommand = true', async () => {

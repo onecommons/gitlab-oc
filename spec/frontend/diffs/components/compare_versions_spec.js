@@ -28,7 +28,7 @@ describe('CompareVersions', () => {
   const targetBranchName = 'tmp-wine-dev';
   const { commit } = getDiffWithCommit;
 
-  const createWrapper = ({ props = {}, commitArgs = {}, createCommit = true } = {}) => {
+  const createWrapper = ({ commitArgs = {}, createCommit = true } = {}) => {
     if (createCommit) {
       useLegacyDiffs().commit = { ...useLegacyDiffs().commit, ...commitArgs };
     }
@@ -37,9 +37,8 @@ describe('CompareVersions', () => {
     wrapper = mount(CompareVersionsComponent, {
       propsData: {
         toggleFileTreeVisible: true,
-        ...props,
       },
-      pinia,
+      global: { plugins: [pinia] },
     });
   };
   const findCompareSourceDropdown = () => wrapper.find('.mr-version-dropdown');
@@ -175,7 +174,7 @@ describe('CompareVersions', () => {
 
         const button = getPrevCommitNavElement();
 
-        expect(button.element.hasAttribute('disabled')).toEqual(true);
+        expect(button.element.getAttribute('aria-disabled')).toEqual('true');
       });
     });
 
@@ -205,7 +204,7 @@ describe('CompareVersions', () => {
 
         const button = getNextCommitNavElement();
 
-        expect(button.element.hasAttribute('disabled')).toEqual(true);
+        expect(button.element.getAttribute('aria-disabled')).toEqual('true');
       });
     });
   });

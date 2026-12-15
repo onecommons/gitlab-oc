@@ -8,6 +8,7 @@ module Types
     connection_type_class Types::CountableConnectionType
 
     authorize :read_release
+    authorize_granular_token permissions: :read_release, boundary: :project, boundary_type: :project
 
     alias_method :release, :object
 

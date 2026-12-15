@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Build::Credentials::Registry::DependencyProxy do
-  let(:build) { create(:ci_build, name: 'spinach', stage: 'test', stage_idx: 0) }
+  let(:build) { create(:ci_build, name: 'spinach', stage_idx: 0) }
   let(:gitlab_url) { 'gitlab.example.com:443' }
 
   subject { described_class.new(build) }

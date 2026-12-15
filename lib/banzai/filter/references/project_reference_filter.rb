@@ -58,11 +58,12 @@ module Banzai
         # The keys of this Hash are the project paths, the values the
         # corresponding Project objects.
         def projects_hash
-          @projects ||= Project.eager_load(:route, namespace: [:route])
-                               .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/420046")
-                               .where_full_path_in(projects)
-                               .index_by(&:full_path)
-                               .transform_keys(&:downcase)
+          @projects ||= reference_resolver.projects
+                                          .eager_load(:route, namespace: [:route])
+                                          .allow_cross_joins_across_databases(url: "https://gitlab.com/gitlab-org/gitlab/-/issues/420046")
+                                          .where_full_path_in(projects)
+                                          .index_by(&:full_path)
+                                          .transform_keys(&:downcase)
         end
 
         # Returns all projects referenced in the current document.

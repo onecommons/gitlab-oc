@@ -7,7 +7,6 @@ import waitForPromises from 'helpers/wait_for_promises';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
 import { createAlert } from '~/alert';
-import { COMMENT_FORM } from '~/notes/i18n';
 import DiscussionReplyPlaceholder from '~/notes/components/discussion_reply_placeholder.vue';
 import ResolveDiscussionButton from '~/notes/components/resolve_discussion_button.vue';
 import ResolveWithIssueButton from '~/notes/components/discussion_resolve_with_issue_button.vue';
@@ -15,13 +14,17 @@ import NoteForm from '~/rapid_diffs/app/discussions/note_form.vue';
 import NoteSignedOutWidget from '~/rapid_diffs/app/discussions/note_signed_out_widget.vue';
 import NoteableDiscussion from '~/rapid_diffs/app/discussions/noteable_discussion.vue';
 import DiscussionNotes from '~/rapid_diffs/app/discussions/discussion_notes.vue';
+import { showQuickActionMessages } from '~/rapid_diffs/app/discussions/quick_actions';
 import { isLoggedIn } from '~/lib/utils/common_utils';
+import { CopyAsGFM } from '~/behaviors/markdown/copy_as_gfm';
 
 jest.mock('~/alert');
+jest.mock('~/rapid_diffs/app/discussions/quick_actions');
 jest.mock('~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal');
 jest.mock('~/lib/utils/secret_detection');
 jest.mock('~/lib/utils/common_utils');
 jest.mock('~/lib/utils/autosave');
+jest.mock('~/behaviors/markdown/copy_as_gfm');
 
 describe('NoteableDiscussion', () => {
   let wrapper;
@@ -41,13 +44,20 @@ describe('NoteableDiscussion', () => {
     endpoints: { createNote: '/api/notes' },
   };
 
-  const createComponent = ({ props = {}, provide = {}, repliesVisible = true } = {}) => {
+  const createComponent = ({
+    props = {},
+    provide = {},
+    stubs = {},
+    listeners = {},
+    repliesVisible = true,
+  } = {}) => {
     wrapper = shallowMount(NoteableDiscussion, {
       propsData: {
         ...defaultProps,
         discussion: createDiscussion(),
         ...props,
       },
+      listeners,
       provide: merge({ store }, defaultProvide, provide),
       stubs: {
         DiscussionNotes: stubComponent(DiscussionNotes, {
@@ -57,6 +67,7 @@ describe('NoteableDiscussion', () => {
           template: `<ul><slot name="footer" :repliesVisible="repliesVisible"></slot></ul>`,
         }),
         ResolveWithDuoDropdownItem: true,
+        ...stubs,
       },
     });
   };
@@ -79,15 +90,15 @@ describe('NoteableDiscussion', () => {
   });
 
   describe('discussion navigation data attributes', () => {
-    it('sets data-discussion-resolvable when discussion is resolvable', () => {
+    it('sets data-discussion-resolvable to true when discussion is resolvable', () => {
       createComponent({
         props: { discussion: createDiscussion({ resolvable: true, resolved: false }) },
       });
       expect(wrapper.attributes('data-discussion-resolvable')).toBe('true');
-      expect(wrapper.attributes('data-discussion-resolved')).toBeUndefined();
+      expect(wrapper.attributes('data-discussion-resolved')).toBe('false');
     });
 
-    it('sets data-discussion-resolved when discussion is resolved', () => {
+    it('sets data-discussion-resolved to true when discussion is resolved', () => {
       createComponent({
         props: { discussion: createDiscussion({ resolvable: true, resolved: true }) },
       });
@@ -95,11 +106,17 @@ describe('NoteableDiscussion', () => {
       expect(wrapper.attributes('data-discussion-resolved')).toBe('true');
     });
 
-    it('does not set data-discussion-resolvable when discussion is not resolvable', () => {
+    it('sets data-discussion-resolvable to false when discussion is not resolvable', () => {
       createComponent({
         props: { discussion: createDiscussion({ resolvable: false }) },
       });
-      expect(wrapper.attributes('data-discussion-resolvable')).toBeUndefined();
+      expect(wrapper.attributes('data-discussion-resolvable')).toBe('false');
+    });
+
+    it('sets both attributes to false when the discussion has no resolvable fields', () => {
+      createComponent();
+      expect(wrapper.attributes('data-discussion-resolvable')).toBe('false');
+      expect(wrapper.attributes('data-discussion-resolved')).toBe('false');
     });
   });
 
@@ -131,6 +148,25 @@ describe('NoteableDiscussion', () => {
     createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
     expect(wrapper.findComponent(NoteForm).exists()).toBe(true);
     expect(wrapper.findComponent(DiscussionReplyPlaceholder).exists()).toBe(false);
+  });
+
+  it('passes the thread participants, most recent first, to the reply form', () => {
+    createComponent({
+      props: {
+        discussion: createDiscussion({
+          isReplying: true,
+          notes: [
+            { id: 'note-1', author: { username: 'arlie' } },
+            { id: 'note-2', author: { username: 'deloras' } },
+          ],
+        }),
+      },
+    });
+
+    expect(wrapper.findComponent(NoteForm).props('threadParticipants')).toEqual([
+      'deloras',
+      'arlie',
+    ]);
   });
 
   it('stops replying', async () => {
@@ -183,6 +219,53 @@ describe('NoteableDiscussion', () => {
     expect(wrapper.emitted('note-edited')).toStrictEqual([[{ note, value }]]);
   });
 
+  describe('quote reply', () => {
+    beforeEach(() => {
+      jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => cb());
+      CopyAsGFM.selectionToGfm.mockResolvedValue('> quoted text');
+    });
+
+    it('opens the reply form with the quoted selection when quoteReply fires', async () => {
+      const append = jest.fn();
+      createComponent({
+        props: { discussion: createDiscussion({ isReplying: true }) },
+        stubs: { NoteForm: stubComponent(NoteForm, { methods: { append } }) },
+      });
+
+      wrapper
+        .find('[data-testid="discussion-content"]')
+        .element.dispatchEvent(new CustomEvent('quoteReply'));
+      await waitForPromises();
+      await nextTick();
+
+      expect(wrapper.emitted('start-replying')).toStrictEqual([[]]);
+      expect(append).toHaveBeenCalledWith('> quoted text');
+    });
+
+    it('opens the reply form and quotes the selection when quoteReply fires while not replying', async () => {
+      const append = jest.fn();
+      const discussion = createDiscussion({ isReplying: false });
+      createComponent({
+        props: { discussion },
+        listeners: {
+          'start-replying': () => {
+            wrapper.setProps({ discussion: { ...discussion, isReplying: true } });
+          },
+        },
+        stubs: { NoteForm: stubComponent(NoteForm, { methods: { append } }) },
+      });
+
+      wrapper
+        .find('[data-testid="discussion-content"]')
+        .element.dispatchEvent(new CustomEvent('quoteReply'));
+      await waitForPromises();
+      await nextTick();
+
+      expect(wrapper.emitted('start-replying')).toStrictEqual([[]]);
+      expect(append).toHaveBeenCalledWith('> quoted text');
+    });
+  });
+
   describe('timelineLayout prop', () => {
     it('passes timelineLayout to DiscussionNotes', () => {
       createComponent({ props: { timelineLayout: true } });
@@ -216,7 +299,7 @@ describe('NoteableDiscussion', () => {
       const discussion = createDiscussion({ isReplying: true });
       createComponent({ props: { discussion } });
       await wrapper.findComponent(NoteForm).props('saveNote')('test note');
-      expect(store.replyToDiscussion).toHaveBeenCalledWith(discussion, 'test note');
+      expect(store.replyToDiscussion).toHaveBeenCalledWith(discussion, 'test note', undefined);
       expect(wrapper.emitted('stop-replying')).toStrictEqual([[]]);
     });
 
@@ -227,32 +310,22 @@ describe('NoteableDiscussion', () => {
       expect(store.replyToDiscussion).not.toHaveBeenCalled();
     });
 
-    it('shows alert when save fails', async () => {
-      store.replyToDiscussion.mockRejectedValue({
-        response: { data: {}, status: 500 },
-      });
+    it('shows the quick action messages returned by the store', async () => {
+      const status = { messages: ['Tagged this commit to v1.0.'] };
+      store.replyToDiscussion.mockResolvedValue(status);
       createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
 
-      await wrapper.findComponent(NoteForm).props('saveNote')('test note');
+      await wrapper.findComponent(NoteForm).props('saveNote')('/tag v1.0');
 
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK,
-        }),
-      );
-      expect(wrapper.emitted('stop-replying')).toBe(undefined);
+      expect(showQuickActionMessages).toHaveBeenCalledWith(status);
     });
 
-    it('shows generic alert when save fails without a response', async () => {
+    it('propagates save failure and keeps the form open', async () => {
       store.replyToDiscussion.mockRejectedValue(new Error('fail'));
       createComponent({ props: { discussion: createDiscussion({ isReplying: true }) } });
 
-      await wrapper.findComponent(NoteForm).props('saveNote')('test note');
-
-      expect(createAlert).toHaveBeenCalledWith(
-        expect.objectContaining({
-          message: COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK,
-        }),
+      await expect(wrapper.findComponent(NoteForm).props('saveNote')('test note')).rejects.toThrow(
+        'fail',
       );
       expect(wrapper.emitted('stop-replying')).toBe(undefined);
     });
@@ -340,29 +413,15 @@ describe('NoteableDiscussion', () => {
         expect(store.addDraftToDiscussion).not.toHaveBeenCalled();
       });
 
-      it('shows alert when draft save fails', async () => {
-        store.addDraftToDiscussion.mockRejectedValue({
-          response: { data: {}, status: 500 },
-        });
-        createComponent({
-          props: { discussion: createDiscussion({ isReplying: true }) },
-        });
-        await wrapper.findComponent(NoteForm).props('saveDraft')('draft text');
-        expect(createAlert).toHaveBeenCalled();
-        expect(wrapper.emitted('stop-replying')).toBe(undefined);
-      });
-
-      it('shows generic alert when draft save fails without a response', async () => {
+      it('propagates draft save failure and keeps the form open', async () => {
         store.addDraftToDiscussion.mockRejectedValue(new Error('fail'));
         createComponent({
           props: { discussion: createDiscussion({ isReplying: true }) },
         });
-        await wrapper.findComponent(NoteForm).props('saveDraft')('draft text');
-        expect(createAlert).toHaveBeenCalledWith(
-          expect.objectContaining({
-            message: COMMENT_FORM.GENERIC_UNSUBMITTABLE_NETWORK,
-          }),
-        );
+
+        await expect(
+          wrapper.findComponent(NoteForm).props('saveDraft')('draft text'),
+        ).rejects.toThrow('fail');
         expect(wrapper.emitted('stop-replying')).toBe(undefined);
       });
 
@@ -623,29 +682,79 @@ describe('NoteableDiscussion', () => {
       },
     );
 
-    it.each`
-      shouldResolve | expectToggle
-      ${true}       | ${true}
-      ${false}      | ${false}
-    `(
-      'toggleResolveNote called=$expectToggle when shouldResolve=$shouldResolve',
-      async ({ shouldResolve, expectToggle }) => {
-        const toggleResolveNote = jest.fn().mockResolvedValue();
-        const discussion = createDiscussion(
-          { isReplying: true, resolvable: true, resolved: false },
-          resolvableNote,
-        );
-        createComponent({
-          props: { discussion, toggleResolveNote },
-        });
-        await wrapper.findComponent(NoteForm).props('saveNote')('test note', shouldResolve);
-        expect(store.replyToDiscussion).toHaveBeenCalledWith(discussion, 'test note');
-        if (expectToggle) {
-          expect(toggleResolveNote).toHaveBeenCalledWith(discussion);
-        } else {
-          expect(toggleResolveNote).not.toHaveBeenCalled();
-        }
-      },
-    );
+    it('saves the resolved state with the reply', async () => {
+      const toggleResolveNote = jest.fn().mockResolvedValue();
+      const discussion = createDiscussion(
+        { isReplying: true, resolvable: true, resolved: false },
+        resolvableNote,
+      );
+      createComponent({
+        props: { discussion, toggleResolveNote },
+      });
+      await wrapper.findComponent(NoteForm).props('saveNote')('test note', true);
+      expect(store.replyToDiscussion).toHaveBeenCalledWith(discussion, 'test note', true);
+      expect(toggleResolveNote).not.toHaveBeenCalled();
+    });
+  });
+  describe('code suggestions', () => {
+    const suggestionsStub = (Component, template) =>
+      stubComponent(Component, {
+        inject: { codeSuggestions: { default: null } },
+        computed: {
+          suggestions() {
+            return JSON.stringify(this.codeSuggestions?.() ?? null);
+          },
+        },
+        template,
+      });
+    const findSuggestions = (testid) =>
+      JSON.parse(wrapper.find(`[data-testid="${testid}"]`).attributes('data-suggestions'));
+    const config = { canSuggest: true, lines: ['const a = 1;'] };
+
+    it('provides the suggestions resolved for the thread to the reply form', () => {
+      const resolveCodeSuggestions = jest.fn().mockReturnValue(config);
+      const discussion = createDiscussion({ isReplying: true });
+      createComponent({
+        props: { discussion },
+        provide: { resolveCodeSuggestions },
+        stubs: {
+          NoteForm: suggestionsStub(
+            NoteForm,
+            '<div data-testid="reply-form" :data-suggestions="suggestions"></div>',
+          ),
+        },
+      });
+
+      expect(findSuggestions('reply-form')).toEqual(config);
+      expect(resolveCodeSuggestions).toHaveBeenCalledWith(discussion);
+    });
+
+    it('provides the same suggestions to the notes, where comments are edited', () => {
+      createComponent({
+        provide: { resolveCodeSuggestions: () => config },
+        stubs: {
+          DiscussionNotes: suggestionsStub(
+            DiscussionNotes,
+            '<ul data-testid="notes" :data-suggestions="suggestions"></ul>',
+          ),
+        },
+      });
+
+      expect(findSuggestions('notes')).toEqual(config);
+    });
+
+    it('provides no suggestions when the thread is not on a diff line', () => {
+      createComponent({
+        props: { discussion: createDiscussion({ isReplying: true }) },
+        stubs: {
+          NoteForm: suggestionsStub(
+            NoteForm,
+            '<div data-testid="reply-form" :data-suggestions="suggestions"></div>',
+          ),
+        },
+      });
+
+      expect(findSuggestions('reply-form')).toBeNull();
+    });
   });
 });

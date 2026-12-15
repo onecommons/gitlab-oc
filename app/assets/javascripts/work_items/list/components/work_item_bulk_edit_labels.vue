@@ -107,7 +107,9 @@ export default {
             {
               text: __('All'),
               textSrOnly: true,
-              options: allLabels.map(formatLabelForListbox),
+              options: allLabels
+                .filter(({ id }) => !this.selectedIds.includes(id))
+                .map(formatLabelForListbox),
             },
           ]
         : allLabels.map(formatLabelForListbox);

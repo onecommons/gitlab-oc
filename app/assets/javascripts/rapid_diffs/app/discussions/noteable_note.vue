@@ -1,5 +1,6 @@
 <script>
 import { GlAvatarLink, GlAvatar, GlSprintf, GlLink } from '@gitlab/ui';
+import { defineAsyncComponent } from 'vue';
 import { getIdFromGraphQLId } from '~/graphql_shared/utils';
 import { confirmAction } from '~/lib/utils/confirm_via_gl_modal/confirm_via_gl_modal';
 import { createAlert } from '~/alert';
@@ -7,9 +8,9 @@ import { ignoreWhilePending } from '~/lib/utils/ignore_while_pending';
 import { __, sprintf } from '~/locale';
 import { detectAndConfirmSensitiveTokens } from '~/lib/utils/secret_detection';
 import { isCurrentUser } from '~/lib/utils/common_utils';
-import { UPDATE_COMMENT_FORM } from '~/notes/i18n';
-import { updateNoteErrorMessage } from '~/notes/utils';
+import { parseAgentPresence } from '~/ai/agents_utils';
 import TimeAgoTooltip from '~/vue_shared/components/time_ago_tooltip.vue';
+import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 import { glSlotsMixin } from '~/lib/utils/vue3compat/gl_slots_mixin';
 import NoteActions from './note_actions.vue';
 import NoteBody from './note_body.vue';
@@ -18,11 +19,19 @@ import TimelineEntryItem from './timeline_entry_item.vue';
 
 export default {
   name: 'NoteableNote',
-  UPDATE_COMMENT_FORM,
   components: {
     NoteHeader,
     NoteActions,
     NoteBody,
+    DuoCodeReviewFindingRow: defineAsyncComponent(
+      () => import('ee_component/notes/components/duo_code_review_finding_row.vue'),
+    ),
+    NoteSessionBar: defineAsyncComponent(
+      () => import('ee_component/ai/shared/widgets/note_session_bar.vue'),
+    ),
+    NoteAgentActorLine: defineAsyncComponent(
+      () => import('ee_component/ai/shared/widgets/note_agent_actor_line.vue'),
+    ),
     GlAvatarLink,
     GlAvatar,
     GlSprintf,
@@ -30,7 +39,7 @@ export default {
     TimelineEntryItem,
     TimeAgoTooltip,
   },
-  mixins: [glSlotsMixin],
+  mixins: [glSlotsMixin, glFeatureFlagsMixin()],
   inject: {
     store: {
       type: Object,
@@ -98,6 +107,7 @@ export default {
   emits: ['cancel-editing', 'note-edited', 'resolve', 'start-editing', 'start-replying'],
   data() {
     return {
+      actorLineOverflows: false,
       isDeleting: false,
       isSaving: false,
     };
@@ -136,6 +146,19 @@ export default {
     },
     isAmazonQCodeReview() {
       return this.author.username === 'amazon-q';
+    },
+    hasSession() {
+      return Boolean(this.note.duo_session_id_triggered && this.note.duo_session_agent_name);
+    },
+    agentPresence() {
+      if (!this.glFeatures.agentPresenceConsolidation) return null;
+
+      return parseAgentPresence(this.note.agent_presence);
+    },
+    duoSessionId() {
+      if (this.agentPresence) return null;
+
+      return this.note.duo_session_id;
     },
   },
   watch: {
@@ -180,11 +203,6 @@ export default {
       try {
         await this.store.saveNote(this.note, noteText);
         this.$emit('cancel-editing');
-      } catch (error) {
-        createAlert({
-          message: updateNoteErrorMessage(error),
-          parent: this.$el,
-        });
       } finally {
         this.isSaving = false;
       }
@@ -257,6 +275,11 @@ export default {
             timelineLayout,
         }"
       >
+        <duo-code-review-finding-row
+          v-if="note.duo_code_review_finding"
+          :finding="note.duo_code_review_finding"
+          class="gl-px-4"
+        />
         <div
           v-if="glSlots().headline"
           class="gl-border-b gl-border-section gl-px-4 gl-py-3 gl-text-subtle"
@@ -264,7 +287,8 @@ export default {
           <slot name="headline"></slot>
         </div>
         <div
-          class="gl-flex gl-flex-wrap gl-items-start gl-justify-between gl-gap-2 gl-px-4 gl-pt-2"
+          class="js-note-header-info gl-flex gl-flex-wrap gl-items-start gl-justify-between gl-gap-2 gl-px-4 gl-pt-2"
+          :class="{ '!gl-flex-nowrap': agentPresence }"
         >
           <note-header
             class="gl-my-1 gl-py-2"
@@ -274,14 +298,23 @@ export default {
             :is-internal-note="note.internal"
             :is-imported="note.imported"
             :show-avatar="!timelineLayout"
+            :hide-username="Boolean(agentPresence)"
+            :single-line="Boolean(agentPresence) && !actorLineOverflows"
           >
             <template v-if="glSlots()['avatar-badge']" #avatar-badge>
               <slot name="avatar-badge"></slot>
+            </template>
+            <template v-if="agentPresence">
+              <note-agent-actor-line
+                :presence="agentPresence"
+                @overflow="actorLineOverflows = $event"
+              />
             </template>
           </note-header>
           <note-actions
             class="gl-pt-1"
             :author-id="authorId"
+            :reported-user-id="note.posting_user_id"
             :note-id="note.id"
             :is-amazon-q-code-review="isAmazonQCodeReview"
             :note-url="note.noteable_note_url"
@@ -298,7 +331,7 @@ export default {
             :can-resolve="canResolve"
             :is-resolved="isResolved"
             :is-resolving="isResolving"
-            :duo-session-id="note.duo_session_id"
+            :duo-session-id="duoSessionId"
             @resolve="$emit('resolve')"
             @delete="onDelete"
             @start-editing="$emit('start-editing')"
@@ -330,13 +363,18 @@ export default {
             :autosave-key="autosaveKey"
             :restore-from-autosave="restoreFromAutosave"
             :save-note="saveNote"
-            :save-note-error-messages="$options.UPDATE_COMMENT_FORM"
             :is-first-note="isFirstNote"
             @cancel-editing="onCancelEditing"
             @input="$emit('note-edited', $event)"
             @award="toggleAward"
           />
         </div>
+        <note-session-bar
+          v-if="hasSession"
+          :class="isFirstNote ? 'gl-mb-3 gl-ml-3 gl-mt-1' : 'gl-mx-3 gl-mb-1 gl-mt-2'"
+          :session-id="note.duo_session_id_triggered"
+          :status="note.duo_session_status"
+        />
         <slot name="footer"></slot>
       </div>
     </template>

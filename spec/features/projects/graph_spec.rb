@@ -3,14 +3,15 @@
 require 'spec_helper'
 
 RSpec.describe 'Project Graph', :js, feature_category: :source_code_management do
-  let(:user) { create(:user) }
-  let(:project) { create(:project, :repository, namespace: user.namespace) }
+  let_it_be(:user) { create(:user) }
+  let_it_be_with_reload(:project) do
+    create(:project, :repository, namespace: user.namespace, maintainers: user)
+  end
+
   let(:branch_name) { 'master' }
 
   before do
     ::Projects::DetectRepositoryLanguagesService.new(project, user).execute
-
-    project.add_maintainer(user)
 
     sign_in(user)
   end
@@ -47,6 +48,8 @@ RSpec.describe 'Project Graph', :js, feature_category: :source_code_management d
   end
 
   context 'chart graph with HTML escaped branch name' do
+    # Creating a branch mutates the repository, so this context needs its own project.
+    let(:project) { create(:project, :repository, namespace: user.namespace, maintainers: user) }
     let(:branch_name) { '<h1>evil</h1>' }
 
     before do
@@ -73,6 +76,8 @@ RSpec.describe 'Project Graph', :js, feature_category: :source_code_management d
       scroll_to(ref_selector)
       ref_selector.click
 
+      fill_in 'Search branches and tags', with: ref_name
+
       page.within '.gl-new-dropdown-contents' do
         dropdown_branch_item = find('li', text: 'add-pdf-file')
         scroll_to(dropdown_branch_item)
@@ -97,7 +102,7 @@ RSpec.describe 'Project Graph', :js, feature_category: :source_code_management d
     it 'renders CI graphs' do
       visit_path
 
-      expect(page).to have_content 'CI/CD Analytics'
+      expect(page).to have_content 'CI/CD analytics'
       expect(page).to have_content 'Last week'
       expect(page).to have_content 'Last month'
       expect(page).to have_content 'Last year'
@@ -112,7 +117,7 @@ RSpec.describe 'Project Graph', :js, feature_category: :source_code_management d
       it 'renders Pipeline graphs' do
         visit_path
 
-        expect(page).to have_content 'CI/CD Analytics'
+        expect(page).to have_content 'CI/CD analytics'
         expect(page).to have_content 'Total pipeline runs'
         expect(page).to have_content 'Median duration'
         expect(page).to have_content 'Success rate'

@@ -31,7 +31,6 @@ export default {
     timezoneData: {
       type: Array,
       required: true,
-      default: () => [],
     },
     additionalClass: {
       type: Array,
@@ -85,7 +84,8 @@ export default {
       return items;
     },
     selectedTimezoneLabel() {
-      return this.tzValue || __('Select timezone');
+      // Show an unrecognized initial value as is, so users can see what will be kept on save
+      return this.tzValue || this.value || __('Select timezone');
     },
     timezoneIdentifier() {
       if (!this.tzValue) {

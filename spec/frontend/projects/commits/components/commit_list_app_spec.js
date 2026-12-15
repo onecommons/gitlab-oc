@@ -1,7 +1,8 @@
-import Vue from 'vue';
+import Vue, { nextTick } from 'vue';
+import timezoneMock from 'timezone-mock';
 import VueApollo from 'vue-apollo';
 import VueRouter from 'vue-router';
-import { GlKeysetPagination, GlLoadingIcon } from '@gitlab/ui';
+import { GlButton, GlEmptyState, GlKeysetPagination, GlSprintf } from '@gitlab/ui';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -11,13 +12,16 @@ import { groupCommitsByDay } from '~/projects/commits/utils/commit_grouping';
 import CommitListApp from '~/projects/commits/components/commit_list_app.vue';
 import CommitListRefSelector from '~/projects/commits/components/commit_list_ref_selector.vue';
 import CommitListActions from '~/projects/commits/components/commit_list_actions.vue';
+import CommitsMergeRequestButton from '~/projects/commits/components/commits_merge_request_button.vue';
 import CommitListItem from '~/projects/commits/components/commit_list_item.vue';
 import CommitFilteredSearch from '~/projects/commits/components/commit_filtered_search.vue';
 import PageSizeSelector from '~/vue_shared/components/page_size_selector.vue';
 import BaseLayout from '~/vue_shared/components/base_layout.vue';
+import BaseLayoutSkeleton from '~/vue_shared/components/base_layout_skeleton.vue';
 import IndexLayout from '~/vue_shared/components/index_layout.vue';
 import PageHeading from '~/vue_shared/components/page_heading.vue';
 import commitsQuery from '~/projects/commits/graphql/queries/commits.query.graphql';
+import { performanceMarkAndMeasure } from '~/performance/utils';
 import {
   TOKEN_TYPE_COMMITTED_AFTER,
   TOKEN_TYPE_COMMITTED_BEFORE,
@@ -28,6 +32,10 @@ import {
   mockCommitsQueryResponseWithNextPage,
   mockCommitsQueryResponseSecondPage,
   mockEmptyCommitsQueryResponse,
+  mockCommitsWithNullNodeQueryResponse,
+  mockCommitsWithSignaturesQueryResponse,
+  mockSshSignature,
+  mockX509Signature,
 } from './mock_data';
 
 Vue.use(VueApollo);
@@ -67,7 +75,7 @@ describe('CommitListApp', () => {
   const createComponent = (
     handler = commitsQueryHandler,
     routeQuery = {},
-    { provide = {}, router } = {},
+    { provide = {}, router, stubs = {} } = {},
   ) => {
     wrapper = shallowMountExtended(CommitListApp, {
       apolloProvider: createMockApollo([[commitsQuery, handler]]),
@@ -77,6 +85,7 @@ describe('CommitListApp', () => {
         IndexLayout,
         BaseLayout,
         PageHeading,
+        ...stubs,
       },
     });
   };
@@ -88,22 +97,27 @@ describe('CommitListApp', () => {
     groupCommitsByDay.mockReturnValue([
       {
         day: '2025-06-23',
+        isRepeatedDay: false,
         commits: [mockCommitsNodes[0], mockCommitsNodes[1]],
       },
       {
         day: '2025-06-21',
+        isRepeatedDay: false,
         commits: [mockCommitsNodes[2]],
       },
     ]);
   });
 
-  const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
+  const findLoadingSkeleton = () => wrapper.findComponent(BaseLayoutSkeleton);
   const findCommitRefSelector = () => wrapper.findComponent(CommitListRefSelector);
   const findCommitActions = () => wrapper.findComponent(CommitListActions);
+  const findCommitsMergeRequestButton = () => wrapper.findComponent(CommitsMergeRequestButton);
   const findCommitFilteredSearch = () => wrapper.findComponent(CommitFilteredSearch);
   const findDailyCommits = () => wrapper.findAllByTestId('daily-commits');
   const findTimeElements = () => wrapper.findAll('time');
   const findEmptyState = () => wrapper.find('p');
+  const findFilteredEmptyState = () => wrapper.findComponent(GlEmptyState);
+  const findClearFiltersButton = () => findFilteredEmptyState().findComponent(GlButton);
   const findPagination = () => wrapper.findComponent(GlKeysetPagination);
   const findPageSizeSelector = () => wrapper.findComponent(PageSizeSelector);
 
@@ -112,8 +126,15 @@ describe('CommitListApp', () => {
       createComponent();
     });
 
-    it('renders loading icon', () => {
-      expect(findLoadingIcon().exists()).toBe(true);
+    it('renders loading skeleton', () => {
+      expect(findLoadingSkeleton().exists()).toBe(true);
+    });
+
+    it('keeps the heading and filtered search instead of skeletons', () => {
+      expect(wrapper.findByTestId('page-heading').text()).toBe('Commits');
+      expect(findCommitFilteredSearch().exists()).toBe(true);
+      expect(wrapper.findByTestId('base-layout-heading-skeleton').exists()).toBe(false);
+      expect(wrapper.findByTestId('base-layout-description-skeleton').exists()).toBe(false);
     });
 
     it('does not render commits', () => {
@@ -190,6 +211,28 @@ describe('CommitListApp', () => {
       expect(findCommitActions().exists()).toBe(true);
     });
 
+    it('renders the create merge request button with the current ref', () => {
+      expect(findCommitsMergeRequestButton().props()).toMatchObject({
+        currentRef: 'main',
+        refType: '',
+      });
+    });
+
+    it('forwards the emitted merge request action to the commit list actions', async () => {
+      const mergeRequestAction = {
+        text: 'Create merge request',
+        href: '/merge_requests/new',
+        testid: 'create-merge-request-link',
+      };
+
+      expect(findCommitActions().props('mergeRequestAction')).toBe(null);
+
+      findCommitsMergeRequestButton().vm.$emit('merge-request-action', mergeRequestAction);
+      await nextTick();
+
+      expect(findCommitActions().props('mergeRequestAction')).toEqual(mergeRequestAction);
+    });
+
     it('renders the filtered search component', () => {
       expect(findCommitFilteredSearch().exists()).toBe(true);
     });
@@ -206,8 +249,44 @@ describe('CommitListApp', () => {
       expect(findDailyCommits()).toHaveLength(2);
     });
 
-    it('hides loading icon after data loads', () => {
-      expect(findLoadingIcon().exists()).toBe(false);
+    it('hides loading skeleton after data loads', () => {
+      expect(findLoadingSkeleton().exists()).toBe(false);
+    });
+  });
+
+  describe('signature details', () => {
+    beforeEach(async () => {
+      createComponent(jest.fn().mockResolvedValue(mockCommitsWithSignaturesQueryResponse));
+      await waitForPromises();
+    });
+
+    it('passes GPG, SSH and X.509 signature details from the query to the list', () => {
+      expect(groupCommitsByDay).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              gpgKeyPrimaryKeyid: mockCommitsNodes[0].signature.gpgKeyPrimaryKeyid,
+            }),
+          }),
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              keyFingerprintSha256: mockSshSignature.keyFingerprintSha256,
+            }),
+          }),
+          expect.objectContaining({
+            signature: expect.objectContaining({
+              x509Certificate: expect.objectContaining({
+                subject: mockX509Signature.x509Certificate.subject,
+                x509Issuer: expect.objectContaining({
+                  subject: mockX509Signature.x509Certificate.x509Issuer.subject,
+                  subjectKeyIdentifier:
+                    mockX509Signature.x509Certificate.x509Issuer.subjectKeyIdentifier,
+                }),
+              }),
+            }),
+          }),
+        ]),
+      );
     });
   });
 
@@ -227,6 +306,32 @@ describe('CommitListApp', () => {
       timeElements.wrappers.forEach((timeElement, index) => {
         expect(timeElement.attributes('datetime')).toBe(expectedDatetime[index]);
         expect(timeElement.text()).toBe(expectedDateText[index]);
+      });
+    });
+
+    it('does not render a screen reader hint', () => {
+      expect(wrapper.findAllByTestId('repeated-day-hint')).toHaveLength(0);
+    });
+
+    describe('when a day repeats non-consecutively', () => {
+      beforeEach(async () => {
+        groupCommitsByDay.mockReturnValue([
+          { day: '2025-06-23', isRepeatedDay: false, commits: [mockCommitsNodes[0]] },
+          { day: '2025-06-21', isRepeatedDay: false, commits: [mockCommitsNodes[2]] },
+          { day: '2025-06-23', isRepeatedDay: true, commits: [mockCommitsNodes[1]] },
+        ]);
+        createComponent();
+        await waitForPromises();
+      });
+
+      it('renders a screen reader hint only on the repeat occurrence', () => {
+        const hints = wrapper.findAllByTestId('repeated-day-hint');
+        expect(hints).toHaveLength(1);
+        expect(hints.at(0).text()).toBe('This is another group of commits from this date.');
+        expect(hints.at(0).classes()).toContain('gl-sr-only');
+        expect(findDailyCommits().at(2).find('h2').text()).toContain(
+          'This is another group of commits from this date.',
+        );
       });
     });
 
@@ -288,8 +393,261 @@ describe('CommitListApp', () => {
       expect(findEmptyState().text()).toBe('No commits found');
     });
 
+    it('does not render the filtered empty state', () => {
+      expect(findFilteredEmptyState().exists()).toBe(false);
+    });
+
     it('does not render day groups', () => {
       expect(findDailyCommits()).toHaveLength(0);
+    });
+  });
+
+  describe('when filters match no commits', () => {
+    const emptyHandler = jest.fn().mockResolvedValue(mockEmptyCommitsQueryResponse);
+
+    beforeEach(() => {
+      groupCommitsByDay.mockReturnValue([]);
+      emptyHandler.mockClear();
+    });
+
+    it.each`
+      filter                | routeQuery
+      ${'author'}           | ${{ author: 'Administrator' }}
+      ${'message'}          | ${{ message: 'nomatch' }}
+      ${'committed_after'}  | ${{ committed_after: '2025-01-01' }}
+      ${'committed_before'} | ${{ committed_before: '2025-01-01' }}
+    `('renders the filtered empty state for the $filter filter', async ({ routeQuery }) => {
+      createComponent(emptyHandler, routeQuery, { stubs: { GlEmptyState } });
+      await waitForPromises();
+
+      expect(findFilteredEmptyState().props()).toMatchObject({
+        title: 'No results found',
+        description: 'To widen your search, change or remove filters above.',
+        illustrationName: 'empty-search-md',
+      });
+      expect(findClearFiltersButton().text()).toBe('Clear filters');
+      expect(wrapper.text()).not.toContain('No commits found');
+    });
+
+    it('renders the unfiltered empty state when the query fails', async () => {
+      createComponent(
+        jest.fn().mockRejectedValue(new Error('Invalid date')),
+        { message: 'nomatch' },
+        { stubs: { GlEmptyState } },
+      );
+      await waitForPromises();
+
+      expect(findFilteredEmptyState().exists()).toBe(false);
+      expect(findEmptyState().text()).toBe('No commits found');
+    });
+
+    describe('when clicking Clear filters', () => {
+      beforeEach(async () => {
+        createComponent(
+          emptyHandler,
+          { message: 'nomatch', page_size: '50' },
+          { stubs: { GlEmptyState } },
+        );
+        await waitForPromises();
+        emptyHandler.mockClear();
+      });
+
+      it('refetches commits without filters and keeps the page size', async () => {
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(emptyHandler).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            author: null,
+            query: null,
+            committedAfter: null,
+            committedBefore: null,
+            first: 50,
+          }),
+        );
+        expect(wrapper.vm.$route.query).toEqual({ page_size: '50' });
+      });
+
+      it('resets the filtered search bar tokens', async () => {
+        const searchBefore = findCommitFilteredSearch().vm;
+
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findCommitFilteredSearch().vm).not.toBe(searchBefore);
+        expect(findCommitFilteredSearch().props('initialFilterTokens')).toEqual([]);
+      });
+
+      it('tracks the filter event', () => {
+        const { trackEventSpy } = bindInternalEventDocument(wrapper.element);
+
+        findClearFiltersButton().vm.$emit('click');
+
+        expect(trackEventSpy).toHaveBeenCalledWith(
+          'filter_commit_list',
+          { label: 'none' },
+          undefined,
+        );
+      });
+
+      it('renders the unfiltered empty state', async () => {
+        findClearFiltersButton().vm.$emit('click');
+        await waitForPromises();
+
+        expect(findFilteredEmptyState().exists()).toBe(false);
+        expect(findEmptyState().text()).toBe('No commits found');
+      });
+    });
+  });
+
+  describe('date range validation', () => {
+    const findInvalidDateRangeState = () =>
+      wrapper.findComponentByTestId('commits-invalid-date-range-state');
+
+    describe('when the URL has a committed after date later than the committed before date', () => {
+      beforeEach(async () => {
+        createComponent(
+          commitsQueryHandler,
+          { committed_after: '2025-12-31', committed_before: '2025-01-01' },
+          { stubs: { GlEmptyState, GlSprintf } },
+        );
+        await waitForPromises();
+      });
+
+      it('renders the invalid date range state', () => {
+        expect(findInvalidDateRangeState().props()).toMatchObject({
+          title: 'Invalid date range',
+          illustrationName: 'empty-search-md',
+        });
+        expect(findClearFiltersButton().text()).toBe('Clear filters');
+      });
+
+      it('explains how to fix the range', () => {
+        expect(findInvalidDateRangeState().text()).toContain(
+          "Choose a Committed after date that's on or before the Committed before date.",
+        );
+      });
+
+      it('does not fetch commits with date filters or render commits', () => {
+        expect(commitsQueryHandler).not.toHaveBeenCalledWith(
+          expect.objectContaining({ committedAfter: expect.anything() }),
+        );
+        expect(commitsQueryHandler).not.toHaveBeenCalledWith(
+          expect.objectContaining({ committedBefore: expect.anything() }),
+        );
+        expect(findDailyCommits()).toHaveLength(0);
+      });
+
+      describe('when clicking Clear filters', () => {
+        beforeEach(async () => {
+          findClearFiltersButton().vm.$emit('click');
+          await waitForPromises();
+        });
+
+        it('fetches and renders commits without date filters', () => {
+          expect(commitsQueryHandler).toHaveBeenLastCalledWith(
+            expect.objectContaining({ committedAfter: null, committedBefore: null }),
+          );
+          expect(findInvalidDateRangeState().exists()).toBe(false);
+          expect(findDailyCommits()).toHaveLength(2);
+        });
+      });
+    });
+
+    describe('when the filter bar applies a reversed date range', () => {
+      beforeEach(async () => {
+        createComponent(commitsQueryHandler, {}, { stubs: { GlEmptyState } });
+        await waitForPromises();
+        commitsQueryHandler.mockClear();
+
+        findCommitFilteredSearch().vm.$emit('filter', [
+          { type: TOKEN_TYPE_COMMITTED_AFTER, value: { data: '2025-12-31' } },
+          { type: TOKEN_TYPE_COMMITTED_BEFORE, value: { data: '2025-01-01' } },
+        ]);
+        await waitForPromises();
+      });
+
+      it('replaces the loaded commits with the invalid date range state', () => {
+        expect(findInvalidDateRangeState().exists()).toBe(true);
+        expect(findDailyCommits()).toHaveLength(0);
+      });
+
+      it('does not fetch commits', () => {
+        expect(commitsQueryHandler).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('when both date filters are the same day', () => {
+      beforeEach(async () => {
+        createComponent(
+          commitsQueryHandler,
+          { committed_after: '2025-06-23', committed_before: '2025-06-23' },
+          { stubs: { GlEmptyState } },
+        );
+        await waitForPromises();
+      });
+
+      it('fetches commits for that day', () => {
+        expect(commitsQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            committedAfter: '2025-06-23T00:00:00.000Z',
+            committedBefore: '2025-06-23T23:59:59.000Z',
+          }),
+        );
+        expect(findInvalidDateRangeState().exists()).toBe(false);
+        expect(findDailyCommits()).toHaveLength(2);
+      });
+    });
+
+    describe('when browser navigation moves to a reversed date range', () => {
+      let router;
+
+      beforeEach(async () => {
+        router = createRouter({ committed_after: '2025-06-01', committed_before: '2025-06-30' });
+        createComponent(commitsQueryHandler, {}, { router, stubs: { GlEmptyState } });
+        await waitForPromises();
+        commitsQueryHandler.mockClear();
+        await router.push({
+          query: { committed_after: '2025-06-30', committed_before: '2025-06-01' },
+        });
+        await waitForPromises();
+      });
+
+      it('replaces the commits with the invalid date range state without fetching', () => {
+        expect(findInvalidDateRangeState().exists()).toBe(true);
+        expect(findDailyCommits()).toHaveLength(0);
+        expect(commitsQueryHandler).not.toHaveBeenCalled();
+      });
+
+      describe('when navigating back to the valid range', () => {
+        beforeEach(async () => {
+          router.back();
+          await waitForPromises();
+        });
+
+        it('renders the commits again', () => {
+          expect(findInvalidDateRangeState().exists()).toBe(false);
+          expect(findDailyCommits()).toHaveLength(2);
+        });
+      });
+    });
+
+    describe('when a date filter is malformed', () => {
+      beforeEach(async () => {
+        createComponent(
+          commitsQueryHandler,
+          { committed_after: '2025-01-01', committed_before: '1' },
+          { stubs: { GlEmptyState } },
+        );
+        await waitForPromises();
+      });
+
+      it('leaves the error to the API instead of showing the invalid date range state', () => {
+        expect(findInvalidDateRangeState().exists()).toBe(false);
+        expect(commitsQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ committedBefore: '1' }),
+        );
+      });
     });
   });
 
@@ -316,6 +674,111 @@ describe('CommitListApp', () => {
           message: 'Something went wrong while loading commits. Please try again.',
           captureError: true,
         }),
+      );
+    });
+
+    describe('when a field fails on some commits', () => {
+      beforeEach(async () => {
+        createAlert.mockClear();
+        createComponent(
+          jest.fn().mockResolvedValue({
+            ...mockCommitsWithNullNodeQueryResponse,
+            errors: [
+              [0, 'latestPipeline'],
+              [1, 'latestPipeline'],
+              [3, 'sha'],
+            ].map(([index, field]) => ({
+              message: "Can't load this field",
+              path: ['project', 'repository', 'commits', 'nodes', index, field],
+            })),
+          }),
+        );
+        await waitForPromises();
+      });
+
+      it('keeps the commits that loaded and drops the failed one', () => {
+        expect(groupCommitsByDay).toHaveBeenLastCalledWith(
+          mockCommitsNodes.map(({ id }) => expect.objectContaining({ id })),
+        );
+      });
+
+      it('shows each error once', () => {
+        expect(createAlert).toHaveBeenCalledWith(
+          expect.objectContaining({
+            message: "Some commit details couldn't be loaded: Can't load this field",
+            captureError: true,
+          }),
+        );
+      });
+    });
+
+    it('shows error alert when the commits fail to load', async () => {
+      createAlert.mockClear();
+      createComponent(
+        jest.fn().mockResolvedValue({
+          data: { project: null },
+          errors: [{ message: 'Commits failed', path: ['project'] }],
+        }),
+      );
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Commits failed', captureError: true }),
+      );
+    });
+  });
+
+  describe('performance instrumentation', () => {
+    it('marks the fetch start synchronously when the query starts loading', () => {
+      createComponent();
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        sync: true,
+        mark: 'commit-list-fetching-data',
+      });
+    });
+
+    it('marks the render start and measures the data fetch when the query resolves', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        sync: true,
+        mark: 'commit-list-rendering-data',
+        measures: [
+          {
+            name: 'Commit List: Data fetch',
+            start: 'commit-list-fetching-data',
+            end: 'commit-list-rendering-data',
+          },
+        ],
+      });
+    });
+
+    it('marks the rendered point synchronously and measures the render after the DOM updates', async () => {
+      createComponent();
+      await waitForPromises();
+
+      expect(performanceMarkAndMeasure).toHaveBeenCalledWith({
+        sync: true,
+        mark: 'commit-list-data-rendered',
+        measures: [
+          {
+            name: 'Commit List: Render',
+            start: 'commit-list-rendering-data',
+            end: 'commit-list-data-rendered',
+          },
+        ],
+      });
+    });
+
+    it('does not instrument the fetch again when the render mark already exists', async () => {
+      window.performance.getEntriesByName = jest.fn().mockReturnValue([{}]);
+      createComponent();
+      await waitForPromises();
+
+      expect(performanceMarkAndMeasure).not.toHaveBeenCalledWith(
+        expect.objectContaining({ mark: 'commit-list-rendering-data' }),
       );
     });
   });
@@ -415,7 +878,7 @@ describe('CommitListApp', () => {
 
       expect(handler).toHaveBeenCalledWith(
         expect.objectContaining({
-          ref: 'develop',
+          ref: 'refs/heads/develop',
           pipelineRef: 'develop',
         }),
       );
@@ -436,7 +899,7 @@ describe('CommitListApp', () => {
 
       expect(handler).toHaveBeenCalledWith(
         expect.objectContaining({
-          ref: 'develop',
+          ref: 'refs/heads/develop',
           pipelineRef: 'develop',
         }),
       );
@@ -468,9 +931,33 @@ describe('CommitListApp', () => {
     });
   });
 
+  describe('ref disambiguation', () => {
+    it.each`
+      refType      | escapedRef         | ref
+      ${'heads'}   | ${'main'}          | ${'refs/heads/main'}
+      ${'tags'}    | ${'main'}          | ${'refs/tags/main'}
+      ${'heads'}   | ${'feature%2Fdev'} | ${'refs/heads/feature/dev'}
+      ${'HEADS'}   | ${'main'}          | ${'refs/heads/main'}
+      ${'garbage'} | ${'main'}          | ${'main'}
+      ${''}        | ${'main'}          | ${'main'}
+    `(
+      'sends ref "$ref" for escapedRef "$escapedRef" and ref_type "$refType"',
+      async ({ refType, escapedRef, ref }) => {
+        const handler = jest.fn().mockResolvedValue(mockCommitsQueryResponse);
+        createComponent(handler, refType ? { ref_type: refType } : {}, { provide: { escapedRef } });
+        await waitForPromises();
+
+        expect(handler).toHaveBeenLastCalledWith(expect.objectContaining({ ref }));
+      },
+    );
+  });
+
   describe('filtering', () => {
+    let router;
+
     beforeEach(async () => {
-      createComponent();
+      router = createRouter();
+      createComponent(commitsQueryHandler, {}, { router });
       await waitForPromises();
     });
 
@@ -531,26 +1018,34 @@ describe('CommitListApp', () => {
 
       expect(commitsQueryHandler).toHaveBeenCalledWith(
         expect.objectContaining({
-          committedAfter: '2025-01-01',
+          committedAfter: '2025-01-01T00:00:00.000Z',
           committedBefore: null,
         }),
       );
     });
 
-    it('refetches commits with committed-before filter when filter is applied', async () => {
-      commitsQueryHandler.mockClear();
+    describe('when the committed-before filter is applied', () => {
+      beforeEach(async () => {
+        commitsQueryHandler.mockClear();
 
-      findCommitFilteredSearch().vm.$emit('filter', [
-        { type: TOKEN_TYPE_COMMITTED_BEFORE, value: { data: '2025-12-31' } },
-      ]);
-      await waitForPromises();
+        findCommitFilteredSearch().vm.$emit('filter', [
+          { type: TOKEN_TYPE_COMMITTED_BEFORE, value: { data: '2025-12-31' } },
+        ]);
+        await waitForPromises();
+      });
 
-      expect(commitsQueryHandler).toHaveBeenCalledWith(
-        expect.objectContaining({
-          committedAfter: null,
-          committedBefore: '2025-12-31',
-        }),
-      );
+      it('refetches commits up to the end of the chosen day', () => {
+        expect(commitsQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({
+            committedAfter: null,
+            committedBefore: '2025-12-31T23:59:59.000Z',
+          }),
+        );
+      });
+
+      it('keeps the chosen day in the URL', () => {
+        expect(router.currentRoute.query).toEqual({ committed_before: '2025-12-31' });
+      });
     });
 
     it('refetches commits with date range filters when both are applied', async () => {
@@ -564,8 +1059,8 @@ describe('CommitListApp', () => {
 
       expect(commitsQueryHandler).toHaveBeenCalledWith(
         expect.objectContaining({
-          committedAfter: '2025-01-01',
-          committedBefore: '2025-12-31',
+          committedAfter: '2025-01-01T00:00:00.000Z',
+          committedBefore: '2025-12-31T23:59:59.000Z',
         }),
       );
     });
@@ -863,6 +1358,69 @@ describe('CommitListApp', () => {
 
         expect(handler).toHaveBeenCalledWith(expect.objectContaining({ first: 20 }));
       });
+
+      describe('when the URL has date filters', () => {
+        beforeEach(async () => {
+          createComponent(commitsQueryHandler, {
+            committed_after: '2025-06-01',
+            committed_before: '2025-06-30',
+          });
+          await waitForPromises();
+        });
+
+        it('fetches commits from the start of the first day to the end of the last day', () => {
+          expect(commitsQueryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              committedAfter: '2025-06-01T00:00:00.000Z',
+              committedBefore: '2025-06-30T23:59:59.000Z',
+            }),
+          );
+        });
+
+        it('keeps the chosen days in the filter tokens', () => {
+          expect(findCommitFilteredSearch().props('initialFilterTokens')).toEqual([
+            { type: 'committed-after', value: { data: '2025-06-01', operator: '=' } },
+            { type: 'committed-before', value: { data: '2025-06-30', operator: '=' } },
+          ]);
+        });
+      });
+
+      describe('when the browser is not in UTC', () => {
+        beforeEach(async () => {
+          timezoneMock.register('US/Pacific');
+          createComponent(commitsQueryHandler, {
+            committed_after: '2025-06-01',
+            committed_before: '2025-06-30',
+          });
+          await waitForPromises();
+        });
+
+        afterEach(() => {
+          timezoneMock.unregister();
+        });
+
+        it('sends the bounds of the local days', () => {
+          expect(commitsQueryHandler).toHaveBeenCalledWith(
+            expect.objectContaining({
+              committedAfter: '2025-06-01T07:00:00.000Z',
+              committedBefore: '2025-07-01T06:59:59.000Z',
+            }),
+          );
+        });
+      });
+
+      it.each`
+        value
+        ${'2025-13-45'}
+        ${'1'}
+      `('sends a malformed date ($value) to the API unchanged', async ({ value }) => {
+        createComponent(commitsQueryHandler, { committed_after: value, committed_before: value });
+        await waitForPromises();
+
+        expect(commitsQueryHandler).toHaveBeenCalledWith(
+          expect.objectContaining({ committedAfter: value, committedBefore: value }),
+        );
+      });
     });
 
     describe('writing to URL when filters change', () => {
@@ -922,6 +1480,45 @@ describe('CommitListApp', () => {
         await waitForPromises();
 
         expect(pushSpy).toHaveBeenCalledWith({ query: { author: 'admin', page_size: '50' } });
+      });
+
+      describe.each`
+        source                      | provide                 | routeQuery
+        ${'the injected ref type'}  | ${{ refType: 'heads' }} | ${{}}
+        ${'the ref_type URL param'} | ${{}}                   | ${{ ref_type: 'tags' }}
+      `('when the ref type comes from $source', ({ provide, routeQuery }) => {
+        const expectedRefType = provide.refType || routeQuery.ref_type;
+
+        beforeEach(async () => {
+          createComponent(commitsQueryHandler, routeQuery, { provide });
+          await waitForPromises();
+          commitsQueryHandler.mockClear();
+        });
+
+        it('keeps ref_type in the URL and the ref qualified when filtering', async () => {
+          findCommitFilteredSearch().vm.$emit('filter', [
+            { type: 'message', value: { data: 'fix' } },
+          ]);
+          await waitForPromises();
+
+          expect(wrapper.vm.$route.query).toEqual({ ref_type: expectedRefType, message: 'fix' });
+          expect(findCommitRefSelector().props('currentRefType')).toBe(expectedRefType);
+          expect(commitsQueryHandler).toHaveBeenLastCalledWith(
+            expect.objectContaining({ ref: `refs/${expectedRefType}/main`, query: 'fix' }),
+          );
+        });
+
+        it('keeps ref_type in the URL when filters are cleared', async () => {
+          findCommitFilteredSearch().vm.$emit('filter', [
+            { type: 'message', value: { data: 'fix' } },
+          ]);
+          await waitForPromises();
+          findCommitFilteredSearch().vm.$emit('filter', []);
+          await waitForPromises();
+
+          expect(wrapper.vm.$route.query).toEqual({ ref_type: expectedRefType });
+          expect(findCommitRefSelector().props('currentRefType')).toBe(expectedRefType);
+        });
       });
 
       it('does not update URL if query has not changed', async () => {
@@ -1060,6 +1657,14 @@ describe('CommitListApp', () => {
       expect(findCommitActions().props('filePath')).toBe('app/models/user.rb');
     });
 
+    it('passes the file path to the commit list items', async () => {
+      const handler = jest.fn().mockResolvedValue(mockCommitsQueryResponse);
+      createComponentWithPath(handler, 'app/models/user.rb');
+      await waitForPromises();
+
+      expect(wrapper.findComponent(CommitListItem).props('currentPath')).toBe('app/models/user.rb');
+    });
+
     it('passes null path when no file path in route', async () => {
       const handler = jest.fn().mockResolvedValue(mockCommitsQueryResponse);
       createComponentWithPath(handler);
@@ -1174,6 +1779,43 @@ describe('CommitListApp', () => {
       await waitForPromises();
 
       expect(handler).toHaveBeenCalledWith(expect.objectContaining({ path: 'app', after: null }));
+    });
+  });
+
+  describe('pull mirror status', () => {
+    const CommitListMirrorStatusStub = {
+      name: 'CommitListMirrorStatus',
+      props: ['currentRef', 'currentRefType'],
+      template: '<div />',
+    };
+    const findMirrorStatus = () => wrapper.findComponent(CommitListMirrorStatusStub);
+
+    it('renders the mirror status for the current ref when the project is a pull mirror', async () => {
+      createComponent(
+        commitsQueryHandler,
+        {},
+        {
+          provide: { pullMirror: { url: 'https://example.com/repo.git' }, refType: 'heads' },
+          stubs: { CommitListMirrorStatus: CommitListMirrorStatusStub },
+        },
+      );
+      await waitForPromises();
+
+      expect(findMirrorStatus().props()).toEqual({ currentRef: 'main', currentRefType: 'heads' });
+    });
+
+    it('does not render the alerts area when the project is not a pull mirror', async () => {
+      createComponent(
+        commitsQueryHandler,
+        {},
+        {
+          stubs: { CommitListMirrorStatus: CommitListMirrorStatusStub },
+        },
+      );
+      await waitForPromises();
+
+      expect(findMirrorStatus().exists()).toBe(false);
+      expect(wrapper.findByTestId('base-layout-alerts').exists()).toBe(false);
     });
   });
 });

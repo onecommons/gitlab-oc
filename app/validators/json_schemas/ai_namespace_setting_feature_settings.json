@@ -8,6 +8,22 @@
       "type": "boolean",
       "default": true,
       "description": "Enable or disable the Duo Agent Platform feature for this namespace"
+    },
+    "seen_foundational_flow_references": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Foundational flow references that were available the last time the group saved its selection; anything not listed shows as new"
+    },
+    "seen_foundational_agent_references": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "default": [],
+      "description": "Foundational agent references that were available the last time the group saved its selection; anything not listed shows as new"
     }
   }
 }

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader do
+RSpec.describe Gitlab::Graphql::Loaders::IssuableLoader, feature_category: :api do
   subject { described_class.new(parent, finder) }
 
   let(:params) { HashWithIndifferentAccess.new }

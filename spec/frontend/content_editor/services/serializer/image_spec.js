@@ -28,6 +28,20 @@ it.each`
   },
 );
 
+it.each`
+  float      | width        | outputAttributes
+  ${'left'}  | ${undefined} | ${'.float-left'}
+  ${'right'} | ${undefined} | ${'.float-right'}
+  ${'none'}  | ${undefined} | ${'.float-none'}
+  ${'left'}  | ${200}       | ${'width=200 .float-left'}
+`('correctly serializes an image with a float of $float', ({ float, width, outputAttributes }) => {
+  const imageAttrs = { src: 'img.jpg', alt: 'foo bar', float };
+
+  if (width) imageAttrs.width = width;
+
+  expect(serialize(paragraph(image(imageAttrs)))).toBe(`![foo bar](img.jpg){${outputAttributes}}`);
+});
+
 it('correctly escapes image links', () => {
   // no double slashes
   expect(serialize(paragraph(image({ src: 'gitlab\\', alt: 'x' })))).toBe('![x](gitlab\\)');

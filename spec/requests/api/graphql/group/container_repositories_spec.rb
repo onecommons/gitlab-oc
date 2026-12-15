@@ -15,7 +15,7 @@ RSpec.describe 'getting container repositories in a group', feature_category: :s
   let_it_be(:container_repositories) { [container_repository, container_repositories_delete_scheduled, container_repositories_delete_failed].flatten }
   let_it_be(:container_expiration_policy) { project.container_expiration_policy }
 
-  let(:excluded_fields) { %w[pipeline jobs productAnalyticsState mlModels mergeTrains mlExperiments] }
+  let(:excluded_fields) { %w[pipeline jobs productAnalyticsState mlModels mergeTrains mlExperiments timeLimitedCount] }
   let(:container_repositories_fields) do
     <<~GQL
       edges {

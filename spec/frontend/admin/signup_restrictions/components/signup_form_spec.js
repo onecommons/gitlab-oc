@@ -6,7 +6,7 @@ import SignupForm from '~/pages/admin/application_settings/general/components/si
 
 jest.mock('~/lib/utils/csrf', () => ({ token: 'mock-csrf-token' }));
 
-describe('SignUpRestrictionsApp', () => {
+describe('SignupForm', () => {
   /** @type {import('helpers/vue_test_utils_helper').ExtendedWrapper} */
   let wrapper;
 
@@ -53,6 +53,7 @@ describe('SignUpRestrictionsApp', () => {
     `(
       'form element $elementSelector gets $expected value for $formElementKey $formElementPassedDataType when prop $prop is set to $propValue',
       ({ elementSelector, expected, formElementKey, formElementPassedDataType }) => {
+        // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
         const formElement = wrapper.find(elementSelector);
 
         switch (formElementPassedDataType) {

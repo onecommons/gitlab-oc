@@ -22,6 +22,16 @@ RSpec.describe ImportFailure, feature_category: :importers do
       expect(described_class.with_external_identifiers).to match_array([github_import_failure])
     end
 
+    it 'returns failures with the given source and external_identifiers' do
+      identifiers = github_import_failure.external_identifiers
+      create(:import_failure, :github_import_failure, project: project, source: 'OtherSource')
+      create(:import_failure, project: project, source: github_import_failure.source,
+        external_identifiers: identifiers.merge('iid' => 3))
+
+      expect(described_class.with_source_and_external_identifiers(github_import_failure.source, identifiers))
+        .to contain_exactly(github_import_failure)
+    end
+
     it 'returns failures for the given correlation ID' do
       expect(described_class.failures_by_correlation_id(correlation_id)).to match_array([hard_failure, soft_failure])
     end
@@ -37,6 +47,32 @@ RSpec.describe ImportFailure, feature_category: :importers do
 
         expect(ImportFailure.hard_failures_by_correlation_id(correlation_id)).to eq([hard_failure, older_failure])
       end
+    end
+  end
+
+  describe '.counts_by_relation_and_exception' do
+    let_it_be(:project) { create(:project) }
+
+    before_all do
+      create_list(
+        :import_failure, 2, :hard_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+      create(
+        :import_failure,
+        project: project, relation_key: 'labels', exception_class: 'RuntimeError', retry_count: nil
+      )
+      create(
+        :import_failure, :soft_failure,
+        project: project, relation_key: 'labels', exception_class: 'StandardError'
+      )
+    end
+
+    it 'counts failures with a nil or zero retry count per relation key and exception class' do
+      expect(project.import_failures.counts_by_relation_and_exception).to eq(
+        %w[labels StandardError] => 2,
+        %w[labels RuntimeError] => 1
+      )
     end
   end
 

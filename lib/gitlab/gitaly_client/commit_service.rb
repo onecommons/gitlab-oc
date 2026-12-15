@@ -19,6 +19,11 @@ module Gitlab
 
       TREE_ENTRIES_DEFAULT_LIMIT = 100_000
 
+      # ListCommitsRequest.revisions changed from string to bytes in
+      # https://gitlab.com/gitlab-org/gitaly/-/merge_requests/9515. Once the gitaly gem includes it,
+      # drop this constant and the guard but keep encode_binary: https://gitlab.com/gitlab-org/gitlab/-/work_items/638815
+      LIST_COMMITS_BINARY_REVISIONS = Gitaly::ListCommitsRequest.descriptor.lookup('revisions').type == :bytes
+
       # Bounds commits fetched per ListCommitsByOid RPC so a single streamed
       # response cannot exceed gRPC's 4 MiB receive cap on large commit sets.
       # See https://gitlab.com/gitlab-org/gitlab/-/issues/362327.
@@ -110,7 +115,7 @@ module Gitlab
         nil
       end
 
-      def tree_entries(repository, revision, path, recursive, skip_flat_paths, pagination_params, with_last_commit: false) # rubocop:disable Metrics/CyclomaticComplexity -- existing complexity, adding one parameter and a last_commit guard
+      def tree_entries(repository, revision, path, recursive, skip_flat_paths, pagination_params, with_last_commit: false) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity -- existing complexity, adding one parameter, a last_commit guard and the offset
         unless pagination_params.nil? && recursive
           pagination_params ||= {}
           pagination_params[:limit] ||= TREE_ENTRIES_DEFAULT_LIMIT
@@ -122,10 +127,12 @@ module Gitlab
           path: path.present? ? encode_binary(path) : '.',
           recursive: recursive,
           skip_flat_paths: skip_flat_paths,
-          pagination_params: pagination_params,
+          pagination_params: pagination_params&.except(:offset),
+          offset: pagination_params&.dig(:offset),
           with_last_commit: with_last_commit
         )
-        request.sort = Gitaly::GetTreeEntriesRequest::SortBy::TREES_FIRST if pagination_params
+
+        request.sort = Gitaly::GetTreeEntriesRequest::SortBy::TREES_FIRST_FILESYSTEM if pagination_params
 
         response = gitaly_client_call(@repository.storage, :commit_service, :get_tree_entries, request, timeout: GitalyClient.medium_timeout)
 
@@ -323,6 +330,7 @@ module Gitlab
       def list_commits(revisions, params = {}) # rubocop:disable Metrics/AbcSize -- request building requires many field assignments
         # We want to include the commit ref in the revisions if present.
         revisions = Array.wrap(params[:ref].presence || []) + Array.wrap(revisions)
+        revisions = revisions.map { |r| encode_binary(r) } if LIST_COMMITS_BINARY_REVISIONS
 
         request = Gitaly::ListCommitsRequest.new(
           repository: @gitaly_repo,
@@ -336,9 +344,11 @@ module Gitlab
         request.order = params[:order].upcase if params[:order].present?
         request.skip = params[:skip].to_i if params[:skip].present?
         request.first_parent = !!params[:first_parent]
+        request.follow = !!params[:follow]
+        request.trailers = !!params[:trailers]
 
         if params[:commit_message_patterns]
-          request.commit_message_patterns += Array.wrap(params[:commit_message_patterns])
+          request.commit_message_patterns += encode_repeated(Array.wrap(params[:commit_message_patterns]))
         end
 
         request.author = encode_binary(params[:author]) if params[:author]
@@ -516,8 +526,7 @@ module Gitlab
           global_options: parse_global_options!(options),
           disable_walk: true, # This option is deprecated. The 'walk' implementation is being removed.
           trailers: options[:trailers],
-          include_referenced_by: options[:include_referenced_by],
-          message_regex: options[:message_regex]
+          include_shortstat: !!options[:include_shortstat]
         )
         request.after    = GitalyClient.timestamp(options[:after]) if options[:after]
         request.before   = GitalyClient.timestamp(options[:before]) if options[:before]
@@ -647,9 +656,14 @@ module Gitlab
         Hash[commit_refs]
       end
 
-      def get_patch_id(old_revision, new_revision)
-        request = Gitaly::GetPatchIDRequest
-          .new(repository: @gitaly_repo, old_revision: old_revision, new_revision: new_revision)
+      # @param old_revision [String]
+      # @param new_revision [String]
+      # @param context_free [Boolean] leave the context lines out, so an edit next to the change keeps its ID
+      # @return [String] the patch ID of the diff between the revisions
+      def get_patch_id(old_revision, new_revision, context_free: false, whole_diff_hash: true)
+        request = Gitaly::GetPatchIDRequest.new(
+          repository: @gitaly_repo, old_revision: old_revision, new_revision: new_revision, context_free: context_free, whole_diff_hash: whole_diff_hash
+        )
 
         response = gitaly_client_call(@repository.storage, :diff_service, :get_patch_id, request, timeout: GitalyClient.medium_timeout)
 

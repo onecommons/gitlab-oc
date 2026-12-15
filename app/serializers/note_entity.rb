@@ -27,16 +27,12 @@ class NoteEntity < API::Entities::Note
     note_presenter(note).note_html
   end
 
-  expose :body_first_line_html do |note|
-    note_presenter(note).note_first_line_html
-  end
-
   expose :last_edited_at, if: ->(note, _) { note.edited? }
   expose :last_edited_by, using: NoteUserEntity, if: ->(note, _) { note.edited? }
 
   expose :current_user do
     expose :can_edit do |note|
-      can?(current_user, :admin_note, note)
+      can?(current_user, :update_note, note)
     end
 
     expose :can_award_emoji do |note|

@@ -121,6 +121,18 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
       end
     end
 
+    context 'when creating an impersonation token', :enable_admin_mode do
+      let(:current_user) { create(:admin) }
+      let(:params) { { name: 'Test token', impersonation: true, scopes: [:api], expires_at: Date.today + 1.month } }
+
+      it 'creates the token and does not notify the user' do
+        expect(NotificationService).not_to receive(:new)
+
+        expect(execute).to be_success
+        expect(token.impersonation).to be(true)
+      end
+    end
+
     context 'with no expires_at set', :freeze_time do
       let(:params) { { name: 'Test token', impersonation: false, scopes: [:no_valid] } }
       let(:service) { described_class.new(current_user: user, organization_id: organization.id, target_user: user, params: params) }
@@ -188,52 +200,44 @@ RSpec.describe PersonalAccessTokens::CreateService, feature_category: :system_ac
     describe 'granular_tokens_enforced?' do
       let(:current_user) { user }
 
-      context 'when `granular_personal_access_tokens` feature flag is disabled' do
+      context 'when granular tokens are not enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: false)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
         end
 
         it_behaves_like 'a successfully created token'
       end
 
-      context 'when `granular_personal_access_tokens` feature flag is enabled' do
+      context 'when granular tokens are enforced' do
         before do
-          stub_feature_flags(granular_personal_access_tokens: user)
+          allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
         end
 
-        context 'when granular tokens are not enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(false)
+        context 'when creating a legacy token' do
+          let(:params) { { name: 'Test token', impersonation: false, scopes: [:api], expires_at: Date.today + 1.month } }
+
+          it 'returns an error' do
+            expect(execute).to be_error
+            expect(execute.message).to eq(
+              s_('AccessTokens|Creation of legacy personal access tokens is disabled. Use a fine-grained token instead.')
+            )
           end
 
-          it_behaves_like 'a successfully created token'
-        end
-
-        context 'when granular tokens are enforced' do
-          before do
-            allow(Gitlab::CurrentSettings).to receive(:granular_tokens_enforced?).and_return(true)
+          it 'does not create a token' do
+            expect { execute }.not_to change { PersonalAccessToken.count }
           end
 
-          context 'when creating a legacy token' do
-            let(:params) { { name: 'Test token', scopes: [:api], expires_at: Date.today + 1.month } }
-
-            it 'returns an error' do
-              expect(execute).to be_error
-              expect(execute.message).to eq(
-                s_('AccessTokens|Creation of legacy personal access tokens is disabled. Use a fine-grained token instead.')
-              )
-            end
-
-            it 'does not create a token' do
-              expect { execute }.not_to change { PersonalAccessToken.count }
-            end
-          end
-
-          context 'when creating a granular token' do
-            let(:params) { { name: 'gPAT', impersonation: false, granular: true, scopes: [:granular], expires_at: Date.today + 1.month } }
+          context 'when the target user is a bot' do
+            let(:user) { create(:user, :project_bot) }
 
             it_behaves_like 'a successfully created token'
           end
+        end
+
+        context 'when creating a granular token' do
+          let(:params) { { name: 'gPAT', impersonation: false, granular: true, scopes: [:granular], expires_at: Date.today + 1.month } }
+
+          it_behaves_like 'a successfully created token'
         end
       end
     end

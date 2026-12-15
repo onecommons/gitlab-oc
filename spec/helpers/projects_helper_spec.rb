@@ -78,40 +78,34 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe "can_change_visibility_level?" do
-    let_it_be(:user) { create(:project_member, :reporter, user: create(:user), project: project).user }
-
-    let(:forked_project) { fork_project(project, user) }
-
     it "returns false if there are no appropriate permissions" do
-      allow(helper).to receive(:can?) { false }
+      allow(helper).to receive(:can?).and_return(false)
 
       expect(helper.can_change_visibility_level?(project, user)).to be_falsey
     end
 
     it "returns true if there are permissions" do
-      allow(helper).to receive(:can?) { true }
+      allow(helper).to receive(:can?).and_return(true)
 
       expect(helper.can_change_visibility_level?(project, user)).to be_truthy
     end
   end
 
   describe '#can_disable_emails?' do
-    let_it_be(:user) { create(:project_member, :maintainer, user: create(:user), project: project).user }
-
     it 'returns true for the project owner' do
-      allow(helper).to receive(:can?).with(project.owner, :set_emails_disabled, project) { true }
+      allow(helper).to receive(:can?).with(project.owner, :set_emails_disabled, project).and_return(true)
 
       expect(helper.can_disable_emails?(project, project.owner)).to be_truthy
     end
 
     it 'returns false for anyone else' do
-      allow(helper).to receive(:can?).with(user, :set_emails_disabled, project) { false }
+      allow(helper).to receive(:can?).with(user, :set_emails_disabled, project).and_return(false)
 
       expect(helper.can_disable_emails?(project, user)).to be_falsey
     end
 
     it 'returns false if group emails disabled' do
-      project = create(:project, group: create(:group))
+      project = build_stubbed(:project, group: build_stubbed(:group))
       allow(project.group).to receive(:emails_disabled?).and_return(true)
 
       expect(helper.can_disable_emails?(project, project.owner)).to be_falsey
@@ -119,7 +113,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe '#can_set_diff_preview_in_email?' do
-    let_it_be(:user) { create(:project_member, :maintainer, user: create(:user), project: project).user }
+    before_all { project.add_maintainer(user) }
 
     it 'returns true for the project owner' do
       expect(helper.can_set_diff_preview_in_email?(project, project.owner)).to be_truthy
@@ -132,8 +126,8 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     context 'respects the settings of a parent group' do
       context 'when a parent group has disabled diff previews' do
         it 'returns false for all users' do
-          new_project = create(:project, group: create(:group))
-          new_project.group.update_attribute(:show_diff_preview_in_email, false)
+          new_project = build_stubbed(:project, group: build_stubbed(:group))
+          allow(new_project.group).to receive(:show_diff_preview_in_email?).and_return(false)
 
           expect(helper.can_set_diff_preview_in_email?(new_project, new_project.owner)).to be_falsey
           expect(helper.can_set_diff_preview_in_email?(new_project, user)).to be_falsey
@@ -153,10 +147,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe '#load_catalog_resources' do
-    before_all do
-      create_list(:project, 2)
-    end
-
     let_it_be(:projects) { Project.all.to_a }
 
     it 'does not execute a database query when project.catalog_resource is accessed' do
@@ -285,8 +275,10 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
 
     context 'user requires a personal access token for Git' do
       it 'returns true' do
-        allow(user).to receive(:require_password_creation_for_git?).and_return(false)
-        allow(user).to receive(:require_personal_access_token_creation_for_git_auth?).and_return(true)
+        allow(user).to receive_messages(
+          require_password_creation_for_git?: false,
+          require_personal_access_token_creation_for_git_auth?: true
+        )
 
         expect(helper.show_no_password_message?).to be_truthy
       end
@@ -294,7 +286,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe '#no_password_message' do
-    let(:user) { create(:user, password_automatically_set: true) }
+    let(:user) { build_stubbed(:user, password_automatically_set: true) }
 
     context 'password authentication is enabled for Git' do
       it 'returns message prompting user to set password or set up a PAT' do
@@ -314,8 +306,8 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe '#link_to_project' do
-    let(:group)   { create(:group, name: 'group name with space') }
-    let(:project) { create(:project, group: group, name: 'project name with space') }
+    let(:group)   { build_stubbed(:group, name: 'group name with space') }
+    let(:project) { build_stubbed(:project, group: group, name: 'project name with space') }
 
     subject { link_to_project(project) }
 
@@ -458,7 +450,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       let(:user) { nil }
 
       it 'returns nil' do
-        expect(helper.last_push_event).to eq(nil)
+        expect(helper.last_push_event).to be_nil
       end
     end
 
@@ -474,13 +466,17 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     let(:user) { build_stubbed(:user, username: 'john') }
 
     it 'returns the command to push to create project over HTTP' do
-      allow(Gitlab::CurrentSettings.current_application_settings).to receive(:enabled_git_access_protocol) { 'http' }
+      allow(Gitlab::CurrentSettings.current_application_settings).to receive(:enabled_git_access_protocol).and_return(
+        'http'
+      )
 
       expect(helper.push_to_create_project_command(user)).to eq('git push --set-upstream http://test.host/john/$(git rev-parse --show-toplevel | xargs basename).git $(git rev-parse --abbrev-ref HEAD)')
     end
 
     it 'returns the command to push to create project over SSH' do
-      allow(Gitlab::CurrentSettings.current_application_settings).to receive(:enabled_git_access_protocol) { 'ssh' }
+      allow(Gitlab::CurrentSettings.current_application_settings).to receive(:enabled_git_access_protocol).and_return(
+        'ssh'
+      )
 
       expect(helper.push_to_create_project_command(user)).to eq("git push --set-upstream #{Gitlab.config.gitlab.user}@localhost:john/$(git rev-parse --show-toplevel | xargs basename).git $(git rev-parse --abbrev-ref HEAD)")
     end
@@ -488,19 +484,19 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
 
   describe '#any_projects?' do
     it 'returns true when projects will be returned' do
-      expect(helper.any_projects?(Project.all)).to eq(true)
+      expect(helper.any_projects?(Project.all)).to be(true)
     end
 
     it 'returns false when no projects will be returned' do
-      expect(helper.any_projects?(Project.none)).to eq(false)
+      expect(helper.any_projects?(Project.none)).to be(false)
     end
 
     it 'returns true when using a non-empty Array' do
-      expect(helper.any_projects?([project])).to eq(true)
+      expect(helper.any_projects?([project])).to be(true)
     end
 
     it 'returns false when using an empty Array' do
-      expect(helper.any_projects?([])).to eq(false)
+      expect(helper.any_projects?([])).to be(false)
     end
 
     it 'only executes a single query when a LIMIT is applied' do
@@ -564,13 +560,13 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       it 'returns false if the visitor is not using macos' do
         allow(helper).to receive(:browser).and_return(Browser.new(ios_ua))
 
-        expect(helper.show_xcode_link?(project)).to eq(false)
+        expect(helper.show_xcode_link?(project)).to be(false)
       end
 
       it 'returns true if the visitor is using macos' do
         allow(helper).to receive(:browser).and_return(Browser.new(mac_ua))
 
-        expect(helper.show_xcode_link?(project)).to eq(true)
+        expect(helper.show_xcode_link?(project)).to be(true)
       end
     end
 
@@ -582,13 +578,13 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       it 'returns false if the visitor is not using macos' do
         allow(helper).to receive(:browser).and_return(Browser.new(ios_ua))
 
-        expect(helper.show_xcode_link?(project)).to eq(false)
+        expect(helper.show_xcode_link?(project)).to be(false)
       end
 
       it 'returns false if the visitor is using macos' do
         allow(helper).to receive(:browser).and_return(Browser.new(mac_ua))
 
-        expect(helper.show_xcode_link?(project)).to eq(false)
+        expect(helper.show_xcode_link?(project)).to be(false)
       end
     end
   end
@@ -713,7 +709,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
 
     context 'when the project contains an lfs_object' do
       context 'which belongs to the project repository' do
-        before do
+        before_all do
           create(:lfs_objects_project, :project_repository_type, project: project)
         end
 
@@ -799,21 +795,22 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
         subject
       end
     end
-  end
 
-  describe '#remove_project_message' do
-    subject(:message) { helper.remove_project_message }
+    it 'does not escape special characters such as ampersands in the project name' do
+      project_with_special_chars = build_stubbed(:project)
+      project_with_special_chars.name = 'R & D'
 
-    specify do
-      deletion_date = helper.permanent_deletion_date_formatted(Date.current)
+      allow(helper).to receive(:push_to_schema_breadcrumb)
 
-      expect(message).to eq "Deleting a project places it into a read-only state until #{deletion_date}, " \
-        "at which point the project will be permanently deleted. Are you ABSOLUTELY sure?"
+      helper.push_project_breadcrumbs(project_with_special_chars)
+
+      expect(helper).to have_received(:push_to_schema_breadcrumb)
+        .with('R & D', project_path(project_with_special_chars), nil)
     end
   end
 
   describe '#transfer_project_message' do
-    let_it_be(:project) { create(:project, name: 'My Test  Project') }
+    let(:project) { build_stubbed(:project, name: 'My Test  Project') }
 
     it 'includes the project full path' do
       result = helper.transfer_project_message(project)
@@ -827,7 +824,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     subject { helper.project_permissions_panel_data(project) }
 
     before do
-      allow(helper).to receive(:can?) { true }
+      allow(helper).to receive(:can?).and_return(true)
     end
 
     it 'includes project_permissions_settings' do
@@ -867,12 +864,8 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       expect(subject).to include(membersPagePath: project_project_members_path(project))
     end
 
-    it 'includes groupPathRegex' do
-      expect(subject).to include(groupPathRegex: JsRegex.new(Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX).source)
-    end
-
     it 'includes canAddCatalogResource' do
-      allow(helper).to receive(:can?) { false }
+      allow(helper).to receive(:can?).and_return(false)
 
       expect(subject).to include(canAddCatalogResource: false)
     end
@@ -1017,9 +1010,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
         current_user = user if has_user
 
         allow(helper).to receive(:current_user).and_return(current_user)
-        allow(user).to receive(:can?).and_call_original
-        allow(user).to receive(:can?).with(:fork_project, project).and_return(true)
-        allow(user).to receive(:can?).with(:create_projects, anything).and_return(true)
         allow(user).to receive(:already_forked?).with(project).and_return(project_already_forked)
         allow(user).to receive(:has_groups_allowing_project_creation?).and_return(has_groups_allowing_project_creation)
 
@@ -1032,6 +1022,17 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       end
 
       it { is_expected.to eq(expected) }
+    end
+
+    context 'when the user has forked the project in their personal namespace' do
+      let_it_be(:project) { create(:project, :small_repo, :public, namespace: user.namespace) }
+      let!(:forked_project) { fork_project(project, user, namespace: user.namespace) }
+
+      it 'returns the path to the existing fork' do
+        expect(helper.fork_button_data_attributes(project)).to include(
+          user_fork_url: namespace_project_path(user, forked_project)
+        )
+      end
     end
   end
 
@@ -1128,10 +1129,12 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
 
     with_them do
       before do
-        allow(helper).to receive(:project_more_action_data).and_return({})
-        allow(helper).to receive(:fork_button_data_attributes).and_return(nil)
-        allow(helper).to receive(:notification_data_attributes).and_return(nil)
-        allow(helper).to receive(:star_count_data_attributes).and_return({})
+        allow(helper).to receive_messages(
+          project_more_action_data: {},
+          fork_button_data_attributes: nil,
+          notification_data_attributes: nil,
+          star_count_data_attributes: {}
+        )
         allow(helper).to receive(:can?).with(user, :read_project, project).and_return(can_read_project)
         allow(project).to receive(:empty_repo?).and_return(is_empty_repo)
         allow(user).to receive(:can_admin_all_resources?).and_return(is_admin)
@@ -1141,12 +1144,8 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
         {
           admin_path: (admin_project_path(project) if has_admin_path),
           can_read_project: can_read_project.to_s,
-          cicd_catalog_path: nil,
-          project_avatar: nil,
           is_project_empty: is_empty_repo.to_s,
           project_id: project.id,
-          project_name: project.name,
-          project_visibility_level: "private",
           project_full_path: project.full_path
         }
       end
@@ -1156,28 +1155,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       it { is_expected.to include(expected) }
     end
 
-    context "when project is not marked for deletion" do
-      before do
-        allow(project).to receive(:self_deletion_scheduled?).and_return(false)
-      end
-
-      subject { helper.home_panel_data_attributes }
-
-      it { is_expected.to include({ is_project_marked_for_deletion: "false" }) }
-    end
-
-    context "when project is marked for deletion" do
-      before do
-        allow(project).to receive(:self_deletion_scheduled?).and_return(true)
-      end
-
-      subject { helper.home_panel_data_attributes }
-
-      it { is_expected.to include({ is_project_marked_for_deletion: "true" }) }
-    end
-
     describe 'dropdown attributes' do
-      let_it_be(:user) { create(:user) }
       let_it_be_with_reload(:project) { create(:project, :public) }
 
       before do
@@ -1303,6 +1281,59 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     end
   end
 
+  describe '#empty_repository_first_files_description' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:group) { build_stubbed(:group) }
+    let(:empty_project) { build_stubbed(:project, :empty_repo, namespace: group) }
+
+    subject(:description) { helper.empty_repository_first_files_description(empty_project) }
+
+    where(:protection, :text) do
+      :protection_none                    | 'Files appear here after someone with the Developer, Maintainer, or Owner role adds them.'
+      :protection_partial                 | 'Files appear here after someone with the Developer, Maintainer, or Owner role adds them.'
+      :protected_after_initial_push       | 'Files appear here after someone with the Developer, Maintainer, or Owner role adds them.'
+      :protected_against_developer_pushes | 'Files appear here after someone with the Maintainer or Owner role adds them.'
+      :protected_fully                    | 'Files appear here after someone with the Maintainer or Owner role adds them.'
+    end
+
+    with_them do
+      before do
+        allow(group).to receive(:default_branch_protection_settings)
+          .and_return(Gitlab::Access::BranchProtection.public_send(protection))
+      end
+
+      it 'names the roles that can add the first files', :aggregate_failures do
+        expect(description).to include(text)
+        expect(description).to have_link('Who can add the first files?',
+          href: help_page_path('user/project/repository/branches/default.md',
+            anchor: 'protect-initial-default-branches'),
+          class: 'gl-link-inline')
+      end
+    end
+
+    context 'when the project is read-only' do
+      where(:archived, :deletion_scheduled) do
+        true  | false
+        false | true
+      end
+
+      with_them do
+        before do
+          allow(empty_project).to receive_messages(
+            self_or_ancestors_archived?: archived,
+            deletion_in_progress_or_scheduled_in_hierarchy_chain?: deletion_scheduled
+          )
+        end
+
+        it 'says files cannot be added, without the help link', :aggregate_failures do
+          expect(description).to eq('Files cannot be added while this project is read-only.')
+          expect(description).to have_no_link('Who can add the first files?')
+        end
+      end
+    end
+  end
+
   describe '#show_dormant_project_deletion_banner?' do
     shared_examples 'does not show the banner' do |pass_project: true|
       it { expect(helper.show_dormant_project_deletion_banner?(pass_project ? project : nil)).to be(false) }
@@ -1369,6 +1400,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
 
   describe '#can_admin_associated_clusters?' do
     let_it_be_with_reload(:project) { create(:project) }
+    let_it_be(:namespace) { project }
 
     subject { helper.send(:can_admin_associated_clusters?, project) }
 
@@ -1380,9 +1412,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     end
 
     context 'when project has a cluster' do
-      let_it_be(:namespace) { project }
-
-      before do
+      before_all do
         create(:cluster, projects: [namespace])
       end
 
@@ -1402,7 +1432,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     context 'when project has a group cluster' do
       let_it_be(:namespace) { create(:group) }
 
-      before do
+      before_all do
         project.update!(namespace: namespace)
         create(:cluster, :group, groups: [namespace])
       end
@@ -1421,8 +1451,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     end
 
     context 'when project doesn\'t have a cluster' do
-      let_it_be(:namespace) { project }
-
       context 'if user can admin cluster' do
         let_it_be(:user_can_admin_cluster) { true }
 
@@ -1535,11 +1563,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     with_them do
       it 'with correct key' do
         expect(helper.localized_project_human_access(key)).to eq(localized_project_human_access)
-      end
-    end
-    context 'when security manager is disabled', :disable_security_manager do
-      it 'does not include Security Manager role' do
-        expect(helper.localized_project_human_access(Gitlab::Access::SECURITY_MANAGER)).to be_blank
       end
     end
   end
@@ -1705,16 +1728,11 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       let(:group) { double('Group') }
 
       before do
-        allow(project)
-          .to receive(:clusters)
-          .and_return(project_clusters_exist ? clusters : [])
         allow(helper)
           .to receive(:can?).with(user, :admin_cluster, project)
           .and_return(user_can_admin_project_clusters)
 
-        allow(project)
-          .to receive(:group)
-          .and_return(group)
+        allow(project).to receive_messages(clusters: project_clusters_exist ? clusters : [], group: group)
         allow(group)
           .to receive(:clusters)
           .and_return(group_clusters_exist ? clusters : [])
@@ -1739,17 +1757,16 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       let(:description) { 'Fake visib desc' }
 
       before do
-        allow(helper).to receive(:visibility_icon_description).and_return(description)
-        allow(helper).to receive(:visibility_level_icon).and_return(icon)
+        allow(helper).to receive_messages(visibility_icon_description: description, visibility_level_icon: icon)
       end
 
       it 'returns visibility level content_tag' do
-        expected_result = "<button class=\"has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit\" data-container=\"body\" data-placement=\"top\" title=\"#{description}\" type=\"button\" aria-label=\"#{description}\">#{icon}</button>"
+        expected_result = "<button class=\"has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit\" data-placement=\"top\" title=\"#{description}\" type=\"button\" aria-label=\"#{description}\">#{icon}</button>"
         expect(helper.visibility_level_content(project)).to eq(expected_result)
       end
 
       it 'returns visibility level content_tag with extra CSS classes' do
-        expected_result = "<button class=\"has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit extra-class\" data-container=\"body\" data-placement=\"top\" title=\"#{description}\" type=\"button\" aria-label=\"#{description}\">#{icon}</button>"
+        expected_result = "<button class=\"has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit extra-class\" data-placement=\"top\" title=\"#{description}\" type=\"button\" aria-label=\"#{description}\">#{icon}</button>"
 
         expect(helper).to receive(:visibility_level_icon)
           .with(anything, options: { class: 'extra-icon-class', variant: nil })
@@ -1768,7 +1785,7 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     it { is_expected.to be_falsey }
 
     context 'when beyond identity is disabled for a project' do
-      let_it_be(:integration) { create(:beyond_identity_integration, :instance, active: false) }
+      let(:integration) { build_stubbed(:beyond_identity_integration, :instance, active: false) }
 
       before do
         allow(project).to receive(:beyond_identity_integration).and_return(integration)
@@ -1777,38 +1794,36 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
       it { is_expected.to be_falsey }
     end
 
-    context 'when a GPG key failed external validation and one GPC key is externally validated' do
-      let_it_be(:integration) { create(:beyond_identity_integration, :instance) }
-
-      before do
-        allow(project).to receive(:beyond_identity_integration).and_return(integration)
-        create(:gpg_key, externally_verified: true, user: user)
-        create(:another_gpg_key, externally_verified: false, user: user)
-      end
-
-      it { is_expected.to be_falsey }
-    end
-
-    context 'when there are no GPG keys externally validated' do
-      let_it_be(:integration) { create(:beyond_identity_integration, :instance) }
-
-      before do
-        allow(project).to receive(:beyond_identity_integration).and_return(integration)
-        create(:gpg_key, externally_verified: false, user: user)
-        create(:another_gpg_key, externally_verified: false, user: user)
-      end
-
-      it { is_expected.to be_truthy }
-    end
-
-    context 'when GPG keys are missing' do
-      let_it_be(:integration) { create(:beyond_identity_integration, :instance) }
+    context 'when beyond identity is enabled for a project' do
+      let(:integration) { build_stubbed(:beyond_identity_integration, :instance) }
 
       before do
         allow(project).to receive(:beyond_identity_integration).and_return(integration)
       end
 
-      it { is_expected.to be_truthy }
+      context 'with GPG keys' do
+        let_it_be_with_reload(:gpg_key) { create(:gpg_key, externally_verified: false, user: user) }
+
+        before_all do
+          create(:another_gpg_key, externally_verified: false, user: user)
+        end
+
+        context 'when a GPG key failed external validation and one GPC key is externally validated' do
+          before do
+            gpg_key.update_column(:externally_verified, true)
+          end
+
+          it { is_expected.to be_falsey }
+        end
+
+        context 'when there are no GPG keys externally validated' do
+          it { is_expected.to be_truthy }
+        end
+      end
+
+      context 'when GPG keys are missing' do
+        it { is_expected.to be_truthy }
+      end
     end
   end
 
@@ -1894,8 +1909,6 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
   end
 
   describe '#project_archive_settings_app_data' do
-    let_it_be_with_reload(:project) { create(:project) }
-
     subject { helper.project_archive_settings_app_data(project) }
 
     it 'returns correct data' do
@@ -1911,6 +1924,14 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     context 'when project is marked for deletion' do
       before do
         project.update!(marked_for_deletion_at: Date.current)
+      end
+
+      it { is_expected.to match(hash_including(marked_for_deletion: 'true')) }
+    end
+
+    context 'when project deletion is in progress' do
+      before do
+        project.update!(pending_delete: true)
       end
 
       it { is_expected.to match(hash_including(marked_for_deletion: 'true')) }
@@ -1944,73 +1965,142 @@ RSpec.describe ProjectsHelper, feature_category: :source_code_management do
     end
 
     context 'when the user is an admin', :enable_admin_mode do
-      let_it_be(:user) { create(:admin) }
+      let(:user) { build_stubbed(:admin) }
 
       it 'includes the service ping settings path' do
         expect(data[:service_ping_settings_path]).to be_present
       end
     end
+
+    context 'when registration features can be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(true)
+      end
+
+      it 'shows the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'true')
+      end
+    end
+
+    context 'when registration features cannot be prompted' do
+      before do
+        allow(helper).to receive(:registration_features_can_be_prompted?).and_return(false)
+      end
+
+      it 'does not show the repository size limit CTA' do
+        expect(data).to include(show_repository_size_limit_cta: 'false')
+      end
+    end
   end
 
-  describe '#project_unarchive_settings_app_data' do
+  context 'with a project in a group' do
     let_it_be_with_reload(:ancestor) { create(:group) }
-    let_it_be(:project) { create(:project, group: ancestor) }
+    let_it_be_with_reload(:project) { create(:project, group: ancestor) }
 
-    subject { helper.project_unarchive_settings_app_data(project) }
+    describe '#project_unarchive_settings_app_data' do
+      subject { helper.project_unarchive_settings_app_data(project) }
 
-    context 'when ancestor is not archived' do
-      it 'returns correct data' do
-        is_expected.to match({
-          resource_type: 'project',
-          resource_id: project.id,
-          resource_path: including(project.full_path),
-          ancestors_archived: 'false',
-          help_path: '/help/user/project/working_with_projects.md#unarchive-a-project'
-        })
+      context 'when ancestor is not archived' do
+        it 'returns correct data' do
+          is_expected.to match({
+            resource_type: 'project',
+            resource_id: project.id,
+            resource_path: including(project.full_path),
+            ancestors_archived: 'false',
+            help_path: '/help/user/project/working_with_projects.md#unarchive-a-project'
+          })
+        end
+      end
+
+      context 'when ancestor is archived' do
+        before do
+          ancestor.namespace_settings.update!(archived: true)
+        end
+
+        it 'returns correct data' do
+          is_expected.to match({
+            resource_type: 'project',
+            resource_id: project.id,
+            resource_path: including(project.full_path),
+            ancestors_archived: 'true',
+            help_path: '/help/user/project/working_with_projects.md#unarchive-a-project'
+          })
+        end
       end
     end
 
-    context 'when ancestor is archived' do
-      before do
-        ancestor.namespace_settings.update!(archived: true)
+    describe '#show_archived_badge?' do
+      subject { helper.show_archived_badge?(project) }
+
+      context 'when project is archived' do
+        before do
+          project.update!(archived: true)
+        end
+
+        it { is_expected.to be(true) }
       end
 
-      it 'returns correct data' do
-        is_expected.to match({
-          resource_type: 'project',
-          resource_id: project.id,
-          resource_path: including(project.full_path),
-          ancestors_archived: 'true',
-          help_path: '/help/user/project/working_with_projects.md#unarchive-a-project'
-        })
+      context 'when ancestor is archived' do
+        before do
+          ancestor.namespace_settings.update!(archived: true)
+        end
+
+        it { is_expected.to be(true) }
+      end
+
+      context 'when project and ancestor is not archived' do
+        it { is_expected.to be(false) }
       end
     end
   end
 
-  describe '#show_archived_badge?' do
-    let_it_be_with_reload(:group) { create(:group) }
-    let_it_be_with_reload(:project) { create(:project, group: group) }
+  describe '#show_no_code_access_info?' do
+    using RSpec::Parameterized::TableSyntax
 
-    subject { helper.show_archived_badge?(project) }
+    subject { helper.show_no_code_access_info?(project) }
 
-    context 'when project is archived' do
-      before do
-        project.update!(archived: true)
-      end
-
-      it { is_expected.to be(true) }
+    where(:signed_in, :repository_access_level, :empty_repo, :read_code, :expected) do
+      true  | ProjectFeature::PRIVATE  | false | false | true
+      true  | ProjectFeature::ENABLED  | false | false | true
+      true  | ProjectFeature::PRIVATE  | false | true  | false
+      true  | ProjectFeature::DISABLED | false | false | false
+      true  | ProjectFeature::PRIVATE  | true  | false | false
+      false | ProjectFeature::PRIVATE  | false | false | false
     end
 
-    context 'when ancestor is archived' do
+    with_them do
       before do
-        group.namespace_settings.update!(archived: true)
+        allow(helper).to receive(:current_user).and_return(signed_in ? user : nil)
+        allow(project).to receive_messages(repository_access_level: repository_access_level, empty_repo?: empty_repo)
+        allow(helper).to receive(:can?).with(user, :read_code, project).and_return(read_code)
       end
 
-      it { is_expected.to be(true) }
+      it { is_expected.to be(expected) }
+    end
+  end
+
+  describe '#show_no_wiki_access_info?' do
+    using RSpec::Parameterized::TableSyntax
+
+    subject { helper.show_no_wiki_access_info?(project) }
+
+    where(:signed_in, :wiki_access_level, :read_wiki, :wiki_exists, :expected) do
+      true  | ProjectFeature::PRIVATE  | false | true  | true
+      true  | ProjectFeature::ENABLED  | false | true  | true
+      true  | ProjectFeature::PRIVATE  | false | false | false
+      true  | ProjectFeature::PRIVATE  | true  | true  | false
+      true  | ProjectFeature::DISABLED | false | true  | false
+      false | ProjectFeature::PRIVATE  | false | true  | false
     end
 
-    context 'when project and ancestor is not archived' do
-      it { is_expected.to be(false) }
+    with_them do
+      before do
+        allow(helper).to receive(:current_user).and_return(signed_in ? user : nil)
+        allow(project).to receive_messages(wiki_access_level: wiki_access_level, wiki_repository_exists?: wiki_exists)
+        allow(helper).to receive(:can?).with(user, :read_wiki, project).and_return(read_wiki)
+      end
+
+      it { is_expected.to be(expected) }
     end
   end
 

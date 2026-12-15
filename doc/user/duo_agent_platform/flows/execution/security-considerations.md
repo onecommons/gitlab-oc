@@ -1,7 +1,7 @@
 ---
 stage: Agent Foundations
 group: Agent Execution
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Understand the security model for flows in CI/CD, the risks of the agent configuration file, and recommended protections.
 title: Security considerations for flow execution
 ---
@@ -21,7 +21,8 @@ When flows execute in GitLab CI/CD:
 - The tools at their disposal are specific to the purpose of the flow.
   These tools can include the creation of merge requests or the running of local shell commands in their execution environment.
 
-By default, flows have network access to the GitLab instance only.
+When the sandbox is applied, flows have network access only to the GitLab instance by default.
+If [the sandbox cannot be applied](../../environment_sandbox.md#warnings-and-fallback-behavior), flows run without network restrictions.
 For more information about network access rules, see [how to configure a network policy](../../environment_sandbox.md#configure-a-network-policy).
 This separate environment protects from unintended consequences of running shell commands.
 
@@ -51,7 +52,6 @@ the following sensitive variables are present in the environment:
 - `GITLAB_OAUTH_TOKEN` and `GITLAB_TOKEN`: The triggering user's OAuth token
   through composite identity.
 - `DUO_WORKFLOW_GIT_HTTP_PASSWORD`: The Git HTTP password.
-- `DUO_WORKFLOW_SERVICE_TOKEN`: The service token.
 - `DUO_WORKFLOW_GIT_USER_EMAIL` and `DUO_WORKFLOW_GIT_USER_NAME`: The triggering user's
   email and name.
 

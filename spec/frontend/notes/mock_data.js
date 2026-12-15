@@ -68,8 +68,6 @@ export const noteableDataMock = {
   archived: false,
 };
 
-export const lastFetchedAt = '1501862675';
-
 export const individualNote = {
   expanded: true,
   id: '0fb4e0e3f9276e55ff32eb4195add694aece4edd',
@@ -1365,7 +1363,6 @@ export const singleNoteResponseFactory = ({
                   ],
                 },
                 note_html: 'my quick note',
-                body_first_line_html: 'my quick note',
                 created_at: '2020-01-01T10:00:00.000Z',
                 last_edited_at: null,
                 last_edited_by: null,

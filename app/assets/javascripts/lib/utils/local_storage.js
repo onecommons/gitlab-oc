@@ -1,4 +1,5 @@
 import { isString } from 'lodash-es';
+import AccessorUtilities from '~/lib/utils/accessor';
 
 /**
  * Serializes a value for storage in localStorage
@@ -36,6 +37,10 @@ const deserializeValue = (val, asString = false) => {
  * @returns {Object} Object with exists flag and value if it exists
  */
 export const getStorageValue = (storageKey, asString = false) => {
+  if (!AccessorUtilities.canUseLocalStorage()) {
+    return { exists: false };
+  }
+
   const value = localStorage.getItem(storageKey);
 
   if (value === null) {
@@ -62,6 +67,8 @@ export const getStorageValue = (storageKey, asString = false) => {
  * @param {boolean} asString - Whether to store as raw string (legacy mode)
  */
 export const saveStorageValue = (storageKey, val, asString = false) => {
+  if (!AccessorUtilities.canUseLocalStorage()) return;
+
   localStorage.setItem(storageKey, serializeValue(val, asString));
 };
 
@@ -70,6 +77,8 @@ export const saveStorageValue = (storageKey, val, asString = false) => {
  * @param {string} storageKey - The localStorage key to remove
  */
 export const removeStorageValue = (storageKey) => {
+  if (!AccessorUtilities.canUseLocalStorage()) return;
+
   localStorage.removeItem(storageKey);
 };
 
@@ -81,6 +90,10 @@ export const removeStorageValue = (storageKey) => {
  * @returns {Object} Object with exists flag and value if it exists
  */
 export const getSessionStorageValue = (storageKey) => {
+  if (!AccessorUtilities.canUseSessionStorage()) {
+    return { exists: false };
+  }
+
   const value = sessionStorage.getItem(storageKey);
 
   if (value === null) {
@@ -107,6 +120,8 @@ export const getSessionStorageValue = (storageKey) => {
  * @param {*} val - The value to store
  */
 export const saveSessionStorageValue = (storageKey, val) => {
+  if (!AccessorUtilities.canUseSessionStorage()) return;
+
   sessionStorage.setItem(storageKey, JSON.stringify(val));
 };
 
@@ -115,5 +130,7 @@ export const saveSessionStorageValue = (storageKey, val) => {
  * @param {string} storageKey - The sessionStorage key to remove
  */
 export const removeSessionStorageValue = (storageKey) => {
+  if (!AccessorUtilities.canUseSessionStorage()) return;
+
   sessionStorage.removeItem(storageKey);
 };

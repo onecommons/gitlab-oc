@@ -50,16 +50,16 @@ query timeTrackingReport(
       issue {
         id
         title
-        webUrl
+        webPath
         state
-        reference
+        reference(full: true)
       }
       mergeRequest {
         id
         title
-        webUrl
+        webPath
         state
-        reference
+        reference(full: true)
       }
     }
     pageInfo {

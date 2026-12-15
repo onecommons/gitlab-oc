@@ -5,20 +5,23 @@ require 'spec_helper'
 RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integration do
   include Spec::Support::Helpers::ModalHelpers
 
-  let!(:project) { create(:project, :repository) }
-  let!(:pipeline_schedule) { create(:ci_pipeline_schedule, :nightly, project: project) }
-  let!(:pipeline) { create(:ci_pipeline, pipeline_schedule: pipeline_schedule, project: project) }
+  let_it_be_with_reload(:project) { create(:project, :repository) }
+  let_it_be_with_reload(:pipeline_schedule) { create(:ci_pipeline_schedule, :nightly, project: project) }
+  let_it_be_with_reload(:pipeline) { create(:ci_pipeline, pipeline_schedule: pipeline_schedule, project: project) }
   let(:scope) { nil }
-  let!(:user) { create(:user) }
-  let!(:maintainer) { create(:user) }
+  let_it_be(:user) { create(:user) }
+  let_it_be(:maintainer) { create(:user) }
 
-  before do
+  before_all do
     project.update!(ci_pipeline_variables_minimum_override_role: :developer)
   end
 
   context 'when logged in as the pipeline schedule owner' do
-    before do
+    before_all do
       project.add_developer(user)
+    end
+
+    before do
       pipeline_schedule.update!(owner: user)
       sign_in(user)
     end
@@ -57,7 +60,7 @@ RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integrat
         it 'displays existing properties' do
           expect(page).to have_field('Description', with: 'pipeline schedule')
           expect(page).to have_button('master')
-          expect(page).to have_button('Select timezone')
+          expect(page).to have_button(pipeline_schedule.cron_timezone)
         end
 
         it 'edits the scheduled pipeline' do
@@ -100,8 +103,11 @@ RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integrat
   end
 
   context 'when logged in as a project maintainer' do
-    before do
+    before_all do
       project.add_maintainer(user)
+    end
+
+    before do
       pipeline_schedule.update!(owner: maintainer)
       sign_in(user)
     end
@@ -163,6 +169,25 @@ RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integrat
         end
       end
 
+      context 'when the last pipeline status changes' do
+        include Spec::Support::Helpers::GraphqlSubscriptionHelpers
+
+        before do
+          pipeline.update!(status: :running)
+
+          wait_for_new_graphql_subscription('pipelineScheduleStatusUpdated') { visit_pipelines_schedules }
+        end
+
+        it 'updates the last pipeline status' do
+          within_testid('last-pipeline-status') { expect(page).to have_content('Running') }
+
+          pipeline.update!(status: :success)
+          GraphqlTriggers.ci_pipeline_schedule_status_updated(pipeline_schedule)
+
+          within_testid('last-pipeline-status') { expect(page).to have_content('Passed') }
+        end
+      end
+
       context 'when ref is nil' do
         before do
           pipeline_schedule.update_attribute(:ref, nil)
@@ -218,8 +243,8 @@ RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integrat
         visit_pipelines_schedules
         click_link 'New schedule'
         fill_in_schedule_form
-        all('[data-testid="pipeline-form-ci-variable-key-field"]')[0].set('AAA')
-        all('[data-testid="pipeline-form-ci-variable-value-field"]')[0].set('AAA123')
+        first('[data-testid="pipeline-form-ci-variable-key-field"]').set('AAA')
+        first('[data-testid="pipeline-form-ci-variable-value-field"]').set('AAA123')
         all('[data-testid="pipeline-form-ci-variable-key-field"]')[1].set('BBB')
         all('[data-testid="pipeline-form-ci-variable-value-field"]')[1].set('BBB123')
         create_pipeline_schedule
@@ -230,7 +255,7 @@ RSpec.describe 'Pipeline Schedules', :js, feature_category: :continuous_integrat
           .click
 
         expected_keys = [
-          all("[data-testid='pipeline-form-ci-variable-key-field']")[0].value,
+          first("[data-testid='pipeline-form-ci-variable-key-field']").value,
           all("[data-testid='pipeline-form-ci-variable-key-field']")[1].value
         ]
         expect(expected_keys).to include('AAA', 'BBB')

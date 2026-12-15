@@ -204,15 +204,19 @@ module Gitlab
             variables.append(key: 'CI_JOB_GROUP_NAME', value: Gitlab::Utils::Job.group_name(job.name))
             variables.append(key: 'CI_JOB_STAGE', value: job.stage_name)
             variables.append(key: 'CI_JOB_MANUAL', value: 'true') if job.action?
-            variables.append(key: 'CI_JOB_TAGS', value: job.tag_list.to_a.to_s)
+            json_tags = job.tag_list.to_a.map { |tag| Gitlab::Json.generate(tag) }
+            variables.append(key: 'CI_JOB_TAGS', value: "[#{json_tags.join(', ')}]")
 
             if job.pipeline.trigger_id
               variables.append(key: 'CI_PIPELINE_TRIGGERED', value: 'true')
               variables.append(key: 'CI_TRIGGER_SHORT_TOKEN', value: job.trigger_short_token)
             end
 
-            variables.append(key: 'CI_NODE_INDEX', value: job.options[:instance].to_s) if job.options&.include?(:instance)
-            variables.append(key: 'CI_NODE_TOTAL', value: ci_node_total_value(job.options).to_s)
+            if job.options&.include?(:instance)
+              variables.append(key: 'CI_NODE_INDEX', value: job.options[:instance].to_s)
+            end
+
+            variables.append(key: 'CI_NODE_TOTAL', value: Gitlab::Utils::Job.node_total(job.options).to_s)
 
             if environment.present?
               variables.append(key: 'CI_ENVIRONMENT_NAME', value: environment)
@@ -229,19 +233,36 @@ module Gitlab
             variables.append(key: 'CI_JOB_NAME_SLUG', value: job_name_slug(job_attr[:name]))
             variables.append(key: 'CI_JOB_GROUP_NAME', value: Gitlab::Utils::Job.group_name(job_attr[:name]))
             variables.append(key: 'CI_JOB_STAGE', value: job_attr[:stage])
-            variables.append(key: 'CI_JOB_MANUAL', value: 'true') if ::Ci::Processable::ACTIONABLE_WHEN.include?(job_attr[:when])
+
+            if ::Ci::Processable::ACTIONABLE_WHEN.include?(job_attr[:when])
+              variables.append(key: 'CI_JOB_MANUAL', value: 'true')
+            end
+
             variables.append(key: 'CI_PIPELINE_TRIGGERED', value: 'true') if trigger
             variables.append(key: 'CI_TRIGGER_SHORT_TOKEN', value: trigger.trigger_short_token) if trigger
-            variables.append(key: 'CI_NODE_INDEX', value: job_attr[:options][:instance].to_s) if job_attr[:options]&.include?(:instance)
-            variables.append(key: 'CI_NODE_TOTAL', value: ci_node_total_value(job_attr[:options]).to_s)
+
+            if job_attr[:options]&.include?(:instance)
+              variables.append(key: 'CI_NODE_INDEX', value: job_attr[:options][:instance].to_s)
+            end
+
+            variables.append(key: 'CI_NODE_TOTAL', value: Gitlab::Utils::Job.node_total(job_attr[:options]).to_s)
 
             if environment.present?
               variables.append(key: 'CI_ENVIRONMENT_NAME', value: environment)
 
               if job_attr[:options].present?
                 variables.append(key: 'CI_ENVIRONMENT_ACTION', value: environment_action_from_job_options(job_attr[:options]))
-                variables.append(key: 'CI_ENVIRONMENT_TIER', value: environment_tier_from_job_options(job_attr[:options], environment))
-                variables.append(key: 'CI_ENVIRONMENT_URL', value: environment_url_from_job_options(job_attr[:options], environment))
+
+                variables.append(
+                  persisted_environment_fallback('CI_ENVIRONMENT_TIER', job_attr[:options].dig(:environment, :deployment_tier)) do
+                    persisted_environment(environment).try(:tier)
+                  end
+                )
+                variables.append(
+                  persisted_environment_fallback('CI_ENVIRONMENT_URL', job_attr[:options].dig(:environment, :url)) do
+                    persisted_environment(environment).try(:external_url)
+                  end
+                )
               end
             end
           end
@@ -252,10 +273,20 @@ module Gitlab
             next if pipeline.id.blank? || job.id.blank?
 
             root_id = strong_memoize(:root_ancestor_id) { pipeline.root_ancestor&.id || pipeline.id }
-            traceparent = Gitlab::Ci::TraceContext.build_traceparent(root_id, job.id)
+            traceparent = Gitlab::Ci::TraceContext.build_traceparent(root_id, job.id, traceparent_span_kind)
 
             variables.append(key: 'CI_TRACEPARENT', value: traceparent)
             variables.append(key: 'CI_TRACESTATE', value: "gitlab=pipeline:#{pipeline.id};job:#{job.id}")
+          end
+        end
+
+        def traceparent_span_kind
+          strong_memoize(:traceparent_span_kind) do
+            if Feature.enabled?(:ci_traceparent_export_span_id, project)
+              Gitlab::Ci::TraceContext::EXPORT_JOB_SPAN_KIND
+            else
+              :default
+            end
           end
         end
 
@@ -292,10 +323,8 @@ module Gitlab
           )
         end
 
-        def user_defined_variables(options:, environment:, protected_ref:, job_variables: nil) # rubocop:disable Lint/UnusedMethodArgument -- options will be used in EE
-          only = if pipeline.only_workload_variables?
-                   pipeline.workload&.included_ci_variable_names || []
-                 end
+        def user_defined_variables(options:, environment:, protected_ref:, job_variables: nil)
+          only = (pipeline.workload&.included_ci_variable_names || [] if pipeline.only_workload_variables?)
 
           Gitlab::Ci::Variables::Collection.new.tap do |variables|
             variables.concat(secret_instance_variables(protected_ref: protected_ref, only: only))
@@ -304,20 +333,20 @@ module Gitlab
 
             next if pipeline.only_workload_variables?
 
-            variables.concat(pipeline.variables)
-            variables.concat(pipeline_schedule_variables)
-            variables.concat(job_variables)
+            variables.concat(run_variables(options: options, job_variables: job_variables))
           end
+        end
+
+        # Variables supplied when a pipeline or job is run, rather than stored in CI/CD settings.
+        def run_variables(options:, job_variables:) # rubocop:disable Lint/UnusedMethodArgument -- options will be used in EE
+          Gitlab::Ci::Variables::Collection.new
+            .concat(pipeline.variables)
+            .concat(pipeline_schedule_variables)
+            .concat(job_variables)
         end
 
         def job_name_slug(job_name)
           job_name && Gitlab::Utils.slugify(job_name)
-        end
-
-        def ci_node_total_value(job_options)
-          parallel = job_options&.dig(:parallel)
-          parallel = parallel[:total] if parallel.is_a?(Hash)
-          parallel || 1
         end
 
         def protected_ref?
@@ -341,15 +370,19 @@ module Gitlab
           options.fetch(:environment, {}).fetch(:action, 'start')
         end
 
-        # We use the `environment` parameter instead of `options[:environment]` because `environment` is expanded.
-        def environment_tier_from_job_options(options, environment)
-          options.dig(:environment, :deployment_tier) || persisted_environment(environment).try(:tier)
+        # @note With one environment name per job, an eager lookup is one query per seeded job, also for jobs
+        #   that rules drop. Seed rarely reads these values, so load the environment only when one is read.
+        def persisted_environment_fallback(key, value, &fallback)
+          return { key: key, value: value } if value
+          return { key: key, value: yield } unless lazy_persisted_environment?
+
+          { key: key, lazy: true, value: fallback }
         end
 
-        # We use the `environment` parameter instead of `options[:environment]` because `environment` is expanded.
-        def environment_url_from_job_options(options, environment)
-          options.dig(:environment, :url) || persisted_environment(environment).try(:external_url)
+        def lazy_persisted_environment?
+          Feature.enabled?(:ci_variables_lazy_persisted_environment, project, type: :gitlab_com_derisk)
         end
+        strong_memoize_attr :lazy_persisted_environment?
 
         def persisted_environment(environment)
           strong_memoize_with(:persisted_environment, environment) do

@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe HasEnvironmentScope do
+RSpec.describe HasEnvironmentScope, feature_category: :pipeline_composition do
   let_it_be(:project) { create(:project) }
 
   subject { build(:ci_variable) }
@@ -12,7 +12,7 @@ RSpec.describe HasEnvironmentScope do
   it { is_expected.not_to allow_value('').for(:environment_scope) }
   it { is_expected.not_to allow_value('!!()()').for(:environment_scope) }
 
-  it do
+  it 'validates uniqueness of key scoped to project and environment scope' do
     is_expected.to validate_uniqueness_of(:key)
       .scoped_to(:project_id, :environment_scope)
       .with_message(/\(\w+\) has already been taken/)
@@ -86,7 +86,7 @@ RSpec.describe HasEnvironmentScope do
     end
 
     context 'when the environment is nil' do
-      let(:environment) {}
+      let(:environment) { nil }
 
       it { is_expected.to eq([variable1]) }
     end

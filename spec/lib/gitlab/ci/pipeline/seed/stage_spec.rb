@@ -4,7 +4,7 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_composition do
   let(:project) { create(:project, :small_repo) }
-  let(:pipeline) { create(:ci_empty_pipeline, project: project) }
+  let(:pipeline) { create(:ci_pipeline, project: project) }
   let(:previous_stages) { [] }
   let(:seed_context) { Gitlab::Ci::Pipeline::Seed::Context.new(pipeline, root_variables: []) }
 
@@ -60,6 +60,30 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
   describe '#seeds' do
     it 'returns build seeds' do
       expect(subject.seeds).to all(be_a Gitlab::Ci::Pipeline::Seed::Build)
+    end
+
+    context 'when every build is excluded by a rules parse error' do
+      let(:attributes) do
+        {
+          name: 'test',
+          index: 0,
+          builds: [
+            {
+              name: 'rspec',
+              scheduling_type: :stage,
+              options: { script: ['test'] },
+              rules: [{ changes: { paths: ['README.md'], compare_to: 'invalid-ref' } }]
+            }
+          ],
+          scheduling_type: :stage
+        }
+      end
+
+      it 'keeps them as failed jobs so the error stays visible', :aggregate_failures do
+        expect(subject.seeds.map(&:name)).to contain_exactly('rspec')
+        expect(subject).to be_included
+        expect(subject.seeds.first).to be_rules_parse_failure
+      end
     end
 
     it 'returns build seeds including valid attributes' do
@@ -118,7 +142,7 @@ RSpec.describe Gitlab::Ci::Pipeline::Seed::Stage, feature_category: :pipeline_co
   describe '#seeds_errors' do
     it 'returns all errors from seeds' do
       expect(subject.seeds.first)
-        .to receive(:errors) { ["build error"] }
+        .to receive(:errors).and_return(["build error"])
 
       expect(subject.errors).to contain_exactly(
         "build error")

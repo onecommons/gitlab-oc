@@ -1,4 +1,5 @@
 export const findInteropAttributes = (parent, sel) => {
+  // eslint-disable-next-line unicorn/no-array-callback-reference -- Vue Test Utils expects a selector.
   const target = sel ? parent.find(sel) : parent;
 
   if (!target.exists()) {

@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-RSpec.shared_examples 'handling nuget service requests' do |v2: false|
+RSpec.shared_examples 'handling nuget service requests' do |v2: false, allow_full_path: false|
   subject { get api(url) }
 
   it { is_expected.to have_request_urgency(v2 ? :low : :default) }
@@ -28,8 +28,8 @@ RSpec.shared_examples 'handling nuget service requests' do |v2: false|
         end
       end
 
-      before do
-        update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+      before_all do
+        update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
       end
 
       it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member], v2
@@ -38,10 +38,10 @@ RSpec.shared_examples 'handling nuget service requests' do |v2: false|
 
   it_behaves_like 'rejects nuget access with unknown target id', not_found_response: :not_found
 
-  it_behaves_like 'rejects nuget access with invalid target id', not_found_response: :not_found
+  it_behaves_like 'rejects nuget access with invalid target id', not_found_response: :not_found, allow_full_path: allow_full_path
 end
 
-RSpec.shared_examples 'handling nuget metadata requests with package name' do |example_names_with_status: {}|
+RSpec.shared_examples 'handling nuget metadata requests with package name' do |example_names_with_status: {}, allow_full_path: false|
   include_context 'with expected presenters dependency groups'
 
   anonymous_requests_example_name = example_names_with_status.fetch(:anonymous_requests_example_name, 'process nuget metadata request at package name level')
@@ -88,8 +88,8 @@ RSpec.shared_examples 'handling nuget metadata requests with package name' do |e
 
       subject { get api(url), headers: headers }
 
-      before do
-        update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+      before_all do
+        update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
       end
 
       it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
@@ -103,11 +103,11 @@ RSpec.shared_examples 'handling nuget metadata requests with package name' do |e
 
     it_behaves_like 'rejects nuget access with unknown target id'
 
-    it_behaves_like 'rejects nuget access with invalid target id'
+    it_behaves_like 'rejects nuget access with invalid target id', allow_full_path:
   end
 end
 
-RSpec.shared_examples 'handling nuget metadata requests with package name and package version' do |example_names_with_status: {}|
+RSpec.shared_examples 'handling nuget metadata requests with package name and package version' do |example_names_with_status: {}, allow_full_path: false|
   include_context 'with expected presenters dependency groups'
 
   anonymous_requests_example_name = example_names_with_status.fetch(:anonymous_requests_example_name, 'process nuget metadata request at package name and package version level')
@@ -154,8 +154,8 @@ RSpec.shared_examples 'handling nuget metadata requests with package name and pa
 
       subject { get api(url), headers: headers }
 
-      before do
-        update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+      before_all do
+        update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
       end
 
       it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
@@ -170,10 +170,10 @@ RSpec.shared_examples 'handling nuget metadata requests with package name and pa
 
   it_behaves_like 'rejects nuget access with unknown target id'
 
-  it_behaves_like 'rejects nuget access with invalid target id'
+  it_behaves_like 'rejects nuget access with invalid target id', allow_full_path:
 end
 
-RSpec.shared_examples 'handling nuget search requests' do |example_names_with_status: {}|
+RSpec.shared_examples 'handling nuget search requests' do |example_names_with_status: {}, allow_full_path: false|
   anonymous_requests_example_name = example_names_with_status.fetch(:anonymous_requests_example_name, 'process nuget search request')
   anonymous_requests_status = example_names_with_status.fetch(:anonymous_requests_status, :success)
 
@@ -223,8 +223,8 @@ RSpec.shared_examples 'handling nuget search requests' do |example_names_with_st
 
       subject { get api(url), headers: headers }
 
-      before do
-        update_visibility_to(Gitlab::VisibilityLevel.const_get(visibility_level, false))
+      before_all do
+        update_visibility_to(Gitlab::VisibilityLevel.const_get(self.class.params[:visibility_level], false))
       end
 
       it_behaves_like params[:shared_examples_name], params[:user_role], params[:expected_status], params[:member]
@@ -239,5 +239,5 @@ RSpec.shared_examples 'handling nuget search requests' do |example_names_with_st
 
   it_behaves_like 'rejects nuget access with unknown target id'
 
-  it_behaves_like 'rejects nuget access with invalid target id'
+  it_behaves_like 'rejects nuget access with invalid target id', allow_full_path:
 end

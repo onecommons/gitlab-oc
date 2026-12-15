@@ -5,6 +5,12 @@ module Types
     graphql_name 'Namespace'
 
     authorize :read_namespace
+    authorize_granular_token permissions: :read_namespace,
+      boundaries: [
+        { boundary: :project, boundary_type: :project },
+        { boundary: :itself, boundary_type: :group },
+        { boundary: :user, boundary_type: :user }
+      ]
 
     def self.authorization_scopes
       super + [:ai_workflows]
@@ -62,6 +68,7 @@ module Types
     field :projects, Types::ProjectType.connection_type, null: false,
       description: 'Projects within this namespace. ' \
         'Returns projects from the parent group if namespace is project.',
+      scopes: [:api, :read_api, :ai_workflows],
       resolver: ::Resolvers::NamespaceProjectsResolver
 
     field :package_settings,
@@ -96,7 +103,9 @@ module Types
       null: true,
       description: "Achievements for the namespace.",
       extras: [:lookahead],
-      resolver: ::Resolvers::Achievements::AchievementsResolver
+      resolver: ::Resolvers::Achievements::AchievementsResolver,
+      directives: granular_scope_directive(
+        permissions: :read_achievement, boundary: :itself, boundary_type: :group)
 
     field :achievements_path, GraphQL::Types::String,
       null: true,
@@ -135,6 +144,13 @@ module Types
       scopes: [:api, :read_api, :ai_workflows],
       resolver: Resolvers::WorkItems::TypesResolver,
       experiment: { milestone: '17.2' },
+      directives: granular_scope_directive(
+        permissions: :read_work_item_type,
+        boundaries: [
+          { boundary: :project, boundary_type: :project },
+          { boundary: :itself, boundary_type: :group }
+        ]
+      ),
       description: 'Work item types available to the namespace.'
 
     field :work_item_move_targets, [Types::WorkItems::MoveTargetType],
@@ -223,6 +239,12 @@ module Types
         'of new projects in the namespace.',
       experiment: { milestone: '18.11' }
 
+    field :web_path,
+      GraphQL::Types::String,
+      null: true,
+      scopes: [:api, :read_api, :ai_workflows],
+      description: 'Path of the namespace relative to the instance root.'
+
     field :web_url,
       GraphQL::Types::String,
       null: true,
@@ -241,8 +263,7 @@ module Types
       null: false,
       scopes: [:api, :read_api],
       description: 'Maximum number of subscribed saved views allowed on the namespace.',
-      experiment: { milestone: '18.8' },
-      method: :itself
+      experiment: { milestone: '18.8' }
 
     field :root_namespace, 'Types::NamespaceType',
       null: false,
@@ -251,6 +272,10 @@ module Types
       description: 'Top-level namespace of the namespace.'
 
     markdown_field :description_html, null: true, &:namespace_details
+
+    def web_path
+      Gitlab::UrlBuilder.build(object, only_path: true)
+    end
 
     def achievements_path
       ::Gitlab::Routing.url_helpers.group_achievements_path(object) if object.is_a?(Group)

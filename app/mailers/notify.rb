@@ -22,6 +22,7 @@ class Notify < ApplicationMailer
   include Emails::RemoteMirrors
   include Emails::Releases
   include Emails::Groups
+  include Emails::Organizations
   include Emails::Reviews
   include Emails::ServiceDesk
   include Emails::AdminNotification
@@ -323,7 +324,7 @@ class Notify < ApplicationMailer
   def throttled?(peek: false)
     ::Gitlab::ApplicationRateLimiter.throttled?(
       :notification_emails,
-      scope: [rate_limit_scope, @recipient].flatten,
+      scope: ::Gitlab::ApplicationRateLimiter.parent_scope(rate_limit_scope).merge(user: @recipient),
       peek: peek
     )
   end

@@ -1,6 +1,6 @@
 ---
-source_checksum: 5af32b07ba97daf7
-distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
+source_checksum: 22394040a0d5e570
+distilled_at_sha: afe7e52b56c35810bcdf48113e8db76b04c90341
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -31,6 +31,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 ### Reversibility
 
 - Ensure every migration has a working `down` method
+- Add a comment in the migration describing how its reversibility was tested
 - When a data migration cannot be reversed, include a `down` method with a `# no-op` comment explaining why
 
 ### Transactions and Locking
@@ -41,7 +42,6 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - DO NOT use PostgreSQL subtransactions; use multiple separate transactions instead
 - When acquiring multiple table locks, lock in parent-to-child order to avoid deadlocks
 - Create only one foreign key per transaction; use separate migrations for each FK when creating a table with multiple foreign keys
-- Batch DML operations (INSERT/UPDATE/DELETE) on large datasets using `each_batch_range` or batched background migrations
 
 ### Indexes
 
@@ -62,6 +62,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 ### Avoiding Downtime
 
 - Follow the 3-release process for dropping columns: ignore (M) → drop (M+1) → remove ignore rule (M+2)
+- Follow the [ClickHouse column-removal steps](https://docs.gitlab.com/development/database/clickhouse/clickhouse_within_gitlab/#remove-a-column-from-a-replicated-table) as well when dropping a column from a PostgreSQL table that Siphon replicates.
 - DO NOT ignore and drop a column in the same release
 - Add `ignore_column` with `remove_with` and `remove_after` attributes when ignoring a column
 - If the model exists in both CE and EE, add `ignore_column` to the CE model
@@ -72,7 +73,19 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - DO NOT use `change_column` to add/remove constraints — it rewrites the entire column definition inefficiently
 - Remove a non-nullable column's default value in a post-deployment migration, not in the same migration that adds the column
 - Follow the `SafelyChangeColumnDefault` two-release process when changing a column default that application code may explicitly write
+- When a nullable column must never be written as `NULL` (for example, a `NULL` row would escape a partial unique index), assign the value in an unconditional `before_create` callback; DO NOT rely on a Rails `attribute` default, which does not override an explicit `nil`
 - When renaming or changing the type of a column referenced by a database view, recreate the view as part of the migration to point to the new column
+
+### Integer to Bigint Conversion
+
+- Convert `integer` primary keys to `bigint` across releases: N regular migration (`initialize_conversion_of_integer_to_bigint`, ignore the new `*_convert_to_bigint` columns, queue `backfill_conversion_of_integer_to_bigint`), N+1 post-deployment swap (after `ensure_backfill_conversion_of_integer_to_bigint_is_finished`), N+2 `cleanup_conversion_of_integer_to_bigint`, N+3 remove the ignore rules
+- DO NOT edit `db/integer_ids_not_yet_initialized_to_bigint.yml` manually, and DO NOT push `db/structure.sql` changes for these conversions
+- Run `swap_columns` inside a transaction (a transactional migration or `with_lock_retries`); it recreates triggers that depend on the swapped columns
+- DO NOT use `CASCADE` to drop old `*_convert_to_bigint` columns when a trigger still depends on them; recreate the trigger so it refers to the current column names
+- Before `swap_columns`, add a `NOT VALID` check constraint equivalent to each check constraint on the `integer` column (same expression and column order) that reads the `bigint` column, and validate it in a separate migration; PostgreSQL keeps a check constraint on its physical column, so cleanup silently drops the original, and `swap_columns` raises when a touched expression has no validated surviving constraint
+- Pass a constraint the textual comparison cannot pair (for example, `col IN (1, 2, 3)` or an explicit cast such as `col::bigint`) to `skip_check_constraint_verification:` only after confirming its equivalent exists. Let `swap_columns` move the constraint names on swap and restore them on rollback.
+- Recreate a check constraint declared on a partition (not the parent) on the parent table before `swap_columns`, or drop and recreate it around the swap; `swap_columns` raises for it
+- Remove temporary foreign keys before temporary indexes, each foreign key removal in its own migration
 
 ### Dropping Tables
 
@@ -98,7 +111,8 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Use `add_timestamps_with_timezone`, `timestamps_with_timezone`, or `datetime_with_timezone` instead of `add_timestamps`, `timestamps`, or `:datetime`
 - Store `encrypts` attributes as `:jsonb`, not `:text`
 - Add a length validation (≤ 510) for encrypted attributes stored in JSONB columns
-- Use `JsonSchemaValidator` with a `size_limit` (recommended max 64 KB) for all JSONB columns
+- Use `JsonSchemaValidator` with a `size_limit` (recommended max 64 KB) for all JSONB columns (enforced by the `JsonbSizeLimit` cop), and add a database-level `octet_length(column::text) <= N` `CHECK` constraint to every new `JSONB` or `JSON` column
+- Bound every new open-ended column at the database level (enforced by `spec/db/open_ended_columns_spec.rb`): use `add_text_limit` for `text` columns and an `octet_length(column) <= N` `CHECK` constraint for `bytea` columns; for array columns, add a `cardinality(column) <= N` constraint and list the column in `spec/support/database/open-ended-columns-allowlist.yml`
 - DO NOT store unbounded JSONB data; use object storage and store references for large datasets
 - Follow the multi-step process when adding/removing properties in JSONB columns validated with `additionalProperties: false`: add the property to the schema first (without marking it `required`), then add code that uses it after full deployment; for removal, remove code first, then data, then the schema entry — each step in a separate release for self-managed, or after full deployment for GitLab.com-only properties
 
@@ -106,14 +120,16 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 
 - Prefer Arel or plain SQL over ActiveRecord syntax in data migrations
 - Quote all plain SQL inputs with `quote_string`
-- Migrate data in batches using `update_column_in_batches` or `each_batch_range`
+- Migrate data in batches using `update_column_in_batches` or `each_batch_range`; use batched background migrations for reasonably large workloads
 - Use `Arel.sql` to wrap computed SQL values passed to `update_column_in_batches`
 
 ### Naming Conventions
 
 - Use lowercase names for all database objects (tables, indexes, views)
 - Follow [constraint naming convention guidelines](https://docs.gitlab.com/development/database/constraint_naming_convention/) for custom index and constraint names
-- Keep migration timestamps within three weeks of the anticipated merge date; use `scripts/refresh-migrations-timestamps` when rebasing old branches
+- Keep a new migration's timestamp no more than three weeks (21 days) old; the `db:check-migrations` job enforces this and measures the age when the job runs, not when the migration merges. Refresh old timestamps with `scripts/refresh-migrations-timestamps` (it compares against `origin/master` by default; set `TARGET`, for example `TARGET=upstream/master`, to compare against another branch)
+- Keep the default-branch migration timestamp when backporting a migration to a stable branch (for example, `19-5-stable-ee`); the 21-day limit does not apply there, and a new timestamp makes instances that upgrade to the next version run the migration again
+- Use the current UTC timestamp from `date -u +%Y%m%d%H%M%S` as the migration version; DO NOT hand-type one (the `Migration/RoundTimestamp` cop rejects versions ending in `0000`)
 - DO NOT set a migration timestamp earlier than the previous required upgrade stop
 
 ### Schema Files and Checksums
@@ -122,11 +138,10 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - DO NOT reorder columns in `db/structure.sql` for existing tables
 - Include the `db/schema_migrations/<timestamp>` checksum file in the MR that adds the migration
 - Remove the checksum file when deleting a migration; regenerate it when changing a migration's timestamp
-- Add new tables to the database dictionary after creation; add dropped tables to `db/docs/deleted_tables`
+- Add new tables to the database dictionary after creation
 
 ### High-Traffic Tables
 
-- Use `with_lock_retries` for any DDL on [high-traffic tables](https://gitlab.com/gitlab-org/gitlab/-/blob/master/rubocop/rubocop-migrations.yml)
 - Create triggers on high-traffic tables in post-deployment migrations using `with_lock_retries` with idempotent `replace: true` / `if_exists: true` guards
 - DO NOT add analytics-only columns to high-traffic tables that provide no direct feature value to self-managed instances
 - Include the full table name in the post-deployment migration class name so the PDM pipeline can detect and pause for autovacuum wraparound protection on that table; omit the table name only when the migration has no conflicting locks
@@ -153,8 +168,8 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Match job arguments and `gitlab_schema` exactly in `ensure_batched_background_migration_is_finished` — even if the schema label changed since enqueueing
 - Update `finalized_by` in the corresponding `db/docs/batched_background_migrations/<name>.yml` when adding the finalization migration
 - Delete BBM code (class file, specs, YAML, enqueue/finalize migrations, schema_migrations entries) only after the next required stop following finalization
-- When re-queueing a BBM, no-op the original migration's `up`/`down` and call `delete_batched_background_migration` at the start of the new migration's `up`
-- When stopping and removing an in-progress BBM, no-op the scheduling migration and add a separate regular migration that calls `delete_batched_background_migration`
+- No-op the original migration's `up`/`down` and call `delete_batched_background_migration` at the start of the new migration's `up` when re-queueing a BBM; update the original `db/docs/batched_background_migrations/*.yml` with the requeue information, and if the original was already finalized, clear `finalized_by` (keep the key) and no-op the finalizing migration
+- No-op the scheduling migration's `up`/`down` and add a separate post-deployment migration that calls `delete_batched_background_migration` when stopping and removing an in-progress BBM; also delete the class file and its specs
 - Add upgrade notes for significant BBMs to help self-managed and Dedicated customers plan upgrades
 - DO NOT use per-partition or view-based parallelization patterns for self-managed instances; consult the Database team before using them on GitLab.com
 

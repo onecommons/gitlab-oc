@@ -1,6 +1,6 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
 
 RSpec.describe Gitlab::Database::BackgroundMigration::RakeTask, feature_category: :database do
   subject(:task) { Class.new.extend(described_class) }
@@ -58,6 +58,20 @@ RSpec.describe Gitlab::Database::BackgroundMigration::RakeTask, feature_category
         "",
         "main_1  | namespace_settings | UpdateRequireDpopForManageApiEndpointsToFalse | 50.00% (estimated time remaining: 2 minutes)",
         "main_11 | timelogs           | FixNonExistingTimelogUsers                    | 100.00%                                     ",
+        "",
+        ""
+      ].join("\n")
+
+      expect { task.print_table(data, headers: false) }.to output(expected).to_stdout
+    end
+
+    it 'prints a hash as key-value rows, as the show task does' do
+      data = { 'id' => 'main_1', 'table_name' => 'timelogs' }
+
+      expected = [
+        "",
+        "id         | main_1  ",
+        "table_name | timelogs",
         "",
         ""
       ].join("\n")

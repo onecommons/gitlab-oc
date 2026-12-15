@@ -22,7 +22,7 @@ RSpec.describe "User merges a merge request", :js, feature_category: :code_revie
   end
 
   # Pending re-implementation: https://gitlab.com/gitlab-org/gitlab/-/issues/429268
-  xcontext 'sidebar merge requests counter' do
+  describe 'sidebar merge requests counter', skip: 'Pending re-implementation' do
     let_it_be(:project) { create(:project, :public, :repository, namespace: user.namespace) }
     let!(:merge_request) { create(:merge_request, source_project: project) }
 

@@ -198,7 +198,7 @@ RSpec.describe API::Internal::MailRoom, feature_category: :service_desk do
 
     context 'handle invalid utf-8 email content' do
       let(:email_content) do
-        File.open(expand_fixture_path("emails/service_desk_reply_illegal_utf8.eml"), "r:SHIFT_JIS") { |f| f.read }
+        File.open(expand_fixture_path("emails/service_desk_reply_illegal_utf8.eml"), "r:SHIFT_JIS", &:read)
       end
 
       let(:encoded_email_content) { Gitlab::EncodingHelper.encode_utf8(email_content) }

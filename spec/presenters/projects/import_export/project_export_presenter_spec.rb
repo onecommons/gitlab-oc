@@ -54,14 +54,15 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
   end
 
   describe '#project_members' do
-    let(:user2) { create(:user, email: 'group@member.com') }
+    let_it_be(:user2) { create(:user, email: 'group@member.com') }
+
     let(:member_emails) do
       subject.project_members.map do |pm|
         pm.user.email
       end
     end
 
-    before do
+    before_all do
       group.add_developer(user2)
     end
 
@@ -84,7 +85,7 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
     end
 
     context 'as admin' do
-      let(:user) { create(:admin) }
+      let(:user) { build_stubbed(:admin) }
 
       context 'when admin mode is enabled', :enable_admin_mode do
         it 'exports group members as admin' do
@@ -92,7 +93,7 @@ RSpec.describe Projects::ImportExport::ProjectExportPresenter do
         end
 
         it 'exports group members as project members' do
-          member_types = subject.project_members.map { |pm| pm.source_type }
+          member_types = subject.project_members.map(&:source_type)
 
           expect(member_types).to all(eq('Project'))
         end

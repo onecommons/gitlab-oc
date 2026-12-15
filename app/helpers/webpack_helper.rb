@@ -15,11 +15,11 @@ module WebpackHelper
     link_tag
   end
 
-  def webpack_bundle_tag(bundle)
+  def webpack_bundle_tag(bundle, **options)
     if vite_enabled?
-      vite_javascript_tag bundle
+      vite_javascript_tag(bundle, **options)
     else
-      javascript_include_tag(*webpack_entrypoint_paths(bundle))
+      javascript_include_tag(*webpack_entrypoint_paths(bundle), **options)
     end
   end
 
@@ -52,26 +52,14 @@ module WebpackHelper
     route = [*controller.controller_path.split('/'), action].compact
 
     until chunks.any? || route.empty?
-      base_entrypoint = "pages.#{route.join('.')}"
-      entrypoint = ::Gitlab::Vue3Migration.entrypoint_for(base_entrypoint, current_user: current_user)
+      entrypoint = "pages.#{route.join('.')}"
       begin
         chunks = webpack_entrypoint_paths(entrypoint, extension: 'js')
       rescue Gitlab::Webpack::Manifest::AssetMissingError
-        # The Vue 3 variant may be missing from the manifest (e.g. an
-        # incremental build skipped it). Fall back to the regular entry
-        # before giving up on this route segment.
-        if entrypoint != base_entrypoint
-          begin
-            chunks = webpack_entrypoint_paths(base_entrypoint, extension: 'js')
-          rescue Gitlab::Webpack::Manifest::AssetMissingError
-            # no bundle exists for this path
-          end
-        end
+        # no bundle exists for this path
       end
       route.pop
     end
-
-    chunks = webpack_entrypoint_paths("default", extension: 'js') if chunks.empty?
 
     javascript_include_tag(*chunks)
   end
@@ -101,17 +89,74 @@ module WebpackHelper
   end
 
   def rspack_enabled?
-    # OC Change: oc-pages builds only with Rspack, so it is the default here
-    Gitlab::Utils.to_boolean(ENV['ENABLE_RSPACK'], default: true)
+    return true if Rails.env.production?
+
+    Gitlab::Utils.to_boolean(ENV['ENABLE_RSPACK'], default: Gitlab.config.webpack.bundler == 'rspack')
   end
 
   def bundler_manifest_filename
     rspack_enabled? ? Gitlab::Webpack::Manifest::RSPACK_MANIFEST_FILENAME : Gitlab.config.webpack.manifest_filename
   end
 
-  def webpack_public_path
-    relative_path = Gitlab.config.gitlab.relative_url_root
-    webpack_path = Gitlab.config.webpack.public_path
-    File.join(webpack_public_host.to_s, relative_path.to_s, webpack_path.to_s, '')
+  def universal_stylesheet_link_tag(path, **options)
+    if vite_enabled?
+      options[:extname] = false
+
+      vite_stylesheet_tag(vite_css_entrypoint_name(path), **options)
+    elsif email_stylesheets?
+      stylesheet_link_tag(path, **options)
+    else
+      rspack_stylesheet_link_tag(path, **options)
+    end
+  end
+
+  def universal_path_to_stylesheet(path, **options)
+    if vite_enabled?
+      ViteRuby.instance.manifest.path_for(vite_css_entrypoint_name(path), **options)
+    elsif email_stylesheets?
+      ActionController::Base.helpers.stylesheet_path(path, **options)
+    else
+      ActionController::Base.helpers.asset_path(rspack_stylesheet_paths(path).first)
+    end
+  end
+
+  private
+
+  # Premailer inlines email stylesheets from the asset pipeline.
+  def email_stylesheets?
+    respond_to?(:controller) && controller.is_a?(ActionMailer::Base)
+  end
+
+  # we must add `styles/` because ViteRuby prepends assets folder to the request if `/` is missing
+  # we must use `.css` extension, otherwise Vite will not detect this as a CSS entrypoint
+  def vite_css_entrypoint_name(path)
+    "styles/#{path}.css"
+  end
+
+  def rspack_stylesheet_entrypoint(path)
+    "styles/#{path}"
+  end
+
+  def rspack_stylesheet_manifest_paths(path)
+    Gitlab::Webpack::Manifest
+      .entrypoint_paths(rspack_stylesheet_entrypoint(path), manifest_filename: Gitlab::Webpack::Manifest::RSPACK_MANIFEST_FILENAME)
+      .select { |p| p.end_with?('.css') }
+  end
+
+  def rspack_stylesheet_paths(path)
+    rspack_stylesheet_manifest_paths(path).map { |p| "#{webpack_public_host}#{p}" }
+  end
+
+  def rspack_stylesheet_link_tag(path, **options)
+    link_tags = stylesheet_link_tag(*rspack_stylesheet_paths(path), **options, extname: false)
+    return link_tags unless rspack_stylesheet_hot_reload?
+
+    # Hot module replacement swaps a stylesheet only when its entry script is on the page.
+    entry_scripts = webpack_entrypoint_paths(rspack_stylesheet_entrypoint(path), extension: 'js')
+    link_tags + javascript_include_tag(*entry_scripts)
+  end
+
+  def rspack_stylesheet_hot_reload?
+    Gitlab.config.webpack.dev_server.enabled
   end
 end

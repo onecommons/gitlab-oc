@@ -13,18 +13,21 @@ RSpec.describe HomepageData, feature_category: :notifications do
   end
 
   let(:controller) { controller_class.new }
-  let(:helpers_proxy) { instance_double(ApplicationHelper) }
+  let(:helpers_class) do
+    Class.new do
+      include ApplicationHelper
+      include Users::CalloutsHelper
+    end
+  end
+
+  let(:helpers_proxy) { instance_double(helpers_class, show_use_gitlab_locally_homepage_widget?: true) }
 
   before do
     allow(controller).to receive_messages(current_user: user, can?: true)
     allow(controller).to receive(:helpers).and_return(helpers_proxy)
 
     # Mock the routing helper methods that the concern uses
-    allow(controller).to receive_messages(
-      merge_requests_dashboard_path: '/merge_requests',
-      activity_dashboard_path: '/activity',
-      issues_dashboard_path: '/issues'
-    )
+    allow(controller).to receive_messages(activity_dashboard_path: '/activity')
   end
 
   describe '#homepage_app_data' do
@@ -103,6 +106,24 @@ RSpec.describe HomepageData, feature_category: :notifications do
       it 'does not include last push widget data' do
         event_data = Gitlab::Json.parse(homepage_data[:last_push_event])
         expect(event_data).to be_nil
+      end
+
+      it 'returns only the activity path and widget visibility' do
+        expect(homepage_data).to eq(
+          activity_path: '/activity',
+          last_push_event: nil,
+          show_use_gitlab_locally_widget: 'true'
+        )
+      end
+    end
+
+    context 'when the Use GitLab locally widget should not be shown' do
+      before do
+        allow(helpers_proxy).to receive(:show_use_gitlab_locally_homepage_widget?).and_return(false)
+      end
+
+      it 'passes false to the frontend' do
+        expect(homepage_data[:show_use_gitlab_locally_widget]).to eq('false')
       end
     end
   end

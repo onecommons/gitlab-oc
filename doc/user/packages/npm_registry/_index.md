@@ -1,7 +1,7 @@
 ---
 stage: Package
 group: Package Registry
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: npm packages in the package registry
 ---
 
@@ -310,7 +310,7 @@ If you plan to install a package from a project or group,
 then you do not have to adhere to the naming convention.
 
 If you plan to install a package from an instance, then you must name your package
-with a scope. Scoped packages begin with a `@` have the format of
+with a scope. Scoped packages begin with a `@` and have the format of
 `@owner/package-name`. You can set up the scope for your package in the `.npmrc` file and by using the `publishConfig`
 option in the `package.json`.
 
@@ -318,7 +318,7 @@ option in the `package.json`.
   of the project with the source code of the package itself. The scope should be lowercase.
 - The package name can be anything you want.
 
-For more information, see [Scoped packages](https://docs.npmjs.com/cli/v11/using-npm/scope).
+For more information, see [Scoped packages](https://docs.npmjs.com/cli/v11/using-npm/scope/).
 
 | Project URL                                             | Package registry in | Scope     | Full package name      |
 | ------------------------------------------------------- | ------------------- | --------- | ---------------------- |
@@ -563,6 +563,12 @@ and use your organization's URL. The name is case-sensitive and must match the n
 
 ### npm metadata
 
+{{< history >}}
+
+- `time` attribute [introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/585659) in GitLab 19.6 [with a flag](../../../administration/feature_flags/_index.md) named `npm_metadata_time`. Disabled by default.
+
+{{< /history >}}
+
 The GitLab package registry exposes the following attributes to the npm client:
 
 - `name`
@@ -580,6 +586,12 @@ The GitLab package registry exposes the following attributes to the npm client:
   - `engines`
   - `_hasShrinkwrap`
   - `hasInstallScript`: `true` (if this version has the install scripts)
+- `time`: when each version was published, plus `created` and `modified`.
+  Tools like Renovate and pnpm use it to delay updates to new versions.
+
+> [!flag]
+> The availability of the `time` attribute is controlled by a feature flag.
+> For more information, see the history.
 
 For more information, see [Abbreviated version object](https://github.com/npm/registry/blob/main/docs/responses/package-metadata.md#abbreviated-version-object).
 

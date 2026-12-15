@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Graphql::Queries do
+RSpec.describe Gitlab::Graphql::Queries, feature_category: :api do
   shared_examples 'a valid GraphQL query for the blog schema' do
     it 'is valid' do
       expect(subject.validate(schema).second).to be_empty
@@ -256,13 +256,13 @@ RSpec.describe Gitlab::Graphql::Queries do
       it_behaves_like 'a valid GraphQL query for the blog schema'
     end
 
-    context 'a query refering to parent directories' do
+    context 'a query referring to parent directories' do
       let(:path) { 'deeply/nested/query.graphql' }
 
       it_behaves_like 'a valid GraphQL query for the blog schema'
     end
 
-    context 'a query refering to parent directories, incorrectly' do
+    context 'a query referring to parent directories, incorrectly' do
       let(:path) { 'deeply/nested/bad_import.graphql' }
 
       it_behaves_like 'an invalid GraphQL query for the blog schema' do
@@ -403,7 +403,7 @@ RSpec.describe Gitlab::Graphql::Queries do
         let(:errors) do
           if GraphQL::VERSION >= Gem::Version.new('2.3.12')
             # TODO: Clean up after the following MR is merged and the graphql
-            # gem is ugpraded to 2.3.12
+            # gem is upgraded to 2.3.12
             # https://gitlab.com/gitlab-org/gitlab/-/merge_requests/159460
             contain_exactly(
               have_attributes(
@@ -438,8 +438,8 @@ RSpec.describe Gitlab::Graphql::Queries do
 
       it_behaves_like 'a valid GraphQL query for the blog schema'
 
-      it 'is tagged as a client query' do
-        expect(subject.validate(schema).first).to eq :client_query
+      it 'is not tagged as a client query' do
+        expect(subject.validate(schema).first).not_to eq :client_query
       end
     end
 

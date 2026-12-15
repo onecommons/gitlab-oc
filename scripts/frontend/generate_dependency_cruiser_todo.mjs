@@ -19,7 +19,6 @@ import path from 'node:path';
 import { program } from 'commander';
 import * as prettier from 'prettier';
 import { cruise } from 'dependency-cruiser';
-// eslint-disable-next-line import/no-unresolved -- valid subpath export that the resolver misses
 import extractWebpackResolveConfig from 'dependency-cruiser/config-utl/extract-webpack-resolve-config';
 
 const ROOT_PATH = path.resolve(import.meta.dirname, '../../');
@@ -52,7 +51,7 @@ async function collectViolations() {
   // applied, and we need them ignored so every current violation is reported.
   process.env.REVEAL_DEPS_TODO = '1';
   const { default: depcruiseConfig } = await import('../../config/dependency_cruiser.mjs');
-  const resolveOptions = await extractWebpackResolveConfig('./config/webpack.config.js');
+  const resolveOptions = await extractWebpackResolveConfig('./config/rspack/resolve.js');
 
   // `webpackConfig` is how the CLI derives resolve options; we pass them explicitly instead.
   const { webpackConfig, ...options } = depcruiseConfig.options;

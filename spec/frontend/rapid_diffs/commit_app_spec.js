@@ -9,9 +9,12 @@ import { useDiffsView } from '~/rapid_diffs/stores/diffs_view';
 import { initFileBrowser } from '~/rapid_diffs/app/file_browser';
 import { createAlert } from '~/alert';
 import { initNewDiscussionToggle } from '~/rapid_diffs/app/init_new_discussions_toggle';
+import { initLineRangeSelection } from '~/rapid_diffs/app/init_line_range_selection';
 import { INLINE_DIFF_VIEW_TYPE, PARALLEL_DIFF_VIEW_TYPE } from '~/diffs/constants';
 import { useDiffsList } from '~/rapid_diffs/stores/diffs_list';
 import { initTimeline } from '~/rapid_diffs/app/init_timeline';
+import { initHotkeys } from '~/rapid_diffs/app/init_hotkeys';
+import { initFileFinder } from '~/rapid_diffs/app/init_file_finder';
 import TaskList from '~/task_list';
 
 jest.mock('~/alert');
@@ -22,7 +25,10 @@ jest.mock('~/rapid_diffs/app/file_browser');
 jest.mock('~/rapid_diffs/app/quirks/safari_fix');
 jest.mock('~/rapid_diffs/app/quirks/content_visibility_fix');
 jest.mock('~/rapid_diffs/app/init_new_discussions_toggle');
+jest.mock('~/rapid_diffs/app/init_line_range_selection');
 jest.mock('~/rapid_diffs/app/init_timeline');
+jest.mock('~/rapid_diffs/app/init_hotkeys');
+jest.mock('~/rapid_diffs/app/init_file_finder');
 jest.mock('~/task_list');
 
 describe('Commit Rapid Diffs app', () => {
@@ -32,7 +38,6 @@ describe('Commit Rapid Diffs app', () => {
   const appData = {
     diffsStreamUrl: '/stream',
     reloadStreamUrl: '/reload',
-    diffsStatsEndpoint: '/stats',
     diffFilesEndpoint: '/diff-files-metadata',
     discussionsEndpoint: '/discussions',
     shouldSortMetadataFiles: true,
@@ -76,7 +81,9 @@ describe('Commit Rapid Diffs app', () => {
   beforeEach(() => {
     axiosMock = new AxiosMockAdapter(axios);
     createTestingPinia({ stubActions: false });
-    useDiffsView().loadDiffsStats.mockResolvedValue();
+    axiosMock
+      .onGet(appData.diffFilesEndpoint)
+      .reply(HTTP_STATUS_OK, { diff_files: [], diffs_stats: {} });
     useDiffsList().reloadDiffs.mockResolvedValue();
     useDiffsList().streamRemainingDiffs.mockResolvedValue();
     initFileBrowser.mockResolvedValue();
@@ -89,6 +96,7 @@ describe('Commit Rapid Diffs app', () => {
     await app.init();
     expect(useDiffDiscussions().setInitialDiscussions).toHaveBeenCalledWith(discussions);
     expect(initNewDiscussionToggle).toHaveBeenCalledWith(app.root);
+    expect(initLineRangeSelection).toHaveBeenCalledWith(app.root);
   });
 
   it('shows alert when failed to init discussions', async () => {
@@ -142,6 +150,16 @@ describe('Commit Rapid Diffs app', () => {
         discussionsEndpoint: appData.discussionsEndpoint,
       }),
     );
+  });
+
+  it('initializes hotkeys and the file finder before discussions load', () => {
+    axiosMock.onGet(appData.discussionsEndpoint).reply(() => new Promise(() => {}));
+    createApp();
+
+    app.init();
+
+    expect(initHotkeys).toHaveBeenCalledWith({ mergeRequestShortcuts: false });
+    expect(initFileFinder).toHaveBeenCalled();
   });
 
   describe('TaskList integration', () => {

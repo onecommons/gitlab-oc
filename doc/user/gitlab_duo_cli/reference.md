@@ -1,14 +1,14 @@
 ---
 stage: AI Clients
 group: Developer Clients
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Options, commands, and environment variables for the GitLab Duo CLI.
 title: GitLab Duo CLI reference
 ---
 
 {{< details >}}
 
-- Tier: Premium, Ultimate
+- Tier: [Free](../../subscriptions/gitlab_credits.md#for-the-free-tier), Premium, Ultimate
 - Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
@@ -16,7 +16,7 @@ title: GitLab Duo CLI reference
 Use these options, commands, and environment variables when you start or run the GitLab Duo CLI.
 
 This is not a complete list. For a full reference, see the
-[GitLab Duo CLI complete reference](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/docs/cli-reference.md).
+[GitLab Duo CLI complete reference](https://gitlab.com/gitlab-org/editor-extensions/gitlab-lsp/-/blob/main/packages/cli/app/docs/cli-reference.md).
 
 ## Options
 
@@ -27,6 +27,12 @@ The GitLab Duo CLI supports these options:
   `duo run --help`.
 - `-v`, `--version`: Display version information.
 - `--model <model>`: Select the AI model to use for the session.
+- `--sandbox <value>`: Turn the [local sandbox](../../editor_extensions/local_sandbox.md) on or off. Set to `true` to run
+  agent actions and local MCP servers in the sandbox.
+- `--sandbox-config <path>`: Use a different sandbox configuration file
+  from the default location. Requires `--sandbox true` or `DUO_SANDBOX_ENABLED=true`.
+- `--startup-cards [value]`: Show the [welcome and onboarding cards](use.md#startup-cards) when a
+  session starts.
 
 For a complete list of options, see the GitLab Duo CLI complete reference.
 
@@ -67,11 +73,19 @@ For a complete list of commands, see the GitLab Duo CLI complete reference.
 
 You can configure the GitLab Duo CLI using environment variables:
 
+- `DUO_SANDBOX_CONFIG`: Path to a sandbox configuration file.
+  Requires `DUO_SANDBOX_ENABLED=true` or `--sandbox true`.
+- `DUO_SANDBOX_ENABLED`: Set to `true` to turn on the local sandbox.
 - `DUO_WORKFLOW_GIT_HTTP_PASSWORD`: Git HTTP authentication password.
 - `DUO_WORKFLOW_GIT_HTTP_USER`: Git HTTP authentication username.
 - `GITLAB_BASE_URL` or `GITLAB_URL`: GitLab instance URL.
 - `GITLAB_DUO_MODEL`: AI model to use for the session.
+- `GITLAB_HOST`: GitLab instance URL or hostname for `GITLAB_TOKEN`, shared with the GitLab CLI
+  and editor extensions. `GITLAB_BASE_URL` and `GITLAB_URL` take priority. For details, see
+  [configure with environment variables](set_up.md#configure-with-environment-variables).
 - `GITLAB_OAUTH_TOKEN` or `GITLAB_TOKEN`: Authentication token.
+- `STARTUP_CARDS`: Show the [welcome and onboarding cards](use.md#startup-cards) when a session
+  starts.
 
 When the GitLab Duo CLI runs a command on your behalf, it sets the `AI_AGENT` environment variable
 in that process. Scripts and tools can read `AI_AGENT` to detect that they are running in an

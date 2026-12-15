@@ -8,6 +8,7 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
   include Ci::JobTokenScopeHelpers
 
   include HttpIOHelpers
+  include WorkhorseHelpers
 
   let_it_be_with_reload(:project) do
     create(:project, :repository, public_builds: false)
@@ -274,10 +275,14 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
 
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers.to_h)
-            .to include('Content-Type' => 'application/json', 'Gitlab-Workhorse-Send-Data' => /artifacts-entry/)
+            .to include('Content-Type' => 'application/json')
           expect(response.headers.to_h)
             .not_to include('Gitlab-Workhorse-Detect-Content-Type' => 'true')
           expect(response.parsed_body).to be_empty
+
+          type, params = workhorse_send_data
+          expect(type).to eq('artifacts-entry')
+          expect(Base64.decode64(params['Entry'])).to eq(artifact)
         end
 
         context 'when artifacts are locked' do
@@ -457,6 +462,27 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
             end
           end
 
+          context 'when proxy download is enabled and direct mode is allowed' do
+            let(:proxy_download) { true }
+
+            before do
+              stub_artifacts_object_storage(proxy_download: proxy_download, allowed_download_modes: %w[proxy direct])
+            end
+
+            it 'returns location redirect when download_mode=direct is requested' do
+              get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user),
+                params: { download_mode: 'direct' }, headers: workhorse_headers
+
+              expect(response).to have_gitlab_http_status(:found)
+            end
+
+            it 'responds with the workhorse send-url when download_mode is not requested' do
+              get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user), headers: workhorse_headers
+
+              expect(response.headers[Gitlab::Workhorse::SEND_DATA_HEADER]).to start_with("send-url:")
+            end
+          end
+
           context 'when Google CDN is configured' do
             let(:cdn_config) do
               {
@@ -524,6 +550,87 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
           get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user), headers: workhorse_headers
 
           expect(response).to have_gitlab_http_status(:not_found)
+        end
+      end
+    end
+
+    context 'with file_type' do
+      let(:job) { create(:ci_build, :artifacts, pipeline: pipeline, project: project) }
+
+      subject(:request) do
+        get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user),
+          params: { file_type: file_type }, headers: workhorse_headers
+      end
+
+      context 'when the requested type is present' do
+        let!(:artifact) { create(:ci_job_artifact, :junit, job: job) }
+        let(:file_type) { 'junit' }
+
+        it 'serves that artifact instead of the archive' do
+          request
+
+          expect(response).to have_gitlab_http_status(:ok)
+          expect(response.headers['Content-Disposition']).to include(artifact.filename)
+          expect(response.headers['Content-Disposition']).not_to include('ci_build_artifacts.zip')
+        end
+      end
+
+      context 'when the requested type cannot be served' do
+        using RSpec::Parameterized::TableSyntax
+
+        where(:reason, :file_type, :status) do
+          'not present on the job' | 'dotenv' | :not_found
+          'not downloadable'       | 'trace'  | :bad_request
+          'unknown'                | 'bogus'  | :bad_request
+        end
+
+        with_them do
+          it 'returns an error' do
+            request
+
+            expect(response).to have_gitlab_http_status(status)
+          end
+        end
+      end
+
+      context 'when the archive is public but the requested artifact is not' do
+        let(:api_user) { guest }
+        let(:file_type) { 'dotenv' }
+
+        before do
+          create(:ci_job_artifact, :dotenv, :private, job: job)
+          project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
+          project.update_column(:public_builds, true)
+        end
+
+        it 'rejects access to the non-public artifact' do
+          request
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        it 'still serves the public archive' do
+          get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", api_user), headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
+        end
+      end
+
+      context 'when a job token is used' do
+        let(:other_job) { create(:ci_build, :running, user: user) }
+        let(:file_type) { 'junit' }
+
+        before do
+          create(:ci_job_artifact, :junit, job: job)
+          stub_licensed_features(cross_project_pipelines: true)
+          make_project_fully_accessible(other_job.project, job.project)
+        end
+
+        it 'serves the requested artifact' do
+          get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", job_token: other_job.token),
+            params: { file_type: file_type }, headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:ok)
         end
       end
     end
@@ -839,10 +946,13 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
           expect(response).to have_gitlab_http_status(:ok)
           expect(response.headers.to_h).to include(
             'Content-Type' => 'application/json',
-            'Gitlab-Workhorse-Send-Data' => /artifacts-entry/,
             'Gitlab-Workhorse-Detect-Content-Type' => 'true'
           )
           expect(response.parsed_body).to be_empty
+
+          type, params = workhorse_send_data
+          expect(type).to eq('artifacts-entry')
+          expect(Base64.decode64(params['Entry'])).to eq(artifact)
         end
 
         it_behaves_like 'authorizing granular token permissions', :download_job_artifact do
@@ -1228,6 +1338,92 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
     end
   end
 
+  describe 'with an ai_workflows OAuth token' do
+    include_context 'workhorse headers'
+
+    let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+
+    let(:user) { maintainer }
+    let(:token) { create(:oauth_access_token, user: user, scopes: [:ai_workflows]) }
+    let!(:job) { create(:ci_build, :success, :artifacts, pipeline: pipeline, user: user) }
+
+    def api_path(suffix = '')
+      "/projects/#{project.id}/jobs/#{job.id}/artifacts#{suffix}"
+    end
+
+    describe 'reading artifacts' do
+      it 'downloads the artifacts archive' do
+        get api(api_path, oauth_access_token: token), headers: workhorse_headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'responds to HEAD on the artifacts archive' do
+        head api(api_path, oauth_access_token: token), headers: workhorse_headers
+
+        expect(response).to have_gitlab_http_status(:ok)
+      end
+
+      it 'lists the artifacts tree' do
+        get api(api_path('/tree'), oauth_access_token: token)
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(json_response).to be_an(Array)
+      end
+
+      context 'when the job has non-public artifacts and the user is a guest' do
+        let(:user) { guest }
+        let!(:job) { create(:ci_build, :private_artifacts, :with_private_artifacts_config, pipeline: pipeline) }
+
+        before do
+          project.update_column(:visibility_level, Gitlab::VisibilityLevel::PUBLIC)
+          project.update_column(:public_builds, true)
+        end
+
+        it 'still rejects the download' do
+          get api(api_path, oauth_access_token: token), headers: workhorse_headers
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+
+        it 'still rejects the tree' do
+          get api(api_path('/tree'), oauth_access_token: token)
+
+          expect(response).to have_gitlab_http_status(:forbidden)
+        end
+      end
+    end
+
+    describe 'writing artifacts' do
+      it 'rejects keep with insufficient_scope and leaves the expiry alone' do
+        job.update!(artifacts_expire_at: 7.days.from_now)
+
+        expect { post api(api_path('/keep'), oauth_access_token: token) }
+          .not_to change { job.reload.artifacts_expire_at }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
+
+      it 'rejects deleting a job\'s artifacts with insufficient_scope and keeps them' do
+        expect { delete api(api_path, oauth_access_token: token) }
+          .not_to change { job.reload.job_artifacts.count }
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
+
+      it 'rejects deleting all project artifacts with insufficient_scope and never calls the service' do
+        expect(Ci::JobArtifacts::DeleteProjectArtifactsService).not_to receive(:new)
+
+        delete api("/projects/#{project.id}/artifacts", oauth_access_token: token)
+
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['error']).to eq('insufficient_scope')
+      end
+    end
+  end
+
   describe 'ETag caching' do
     let(:job) { create(:ci_build, :artifacts, pipeline: pipeline, user: developer) }
     let(:archive_sha256) { job.job_artifacts_archive.file_sha256 }
@@ -1334,12 +1530,29 @@ RSpec.describe API::Ci::JobArtifacts, feature_category: :job_artifacts do
         job.job_artifacts_archive.update_column(:file_sha256, nil)
       end
 
-      it 'suppresses Rack::ETag instead of emitting a bogus ETag' do
-        get api("/projects/#{project.id}/jobs/#{job.id}/artifacts", developer)
+      let(:url) { "/projects/#{project.id}/jobs/#{job.id}/artifacts" }
+
+      let(:file_mtime) { File.mtime(job.artifacts_file.file.path) }
+
+      it 'returns the file mtime as Last-Modified and no ETag' do
+        get api(url, developer)
 
         expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['Last-Modified']).to eq(file_mtime.httpdate)
         expect(response.headers['ETag']).to be_nil
-        expect(response.headers['Last-Modified']).to eq('0')
+      end
+
+      it 'returns 304 when If-Modified-Since is the file mtime' do
+        get api(url, developer), headers: { 'If-Modified-Since' => file_mtime.httpdate }
+
+        expect(response).to have_gitlab_http_status(:not_modified)
+      end
+
+      it 'returns 200 when If-Modified-Since is before the file mtime' do
+        get api(url, developer), headers: { 'If-Modified-Since' => (file_mtime - 1.hour).httpdate }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(response.headers['X-Sendfile']).to eq(job.artifacts_file.file.path)
       end
     end
   end

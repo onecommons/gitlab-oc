@@ -4,7 +4,6 @@ require 'spec_helper'
 
 RSpec.describe 'shared/projects/_list' do
   let_it_be(:user) { build(:user) }
-  let_it_be(:group) { create(:group) }
 
   before do
     allow(view).to receive(:projects).and_return(projects)
@@ -23,9 +22,11 @@ RSpec.describe 'shared/projects/_list' do
     end
 
     it "does not show elements a user shouldn't be able to see" do
-      allow(view).to receive(:can_show_last_commit_in_list?).and_return(false)
-      allow(view).to receive(:able_to_see_merge_requests?).and_return(false)
-      allow(view).to receive(:able_to_see_issues?).and_return(false)
+      allow(view).to receive_messages(
+        can_show_last_commit_in_list?: false,
+        able_to_see_merge_requests?: false,
+        able_to_see_issues?: false
+      )
 
       render
 

@@ -11,6 +11,7 @@ RSpec.describe 'User creates confidential merge request on issue page', :js, fea
   let(:issue) { create(:issue, project: project, confidential: true) }
 
   before do
+    stub_feature_flags(page_breadcrumbs_in_top_bar: false)
     project.add_developer(user)
   end
 

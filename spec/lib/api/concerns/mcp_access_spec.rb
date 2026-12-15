@@ -13,7 +13,7 @@ RSpec.describe API::Concerns::McpAccess, feature_category: :mcp_server do
 
         def allow_access_with_scope(scope, options = {})
           self.access_scopes ||= []
-          self.access_scopes << { scope: scope, if: options[:if] }
+          access_scopes << { scope: scope, if: options[:if] }
         end
       end
     end
@@ -33,6 +33,7 @@ RSpec.describe API::Concerns::McpAccess, feature_category: :mcp_server do
     instance_double(
       Grape::Request,
       get?: verb == :get, head?: verb == :head, post?: verb == :post, delete?: verb == :delete,
+      put?: verb == :put, patch?: verb == :patch,
       env: { Grape::Env::API_ENDPOINT => endpoint }
     )
   end
@@ -66,8 +67,12 @@ RSpec.describe API::Concerns::McpAccess, feature_category: :mcp_server do
       expect(if_condition.call(request_double(verb, plain_route_endpoint))).to be_falsey
     end
 
+    it 'denies a request matching the verb when no endpoint is mounted for it' do
+      expect(if_condition.call(request_double(verb, nil))).to be_falsey
+    end
+
     it 'denies a request with a different verb, even on a route with an mcp route setting' do
-      other_verb = %i[get post delete].find { |v| v != verb }
+      other_verb = %i[get post put delete].find { |v| v != verb }
 
       expect(if_condition.call(request_double(other_verb, mcp_route_endpoint))).to be false
     end
@@ -79,6 +84,10 @@ RSpec.describe API::Concerns::McpAccess, feature_category: :mcp_server do
 
   describe '.allow_mcp_access_read' do
     include_examples 'an mcp access declaration', :allow_mcp_access_read, :get
+  end
+
+  describe '.allow_mcp_access_update' do
+    include_examples 'an mcp access declaration', :allow_mcp_access_update, :put
   end
 
   describe '.allow_mcp_access_delete' do

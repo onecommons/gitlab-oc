@@ -18,7 +18,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     it { is_expected.to have_many(:notes).inverse_of(:noteable) }
     it { is_expected.to have_many(:ordered_notes).class_name('Note').inverse_of(:noteable) }
 
-    it do
+    it 'has many user mentions keyed by alert_management_alert_id' do
       is_expected.to have_many(:user_mentions).class_name('AlertManagement::AlertUserMention')
         .with_foreign_key(:alert_management_alert_id).inverse_of(:alert)
     end
@@ -206,7 +206,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     describe '.counts_by_project_id' do
       subject { described_class.counts_by_project_id }
 
-      it do
+      it 'returns the alert count for each project id' do
         is_expected.to eq(
           project.id => 2,
           project2.id => 2
@@ -226,7 +226,7 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
   describe '.counts_by_status' do
     subject { described_class.counts_by_status }
 
-    it do
+    it 'returns the alert count for each status' do
       is_expected.to eq(
         triggered: 1,
         acknowledged: 1,
@@ -344,8 +344,8 @@ RSpec.describe AlertManagement::Alert, feature_category: :incident_management do
     it 'sets ended_at' do
       triggered_alert.resolved_at = resolve_time
 
-      expect(triggered_alert.ended_at).to eq(resolve_time)
-      expect(triggered_alert.resolved_at).to eq(resolve_time)
+      expect(triggered_alert.ended_at).to be_like_time(resolve_time)
+      expect(triggered_alert.resolved_at).to be_like_time(resolve_time)
     end
   end
 end

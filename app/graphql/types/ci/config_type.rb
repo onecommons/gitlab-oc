@@ -6,6 +6,8 @@ module Types
     class ConfigType < BaseObject
       graphql_name 'CiConfigV2'
 
+      authorize_granular_token parent_authorizes: :validate_ci_config
+
       field :errors, [GraphQL::Types::String], null: true,
         description: 'Linting errors.'
       field :includes, [Types::Ci::Config::IncludeType], null: true,

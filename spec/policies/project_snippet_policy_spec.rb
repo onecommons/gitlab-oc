@@ -12,7 +12,7 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   let_it_be(:author_permissions) do
     [
       :update_snippet,
-      :admin_snippet
+      :delete_snippet
     ]
   end
 
@@ -100,9 +100,9 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
           membership_target.add_guest(current_user)
         end
 
-        it 'allows reading, commenting and updating but not admin' do
+        it 'allows reading, commenting and updating but not deleting' do
           expect_allowed(:read_snippet, :create_note, :update_snippet)
-          expect_disallowed(:admin_snippet)
+          expect_disallowed(:delete_snippet)
         end
       end
 
@@ -141,9 +141,9 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
   shared_examples 'regular user non-member author permissions' do
     let(:author) { current_user }
 
-    it 'allows reading, commenting and updating but not admin' do
+    it 'allows reading, commenting and updating but not deleting' do
       expect_allowed(:read_snippet, :create_note, :update_snippet)
-      expect_disallowed(:admin_snippet)
+      expect_disallowed(:delete_snippet)
     end
   end
 
@@ -376,4 +376,42 @@ RSpec.describe ProjectSnippetPolicy, feature_category: :source_code_management d
       end
     end
   end
+
+  context 'when the project blocks snippet deletion' do
+    let_it_be(:maintainer) { create(:user) }
+    let_it_be_with_reload(:project) { create(:project, :public, group: group, maintainers: maintainer) }
+
+    let(:snippet) { build(:project_snippet, :public, project: project) }
+    let(:current_user) { maintainer }
+
+    it 'allows a maintainer to delete the snippet' do
+      expect_allowed(:delete_snippet)
+    end
+
+    context 'when the project is archived' do
+      before do
+        project.update!(archived: true)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+
+    context 'when the project is pending deletion' do
+      before do
+        project.update!(pending_delete: true)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+
+    context 'when snippets are disabled' do
+      before do
+        project.project_feature.update!(snippets_access_level: ProjectFeature::DISABLED)
+      end
+
+      it { expect_disallowed(:delete_snippet) }
+    end
+  end
+
+  it { expect(described_class).to delegate_to(ProjectPolicy) }
 end

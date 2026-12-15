@@ -14,7 +14,7 @@ import {
 import { escape } from 'lodash-es';
 import { mapActions, mapState } from 'pinia';
 import { keysFor, MR_TOGGLE_REVIEW } from '~/behaviors/shortcuts/keybindings';
-import { shouldDisableShortcuts } from '~/behaviors/shortcuts/shortcuts_toggle';
+import { keyboardShortcutsDisabled } from '~/behaviors/shortcuts/shortcuts_disabled';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { scrollToElement } from '~/lib/utils/scroll_utils';
 import { truncateSha } from '~/lib/utils/text_utility';
@@ -55,7 +55,6 @@ export default {
   i18n: {
     ...DIFF_FILE_HEADER,
     compareButtonLabel: __('Compare submodule commit revisions'),
-    fileModeTooltip: __('File permissions'),
   },
   props: {
     discussionPath: {
@@ -271,7 +270,7 @@ export default {
     fileReviewTooltip() {
       const { description } = MR_TOGGLE_REVIEW;
       const keys = keysFor(MR_TOGGLE_REVIEW);
-      return shouldDisableShortcuts()
+      return keyboardShortcutsDisabled()
         ? description
         : sanitize(`${description} ${createHotkeyHtml(keys[0])}`);
     },
@@ -384,7 +383,6 @@ export default {
           v-gl-tooltip
           :title="filePath"
           class="file-title-name"
-          data-container="body"
           data-testid="file-name-content"
         >
           {{ filePath }}
@@ -408,7 +406,7 @@ export default {
         ref="fileMode"
         v-gl-tooltip.hover.focus
         class="gl-mr-2 gl-text-subtle"
-        :title="$options.i18n.fileModeTooltip"
+        :title="__('File permissions')"
       >
         {{ diffFile.a_mode }} → {{ diffFile.b_mode }}
       </small>

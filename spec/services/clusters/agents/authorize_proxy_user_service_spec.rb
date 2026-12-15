@@ -92,10 +92,6 @@ RSpec.describe Clusters::Agents::AuthorizeProxyUserService, feature_category: :d
     end
 
     context 'with a granular token scoped to the agent project' do
-      before do
-        configuration_project.add_member(user, :guest)
-      end
-
       it { is_expected.to be_success }
 
       context 'when the user is not authorized under `user_access`' do
@@ -115,25 +111,10 @@ RSpec.describe Clusters::Agents::AuthorizeProxyUserService, feature_category: :d
             .to eq 'You must be a member of `projects` or `groups` under the `user_access` keyword.'
         end
       end
-
-      context 'when the granular_personal_access_tokens feature flag is disabled' do
-        before do
-          stub_feature_flags(granular_personal_access_tokens: false)
-        end
-
-        it 'returns forbidden', :aggregate_failures do
-          expect(service_response).to be_error
-          expect(service_response.reason).to eq :forbidden
-        end
-      end
     end
 
     context 'with a granular token scoped to the agent project group' do
       let(:token_boundary) { organization }
-
-      before do
-        configuration_project.add_member(user, :guest)
-      end
 
       it { is_expected.to be_success }
     end

@@ -4,7 +4,10 @@ module QA
   RSpec.describe 'Verify', feature_category: :pipeline_composition, feature_flag: {
     name: :ci_release_cli_catalog_publish_option
   } do
-    describe 'CI catalog release with glab', :skip_live_env do
+    describe 'CI catalog release with glab', :skip_live_env, quarantine: {
+      issue: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/work_items/46083',
+      type: :flaky
+    } do
       let(:glab_version) { 'v1.59.2' }
 
       let(:executor) { "qa-runner-#{Faker::Alphanumeric.alphanumeric(number: 8)}" }
@@ -23,6 +26,8 @@ module QA
 
         Flow::Login.sign_in
         Flow::Project.enable_catalog_resource_feature(project)
+
+        runner.wait_until_online
       end
 
       after do
@@ -57,7 +62,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'
@@ -112,7 +117,7 @@ module QA
             expect(show).to have_component_name('new_component')
             expect(show).to have_input(
               name: 'scanner-output',
-              required: 'false',
+              required: false,
               type: 'string',
               description: '',
               default: 'json'

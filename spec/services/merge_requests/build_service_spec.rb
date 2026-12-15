@@ -2,15 +2,16 @@
 
 require 'spec_helper'
 
+# rubocop:disable RSpec/BeforeAllRoleAssignment -- many contexts override project, and add_guest in the top-level before would downgrade a role set in before_all
 RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workflow do
   using RSpec::Parameterized::TableSyntax
   include RepoHelpers
   include ProjectForksHelper
 
-  let(:project) { create(:project, :repository) }
+  let_it_be_with_refind(:project) { create(:project, :repository) }
   let(:source_project) { nil }
   let(:target_project) { nil }
-  let(:user) { create(:user, name: "John Doe", email: "jdoe@gitlab.com") }
+  let_it_be_with_refind(:user) { create(:user, name: "John Doe", email: "jdoe@gitlab.com") }
   let(:issue_confidential) { false }
   let(:issue) { create(:issue, project: project, title: 'A bug', confidential: issue_confidential) }
   let(:description) { nil }
@@ -91,7 +92,7 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
   end
 
   shared_examples 'allows the merge request to be created' do
-    it do
+    it 'returns that the merge request can be created' do
       expect(merge_request.can_be_created).to be(true)
     end
   end
@@ -102,7 +103,7 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
     end
 
     it 'adds an error message to the merge request' do
-      expect(merge_request.errors).to contain_exactly(*Array(error_message))
+      expect(merge_request.errors).to match_array(Array(error_message))
     end
   end
 
@@ -116,6 +117,15 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
   end
 
   describe '#execute' do
+    context 'when current_user is nil' do
+      let(:user) { nil }
+      let(:description) { '/target_branch other' }
+
+      it 'does not raise' do
+        expect { merge_request }.not_to raise_error
+      end
+    end
+
     it 'calls the compare service with the correct arguments' do
       allow_any_instance_of(described_class).to receive(:projects_and_branches_valid?).and_return(true)
       expect(CompareService).to receive(:new)
@@ -346,6 +356,29 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
 
               expect(merge_request.description).to eq(expected_description)
             end
+          end
+
+          context 'a Default.md template places the reference itself' do
+            let(:files) { { '.gitlab/merge_request_templates/Default.md' => 'Ref: %{closes_issue}' } }
+            let(:project) { create(:project, :custom_repo, files: files) }
+
+            it 'does not append the closing description a second time' do
+              expect(merge_request.description).to eq("Ref: #{closing_message}")
+            end
+          end
+        end
+
+        context 'when the description already contains an unrelated reference' do
+          let(:source_branch) { '1-fix-issue' }
+          let(:files) { { '.gitlab/merge_request_templates/Default.md' => 'Closes #123' } }
+          let(:project) { create(:project, :custom_repo, files: files) }
+
+          before do
+            issue.update!(iid: 1)
+          end
+
+          it 'still appends the reference for the matched issue' do
+            expect(merge_request.description).to eq("Closes #123\n\nCloses #1")
           end
         end
 
@@ -905,7 +938,7 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
 
       context 'for labels in the project' do
         it 'is allowed for developers' do
-          expect(merge_request.label_ids).to contain_exactly(*label_ids)
+          expect(merge_request.label_ids).to match_array(label_ids)
         end
       end
 
@@ -1119,4 +1152,99 @@ RSpec.describe MergeRequests::BuildService, feature_category: :code_review_workf
       end
     end
   end
+
+  describe 'inheriting the description of a picked merge request' do
+    let_it_be(:pick_project, freeze: false) { create(:project, :repository) }
+    let_it_be(:pick_user, freeze: false) { pick_project.first_owner }
+
+    let_it_be_with_reload(:picked_merge_request) do
+      create(:merge_request, :merged, source_project: pick_project,
+        description: 'Description of the picked merge request')
+    end
+
+    let_it_be(:pick_issue) { create(:issue, project: pick_project) }
+    let_it_be(:pick_source_branch) { "#{pick_issue.iid}-backport-fix" }
+
+    before_all do
+      # The template the inherited description has to win over.
+      pick_project.repository.create_file(
+        pick_user, '.gitlab/merge_request_templates/default.md', "## From the template\n%{closes_issue}",
+        message: 'Add default merge request template', branch_name: pick_project.default_branch
+      )
+      pick_project.repository.create_branch(pick_source_branch, pick_project.default_branch)
+    end
+
+    def build_merge_request(**params)
+      described_class.new(
+        project: pick_project,
+        current_user: pick_user,
+        params: { source_branch: 'feature', target_branch: 'master' }.merge(params)
+      ).execute
+    end
+
+    it 'inherits the description of the picked merge request over the template' do
+      built = build_merge_request(cherry_picked_merge_request_id: picked_merge_request.id)
+
+      expect(built.description).to eq('Description of the picked merge request')
+    end
+
+    it 'appends the inferred issue reference after the picked description replaces the template' do
+      built = build_merge_request(
+        cherry_picked_merge_request_id: picked_merge_request.id,
+        source_branch: pick_source_branch
+      )
+      closing_reference = Gitlab::MergeRequests::MessageGenerator.closes_issue_reference(built, pick_issue)
+
+      expect(built.description).to eq("#{picked_merge_request.description}\n\n#{closing_reference}")
+    end
+
+    it 'falls back to the template without a picked merge request' do
+      expect(build_merge_request.description).to eq("## From the template\n")
+    end
+
+    it 'falls back to the template when the user cannot read the picked merge request' do
+      hidden_merge_request = create(:merge_request, :merged, description: 'Hidden description')
+
+      built = build_merge_request(cherry_picked_merge_request_id: hidden_merge_request.id)
+
+      expect(built.description).to eq("## From the template\n")
+    end
+
+    it 'falls back to the template when the picked merge request has no description' do
+      picked_merge_request.update!(description: nil)
+
+      built = build_merge_request(cherry_picked_merge_request_id: picked_merge_request.id)
+
+      expect(built.description).to eq("## From the template\n")
+    end
+
+    it 'keeps the template reference once when the picked description is blank on an issue branch' do
+      picked_merge_request.update!(description: '')
+
+      built = build_merge_request(
+        cherry_picked_merge_request_id: picked_merge_request.id,
+        source_branch: pick_source_branch
+      )
+      closing_reference = Gitlab::MergeRequests::MessageGenerator.closes_issue_reference(built, pick_issue)
+
+      expect(built.description).to eq("## From the template\n#{closing_reference}")
+    end
+
+    it 'keeps a picked description verbatim, it is content rather than a template' do
+      picked_merge_request.update!(description: 'Mentions %{source_branch} on purpose')
+
+      built = build_merge_request(cherry_picked_merge_request_id: picked_merge_request.id)
+
+      expect(built.description).to eq('Mentions %{source_branch} on purpose')
+    end
+
+    it 'keeps a description given explicitly' do
+      built = build_merge_request(
+        cherry_picked_merge_request_id: picked_merge_request.id, description: 'Written by hand'
+      )
+
+      expect(built.description).to eq('Written by hand')
+    end
+  end
 end
+# rubocop:enable RSpec/BeforeAllRoleAssignment

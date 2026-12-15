@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Mutations::Boards::Issues::IssueMoveList do
+RSpec.describe Mutations::Boards::Issues::IssueMoveList, feature_category: :planning_views do
   include GraphqlHelpers
 
   let_it_be(:group) { create(:group, :public) }
@@ -100,6 +100,16 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
         end
       end
 
+      context 'when the list IDs are not lists on the board' do
+        let(:move_params) do
+          { from_list_id: global_id_of(list1).to_s, to_list_id: global_id_of(list2).to_s, position_in_list: 0 }
+        end
+
+        it 'returns an error' do
+          expect(subject[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
+        end
+      end
+
       context 'when position_in_list is invalid' do
         let(:move_params) { { from_list_id: list1.id, to_list_id: list2.id, position_in_list: -5 } }
 
@@ -118,6 +128,28 @@ RSpec.describe Mutations::Boards::Issues::IssueMoveList do
         expect(issue1.reload.labels).to eq([testing])
         expect(issue1.relative_position).to be < existing_issue2.relative_position
         expect(issue1.relative_position).to be > existing_issue1.relative_position
+      end
+    end
+
+    context 'when the list IDs are not lists on the board' do
+      let(:move_params) { { from_list_id: global_id_of(list1).to_s, to_list_id: global_id_of(list2).to_s } }
+
+      it 'returns an error and does not move the issue' do
+        expect(subject[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
+        expect(issue1.reload.labels).to eq([development])
+      end
+    end
+
+    context 'when the user can update the issue but cannot move it' do
+      let_it_be(:guest_issue) { create(:labeled_issue, project: project, labels: [development], author: guest) }
+
+      let(:current_ctx) { { current_user: guest } }
+      let(:params) { { board_id: global_id_of(board), project_path: project.full_path, iid: guest_issue.iid.to_s } }
+      let(:move_params) { { from_list_id: list1.id, to_list_id: list2.id } }
+
+      it 'returns an error and does not move the issue' do
+        expect(subject[:errors]).to contain_exactly('Item could not be moved. Check the list IDs and your permissions on this board.')
+        expect(guest_issue.reload.labels).to eq([development])
       end
     end
 

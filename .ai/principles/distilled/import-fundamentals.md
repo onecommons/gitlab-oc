@@ -1,6 +1,6 @@
 ---
-source_checksum: e424af22aa225d38
-distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
+source_checksum: 1d4c7fe766af2b55
+distilled_at_sha: b0b7e1628f9fb689a18cee2ec91c621c6a26dd2d
 ---
 <!-- Auto-generated from docs.gitlab.com by gitlab-ai-principles-distiller — do not edit manually -->
 
@@ -17,6 +17,9 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 - Add new exported attributes to `SAFE_MODEL_ATTRIBUTES` or denylist them in `IMPORT_EXPORT_CONFIG` (`excluded_attributes` section) when `AttributeConfigurationSpec` flags them.
 - Add new exported models to `import_export.yml` and to `ce_models_yml` when `ModelConfigurationSpec` flags them.
 - Add sensitive or encrypted columns to `IMPORT_EXPORT_CONFIG` exclusions or to `RelationFactory::TOKEN_RESET_MODELS` (for generated unique tokens) when `ExportFileSpec` flags them.
+- Add a column on a model listed in `lib/gitlab/import_export/project/ignored_exported_attributes.yml` to `included_attributes`, to `excluded_attributes`, or to that file with a `note` (why it must not be exported) or `migrate_issue_url` (issue to export it later), or `AttributeConfigurationSpec` fails.
+- Consider that users can edit an export file before importing it; review the security checks (`AttributeCleaner` and the specs above) before adding a column to `included_attributes`.
+- Use `include_if_exportable` and implement `exportable_association?(association_name, current_user:)` on the resource when exported associations come from outside the project or group, so only associations the exporting user can access are included.
 
 ### Versioning
 
@@ -36,6 +39,7 @@ distilled_at_sha: 403f0ba78983ea28f47a927139b91425bb93dcef
 
 - Use a cache with a default TTL of 24 hours to prevent duplicate database queries and API calls.
 - Equip workers that loop over collections with a progress pointer so they can resume after interruption (by ID tracking or page counter).
+- Implement `defer_on_database_health_signal` on write-heavy workers to avoid saturating the database (note: a [known issue](https://gitlab.com/gitlab-org/gitlab/-/issues/429871#note_1738917399) currently prevents its use).
 - Enforce limits on worker concurrency to avoid saturating resources (see the Bitbucket `ParallelScheduling` class for an example).
 - Test importers at scale on a staging environment, especially when implementing new functionality or enabling a feature flag.
 

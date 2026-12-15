@@ -1,7 +1,7 @@
 ---
 stage: Developer Experience
 group: API
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: "OAuth 2.0、アクセスジョブトークンを使用してGitLab REST APIで認証します。"
 title: REST API認証
 ---

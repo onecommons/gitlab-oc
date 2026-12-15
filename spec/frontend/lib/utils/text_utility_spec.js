@@ -1,9 +1,5 @@
 import * as textUtils from '~/lib/utils/text_utility';
 import { stubCrypto } from 'helpers/crypto';
-import {
-  markdownConfig,
-  strictMarkdownConfig,
-} from '../../../../app/assets/javascripts/lib/utils/text_utility';
 
 describe('text_utility', () => {
   describe('addDelimiter', () => {
@@ -48,24 +44,24 @@ describe('text_utility', () => {
       expect(textUtils.capitalizeFirstCharacter('gitlab')).toEqual('Gitlab');
     });
 
-    it('returns empty string when given string is empty', () => {
+    it('returns empty string for an empty string', () => {
       expect(textUtils.capitalizeFirstCharacter('')).toEqual('');
     });
 
-    it('returns empty string when given string is invalid', () => {
+    it('returns empty string for an invalid value', () => {
       expect(textUtils.capitalizeFirstCharacter(undefined)).toEqual('');
     });
   });
 
   describe('strictMarkdownConfig', () => {
     it('does not allow the img tag', () => {
-      expect(markdownConfig.ALLOWED_TAGS).toContain('img');
-      expect(strictMarkdownConfig.ALLOWED_TAGS).not.toContain('img');
+      expect(textUtils.markdownConfig.ALLOWED_TAGS).toContain('img');
+      expect(textUtils.strictMarkdownConfig.ALLOWED_TAGS).not.toContain('img');
     });
 
     it.each(['style', 'class'])('does not allow the %s attribute', (attr) => {
-      expect(markdownConfig.ALLOWED_ATTR).toContain(attr);
-      expect(strictMarkdownConfig.ALLOWED_ATTR).not.toContain(attr);
+      expect(textUtils.markdownConfig.ALLOWED_ATTR).toContain(attr);
+      expect(textUtils.strictMarkdownConfig.ALLOWED_ATTR).not.toContain(attr);
     });
   });
 
@@ -160,24 +156,59 @@ describe('text_utility', () => {
   });
 
   describe('truncate', () => {
-    it('returns the original string when str length is less than maxLength', () => {
+    let result;
+
+    describe('when str length is less than maxLength', () => {
       const str = 'less than 20 chars';
-      expect(textUtils.truncate(str, 20)).toEqual(str);
+
+      beforeEach(() => {
+        result = textUtils.truncate(str, 20);
+      });
+
+      it('returns the original string', () => {
+        expect(result).toEqual(str);
+      });
     });
 
-    it('returns truncated string when str length is more than maxLength', () => {
+    describe('when str length is more than maxLength', () => {
       const str = 'more than 10 chars';
-      expect(textUtils.truncate(str, 10)).toEqual(`${str.substring(0, 10 - 1)}…`);
+
+      beforeEach(() => {
+        result = textUtils.truncate(str, 10);
+      });
+
+      it('returns truncated string', () => {
+        expect(result).toEqual(`${str.substring(0, 10 - 1)}…`);
+      });
     });
 
-    it('returns the original string when rendered width is exactly equal to maxWidth', () => {
+    describe('when str length is one more than maxLength', () => {
+      beforeEach(() => {
+        result = textUtils.truncate('abcdef', 5);
+      });
+
+      it('returns truncated string of maxLength characters', () => {
+        expect(result).toEqual('abcd…');
+        expect(result).toHaveLength(5);
+      });
+    });
+
+    describe('when str length is exactly equal to maxLength', () => {
       const str = 'Exactly 16 chars';
-      expect(textUtils.truncate(str, 16)).toEqual(str);
+
+      beforeEach(() => {
+        result = textUtils.truncate(str, 16);
+      });
+
+      it('returns the original string', () => {
+        expect(result).toEqual(str);
+      });
     });
   });
 
   describe('truncateWidth', () => {
     const clientWidthDescriptor = Object.getOwnPropertyDescriptor(Element.prototype, 'clientWidth');
+    let result;
 
     beforeAll(() => {
       // Mock measured width of ' ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
@@ -191,21 +222,53 @@ describe('text_utility', () => {
       Object.defineProperty(Element.prototype, 'clientWidth', clientWidthDescriptor);
     });
 
-    it('returns the original string when rendered width is less than maxWidth', () => {
+    describe('when rendered width is less than maxWidth', () => {
       const str = '< 80px';
-      expect(textUtils.truncateWidth(str)).toEqual(str);
+
+      beforeEach(() => {
+        result = textUtils.truncateWidth(str);
+      });
+
+      it('returns the original string', () => {
+        expect(result).toEqual(str);
+      });
     });
 
-    it('returns truncated string when rendered width is more than maxWidth', () => {
+    describe('when rendered width is more than maxWidth', () => {
       const str = 'This is wider than 80px';
-      expect(textUtils.truncateWidth(str)).toEqual(`${str.substring(0, 10)}…`);
+
+      beforeEach(() => {
+        result = textUtils.truncateWidth(str);
+      });
+
+      it('returns truncated string', () => {
+        expect(result).toEqual(`${str.substring(0, 10)}…`);
+      });
     });
 
-    it('returns the original string when rendered width is exactly equal to maxWidth', () => {
+    describe('when rendered width is one character more than maxWidth', () => {
+      // 11 characters fit in 80px, so this 12 character string is too wide
+      const str = 'Twelve chars';
+
+      beforeEach(() => {
+        result = textUtils.truncateWidth(str);
+      });
+
+      it('returns truncated string', () => {
+        expect(result).toEqual(`${str.substring(0, 10)}…`);
+      });
+    });
+
+    describe('when rendered width is exactly equal to maxWidth', () => {
       const str = 'Exactly 159.62962962962965px';
-      expect(textUtils.truncateWidth(str, { maxWidth: 159.62962962962965, fontSize: 10 })).toEqual(
-        str,
-      );
+
+      beforeEach(() => {
+        result = textUtils.truncateWidth(str, { maxWidth: 159.62962962962965, fontSize: 10 });
+      });
+
+      it('returns the original string', () => {
+        expect(result).toEqual(str);
+      });
     });
   });
 
@@ -220,19 +283,20 @@ describe('text_utility', () => {
   });
 
   describe('truncateByWords', () => {
-    describe('when word count is less than maxWords', () => {
-      it('returns the original string when word count is less than maxWords', () => {
+    describe('with fewer words than maxWords', () => {
+      it('returns the original string', () => {
         const str = 'This is short';
         expect(textUtils.truncateByWords(str, 7)).toBe(str);
       });
+
       it('handles single word correctly', () => {
         const str = 'word';
         expect(textUtils.truncateByWords(str, 7)).toBe('word');
       });
     });
 
-    describe('when word count exceeds maxWords', () => {
-      it('truncates and adds ellipsis when word count exceeds maxWords', () => {
+    describe('with more words than maxWords', () => {
+      it('truncates and adds ellipsis', () => {
         const str = 'This is a much longer string with many words';
         expect(textUtils.truncateByWords(str, 7)).toBe('This is a much longer string with…');
       });
@@ -248,21 +312,23 @@ describe('text_utility', () => {
       });
     });
 
-    describe('when word count equals maxWords', () => {
-      it('returns the original string when word count equals maxWords', () => {
+    describe('with as many words as maxWords', () => {
+      it('returns the original string', () => {
         const str = 'one two three four five six seven';
         expect(textUtils.truncateByWords(str, 7)).toBe(str);
       });
     });
 
     describe('with default parameters', () => {
-      it('uses default maxWords of 7 when not specified', () => {
+      it('uses default maxWords of 7', () => {
         const str = 'one two three four five six seven eight nine';
         expect(textUtils.truncateByWords(str)).toBe('one two three four five six seven…');
       });
     });
 
     describe('with whitespace handling', () => {
+      let result;
+
       it('handles multiple spaces between words', () => {
         const str = 'one  two   three    four     five      six       seven        eight';
         expect(textUtils.truncateByWords(str, 7)).toBe('one two three four five six seven…');
@@ -276,6 +342,30 @@ describe('text_utility', () => {
       it('handles tabs and newlines as whitespace', () => {
         const str = 'one\ttwo\nthree\r\nfour five six seven eight';
         expect(textUtils.truncateByWords(str, 7)).toBe('one two three four five six seven…');
+      });
+
+      describe('when words are separated by repeated whitespace', () => {
+        const str = 'one  two';
+
+        beforeEach(() => {
+          result = textUtils.truncateByWords(str, 7);
+        });
+
+        it('returns the original string', () => {
+          expect(result).toBe(str);
+        });
+      });
+
+      describe('when lines are separated by blank lines', () => {
+        const str = 'first line\n\nsecond line';
+
+        beforeEach(() => {
+          result = textUtils.truncateByWords(str, 4);
+        });
+
+        it('returns the original string', () => {
+          expect(result).toBe(str);
+        });
       });
     });
 
@@ -300,11 +390,11 @@ describe('text_utility', () => {
   });
 
   describe('convertUnicodeToAscii', () => {
-    it('does nothing on an empty string', () => {
+    it('does not change an empty string', () => {
       expect(textUtils.convertUnicodeToAscii('')).toBe('');
     });
 
-    it('does nothing on an already ascii string', () => {
+    it('does not change an already ascii string', () => {
       expect(textUtils.convertUnicodeToAscii('The quick brown fox jumps over the lazy dog.')).toBe(
         'The quick brown fox jumps over the lazy dog.',
       );
@@ -373,41 +463,23 @@ describe('text_utility', () => {
     });
   });
 
-  describe('isValidSha1Hash', () => {
+  describe('isValidCommitHash', () => {
     const validSha1Hash = '92d10c15';
-    const stringOver40 = new Array(42).join('a');
+    const fullSha1Hash = 'a'.repeat(40);
+    const fullSha256Hash = 'a'.repeat(64);
+    const stringOver64 = 'a'.repeat(65);
 
     it.each`
       hash              | valid
       ${validSha1Hash}  | ${true}
+      ${fullSha1Hash}   | ${true}
+      ${fullSha256Hash} | ${true}
       ${'__characters'} | ${false}
       ${'abc'}          | ${false}
-      ${stringOver40}   | ${false}
+      ${stringOver64}   | ${false}
+      ${'A'.repeat(40)} | ${false}
     `(`returns $valid for $hash`, ({ hash, valid }) => {
-      expect(textUtils.isValidSha1Hash(hash)).toBe(valid);
-    });
-  });
-
-  describe('insertFinalNewline', () => {
-    it.each`
-      input              | output
-      ${'some text'}     | ${'some text\n'}
-      ${'some text\n'}   | ${'some text\n'}
-      ${'some text\n\n'} | ${'some text\n\n'}
-      ${'some\n text'}   | ${'some\n text\n'}
-    `('adds a newline if it doesnt already exist for input: $input', ({ input, output }) => {
-      expect(textUtils.insertFinalNewline(input)).toBe(output);
-    });
-
-    it.each`
-      input                  | output
-      ${'some text'}         | ${'some text\r\n'}
-      ${'some text\r\n'}     | ${'some text\r\n'}
-      ${'some text\n'}       | ${'some text\n\r\n'}
-      ${'some text\r\n\r\n'} | ${'some text\r\n\r\n'}
-      ${'some\r\n text'}     | ${'some\r\n text\r\n'}
-    `('works with CRLF newline style; input: $input', ({ input, output }) => {
-      expect(textUtils.insertFinalNewline(input, '\r\n')).toBe(output);
+      expect(textUtils.isValidCommitHash(hash)).toBe(valid);
     });
   });
 
@@ -429,6 +501,16 @@ describe('text_utility', () => {
       expect(textUtils.escapeShellString("fix-'bug-behavior'")).toBe(
         "'fix-'\\''bug-behavior'\\'''",
       );
+    });
+  });
+
+  describe('escapeMarkdown', () => {
+    it('escapes the characters a Markdown renderer treats as syntax', () => {
+      expect(textUtils.escapeMarkdown('Foo**bar [x](y)')).toBe('Foo\\*\\*bar \\[x\\]\\(y\\)');
+    });
+
+    it('leaves plain text untouched', () => {
+      expect(textUtils.escapeMarkdown('plain name 123')).toBe('plain name 123');
     });
   });
 
@@ -498,12 +580,9 @@ describe('text_utility', () => {
       ${"Foo'Bar"}   | ${"Foo'Bar"}
       ${'Foo"Bar'}   | ${'Foo"Bar'}
       ${'Foo Bar'}   | ${'Foo Bar'}
-    `(
-      'returns string $outputValue when called with string $inputValue',
-      ({ inputValue, outputValue }) => {
-        expect(textUtils.stripQuotes(inputValue)).toBe(outputValue);
-      },
-    );
+    `('returns string $outputValue for the string $inputValue', ({ inputValue, outputValue }) => {
+      expect(textUtils.stripQuotes(inputValue)).toBe(outputValue);
+    });
   });
 
   describe('convertEachWordToTitleCase', () => {
@@ -515,27 +594,9 @@ describe('text_utility', () => {
       ${'FOO BAr'} | ${'Foo Bar'}
       ${'FOO BAR'} | ${'Foo Bar'}
       ${'fOO bar'} | ${'Foo Bar'}
-    `(
-      'returns string $outputValue when called with string $inputValue',
-      ({ inputValue, outputValue }) => {
-        expect(textUtils.convertEachWordToTitleCase(inputValue)).toBe(outputValue);
-      },
-    );
-  });
-
-  describe('uniquifyString', () => {
-    it.each`
-      inputStr            | inputArray                       | inputModifier | outputValue
-      ${'Foo Bar'}        | ${['Foo Bar']}                   | ${' (copy)'}  | ${'Foo Bar (copy)'}
-      ${'Foo Bar'}        | ${['Foo Bar', 'Foo Bar (copy)']} | ${' (copy)'}  | ${'Foo Bar (copy) (copy)'}
-      ${'Foo Bar (copy)'} | ${['Foo Bar (copy)']}            | ${' (copy)'}  | ${'Foo Bar (copy) (copy)'}
-      ${'Foo Bar'}        | ${['Foo']}                       | ${' (copy)'}  | ${'Foo Bar'}
-    `(
-      'returns string $outputValue when called with string $inputStr, $inputArray, $inputModifier',
-      ({ inputStr, inputArray, inputModifier, outputValue }) => {
-        expect(textUtils.uniquifyString(inputStr, inputArray, inputModifier)).toBe(outputValue);
-      },
-    );
+    `('returns string $outputValue for the string $inputValue', ({ inputValue, outputValue }) => {
+      expect(textUtils.convertEachWordToTitleCase(inputValue)).toBe(outputValue);
+    });
   });
 
   describe('sha256', () => {

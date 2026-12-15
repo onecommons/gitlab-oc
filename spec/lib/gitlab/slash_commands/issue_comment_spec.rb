@@ -40,6 +40,12 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
             expect(subject[:text]).to match('You are not allowed')
             expect(issue.reload.notes.count).to be_zero
           end
+
+          it 'does not count the command against the note creation rate limit' do
+            expect(Notes::CreateRateLimiter).not_to receive(:new)
+
+            subject
+          end
         end
       end
 
@@ -47,6 +53,14 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
         context 'when comment body exists' do
           it 'creates a new comment' do
             expect { subject }.to change { issue.notes.count }.by(1)
+          end
+
+          it 'creates it as a note the user did not send the request for' do
+            expect(Notes::CreateService).to receive(:new)
+              .with(project, user, hash_including(on_behalf_of_user: true))
+              .and_call_original
+
+            subject
           end
 
           it 'generates correct note link' do
@@ -72,6 +86,25 @@ RSpec.describe Gitlab::SlashCommands::IssueComment, feature_category: :team_plan
           it 'displays the errors' do
             expect(subject[:response_type]).to be(:ephemeral)
             expect(subject[:text]).to match("- Note can't be blank")
+          end
+        end
+
+        context 'when over the note creation rate limit' do
+          before do
+            rate_limiter = instance_double(Notes::CreateRateLimiter, throttled?: true)
+
+            allow(Notes::CreateRateLimiter).to receive(:new)
+              .with(author: user, project: project)
+              .and_return(rate_limiter)
+          end
+
+          it 'does not create a new comment' do
+            expect { subject }.not_to change { issue.notes.count }
+          end
+
+          it 'returns the rate limit error' do
+            expect(subject[:response_type]).to be(:ephemeral)
+            expect(subject[:text]).to eq('Comment limit reached. Wait a minute and try again.')
           end
         end
       end

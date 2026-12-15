@@ -177,7 +177,7 @@ RSpec.describe 'PipelineSchedulecreate', feature_category: :continuous_integrati
 
         let(:ref) { "#{Gitlab::Git::TAG_REF_PREFIX}asd" }
 
-        it do
+        it 'returns invalid cron and cron timezone errors' do
           post_graphql_mutation(mutation, current_user: current_user)
 
           expect(response).to have_gitlab_http_status(:success)
@@ -234,6 +234,30 @@ RSpec.describe 'PipelineSchedulecreate', feature_category: :continuous_integrati
             )
         end
       end
+    end
+  end
+
+  context 'when the pipeline schedule management rate limit is exceeded', :clean_gitlab_redis_rate_limiting,
+    :freeze_time do
+    before_all do
+      project.update!(ci_pipeline_variables_minimum_override_role: :developer)
+      project.add_developer(current_user)
+    end
+
+    before do
+      stub_application_setting(pipeline_schedule_management_limit_per_user: 1)
+    end
+
+    it 'surfaces the throttle in the mutation errors', :aggregate_failures do
+      post_graphql_mutation(mutation, current_user: current_user)
+      expect(graphql_mutation_response(:pipeline_schedule_create)['errors']).to be_empty
+
+      post_graphql_mutation(mutation, current_user: current_user)
+
+      expect(response).to have_gitlab_http_status(:success)
+      expect(graphql_mutation_response(:pipeline_schedule_create)['pipelineSchedule']).to be_nil
+      expect(graphql_mutation_response(:pipeline_schedule_create)['errors'])
+        .to contain_exactly(_('This endpoint has been requested too many times. Try again later.'))
     end
   end
 end

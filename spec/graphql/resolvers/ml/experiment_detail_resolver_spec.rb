@@ -44,6 +44,12 @@ RSpec.describe Resolvers::Ml::ExperimentDetailResolver, feature_category: :mlops
       it { is_expected.to be_nil }
     end
 
+    context 'when experiment is marked for deletion' do
+      let(:args) { { id: global_id_of(create(:ml_experiments, project: project, deleted_on: Time.current)) } }
+
+      it { is_expected.to be_nil }
+    end
+
     context 'when experiment does not exist' do
       let(:args) { { id: global_id_of(id: non_existing_record_id, model_name: 'Ml::Experiment') } }
 

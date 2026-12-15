@@ -68,6 +68,17 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
         expect(fork_of_project.squash_commit_template).to eq(project.squash_commit_template)
       end
 
+      context 'when the instance default differs from the source project setting' do
+        before do
+          project.update!(remove_source_branch_after_merge: true)
+          stub_application_setting(default_remove_source_branch_after_merge: false)
+        end
+
+        it 'uses the instance default for the fork' do
+          expect(fork_of_project.remove_source_branch_after_merge).to be(false)
+        end
+      end
+
       context 'when source project repository storage is disabled' do
         before do
           stub_application_setting(pick_repository_storage: 'storage_1')
@@ -464,6 +475,47 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
             expect(fork_of_project.pool_repository).to eq(pool_repository)
           end
         end
+
+        context 'when the source repository uses the MVCC reference backend' do
+          before do
+            allow(project.repository).to receive(:mvcc_reference_backend?).and_return(true)
+          end
+
+          it 'returns an error and does not fork' do
+            expect { response }.not_to change { Project.count }
+
+            is_expected.to be_error
+            expect(response.message).to include('MVCC reference backend')
+            expect(response.reason).to eq(:mvcc_reference_backend)
+          end
+        end
+
+        context 'when a non-root project is pending pool disconnection' do
+          let!(:pool_repository) { create(:pool_repository, source_project: root_project) }
+          let!(:root_project) { create(:project, :public, :repository, organization: project.organization) }
+          let!(:fork_network) { create(:fork_network, root_project: root_project) }
+
+          before do
+            create(:fork_network_member, project: project, fork_network: fork_network)
+            project.update_column(:pool_repository_id, pool_repository.id)
+            project.fork_network_member.destroy!
+            project.reload
+          end
+
+          it 'does not join the stale object pool', :aggregate_failures do
+            is_expected.to be_success
+            expect(fork_of_project.pool_repository).to be_nil
+          end
+
+          it 'does not reuse the former upstream pool for later forks', :aggregate_failures do
+            described_class.new(project, user, params.merge(path: 'first-unlinked-fork', name: 'First Unlinked Fork')).execute
+            project.reload
+            second_response = described_class.new(project, user, params.merge(path: 'second-unlinked-fork', name: 'Second Unlinked Fork')).execute
+
+            expect(second_response).to be_success
+            expect(second_response[:project].pool_repository).to be_nil
+          end
+        end
       end
 
       context 'when linking fork to an existing project' do
@@ -486,6 +538,32 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
             expect(service.execute(unlinked_fork)).to be_error
 
             expect(forked_from_project(unlinked_fork)).to be_nil
+          end
+        end
+
+        context 'when the repositories use different object formats' do
+          let_it_be(:sha256_project) do
+            create(:project, :public, :empty_repo, object_format: Repository::FORMAT_SHA256).tap do |p|
+              p.add_developer(user)
+            end
+          end
+
+          it 'does not create fork relation', :aggregate_failures do
+            response = service.execute(sha256_project)
+
+            expect(response).to be_error
+            expect(response.reason).to eq(:object_format_mismatch)
+            expect(response.message).to eq('Target project must use the same object format as source project: sha1')
+            expect(forked_from_project(sha256_project.reload)).to be_nil
+          end
+        end
+
+        context 'when the repositories use the same object format' do
+          let_it_be(:sha1_project) { create(:project, :public, :empty_repo).tap { |p| p.add_developer(user) } }
+
+          it 'creates fork relation' do
+            expect(service.execute(sha1_project)).to be_success
+            expect(forked_from_project(sha1_project.reload)).to eq(project)
           end
         end
 
@@ -545,7 +623,7 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
   describe '#valid_fork_targets' do
     subject { service.valid_fork_targets }
 
-    let(:finder_mock) { instance_double('ForkTargetsFinder', execute: ['finder_return_value']) }
+    let(:finder_mock) { instance_double(ForkTargetsFinder, execute: ['finder_return_value']) }
 
     before do
       allow(ForkTargetsFinder).to receive(:new).with(project, user).and_return(finder_mock)
@@ -578,16 +656,23 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
     let(:params) { {} }
 
     context 'when target is not passed' do
-      context 'when current user is an admin' do
+      context 'when current user is an admin in admin mode', :enable_admin_mode do
         let(:user) { build(:user, :admin) }
 
         it { is_expected.to be_truthy }
       end
 
+      context 'when current user is an admin not in admin mode' do
+        let(:user) { create(:admin) }
+        let(:params) { { namespace: create(:group) } }
+
+        it { is_expected.to be_falsey }
+      end
+
       context 'when current_user is not an admin' do
         let(:user) { create(:user) }
 
-        let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [user.namespace]) }
+        let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [user.namespace]) }
 
         before do
           allow(ForkTargetsFinder).to receive(:new).with(project, user).and_return(finder_mock)
@@ -612,10 +697,16 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
 
       let(:target) { create(:group) }
 
-      context 'when current user is an admin' do
+      context 'when current user is an admin in admin mode', :enable_admin_mode do
         let(:user) { build(:user, :admin) }
 
         it { is_expected.to be_truthy }
+      end
+
+      context 'when current user is an admin not in admin mode' do
+        let(:user) { create(:admin) }
+
+        it { is_expected.to be_falsey }
       end
 
       context 'when current user is not an admin' do
@@ -626,13 +717,13 @@ RSpec.describe Projects::ForkService, feature_category: :source_code_management 
         end
 
         context 'when target namespace is in valid fork targets' do
-          let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [target]) }
+          let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [target]) }
 
           it { is_expected.to be_truthy }
         end
 
         context 'when target namespace is not in valid fork targets' do
-          let(:finder_mock) { instance_double('ForkTargetsFinder', execute: [create(:group)]) }
+          let(:finder_mock) { instance_double(ForkTargetsFinder, execute: [create(:group)]) }
 
           it { is_expected.to be_falsey }
         end

@@ -1,8 +1,6 @@
 # frozen_string_literal: true
 
 class Packages::DependencyLink < ApplicationRecord
-  include EachBatch
-
   belongs_to :package, inverse_of: :dependency_links
   belongs_to :dependency, inverse_of: :dependency_links, class_name: 'Packages::Dependency'
   has_one :nuget_metadatum, inverse_of: :dependency_link, class_name: 'Packages::Nuget::DependencyLinkMetadatum'
@@ -14,8 +12,6 @@ class Packages::DependencyLink < ApplicationRecord
 
   enum :dependency_type, { dependencies: 1, devDependencies: 2, bundleDependencies: 3, peerDependencies: 4 }
 
-  scope :with_dependency_type, ->(dependency_type) { where(dependency_type: dependency_type) }
-  scope :includes_dependency, -> { includes(:dependency) }
   scope :for_package, ->(package) { where(package_id: package.id) }
   scope :for_packages, ->(packages) { where(package: packages) }
   scope :preload_dependency, -> { preload(:dependency) }

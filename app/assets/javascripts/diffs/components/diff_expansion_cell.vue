@@ -1,9 +1,9 @@
 <script>
-import { GlTooltipDirective, GlIcon, GlLoadingIcon } from '@gitlab/ui';
+import { GlIcon, GlLoadingIcon } from '@gitlab/ui';
 import { mapActions } from 'pinia';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { createAlert } from '~/alert';
-import { __, s__, sprintf } from '~/locale';
+import { __, s__ } from '~/locale';
 import { useLegacyDiffs } from '~/diffs/stores/legacy_diffs';
 import { UNFOLD_COUNT, INLINE_DIFF_LINES_KEY } from '../constants';
 import * as utils from '../store/utils';
@@ -15,8 +15,6 @@ const EXPAND_DOWN = 2;
 export default {
   name: 'DiffExpansionCell',
   i18n: {
-    showMore: sprintf(s__('Diffs|Show %{unfoldCount} lines'), { unfoldCount: UNFOLD_COUNT }),
-    showAll: s__('Diffs|Show all unchanged lines'),
     expandAllLines: __('Expand all lines'),
   },
   components: {
@@ -24,7 +22,6 @@ export default {
     GlLoadingIcon,
   },
   directives: {
-    GlTooltip: GlTooltipDirective,
     SafeHtml,
   },
   props: {

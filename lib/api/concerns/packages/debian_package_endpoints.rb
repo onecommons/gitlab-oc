@@ -100,7 +100,7 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/Release.gpg
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The Release file signature' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified Debian release file signature. This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -118,7 +118,7 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/Release
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The unsigned Release file' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified Debian distribution Release file. This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -137,7 +137,7 @@ module API
             # GET {projects|groups}/:id/packages/debian/dists/*distribution/InRelease
             # https://wiki.debian.org/DebianRepository/Format#A.22Release.22_files
             desc 'The signed Release file' do
-              detail 'This feature was introduced in GitLab 13.5'
+              detail 'Downloads a specified signed Debian distribution Release file. This feature was introduced in GitLab 13.5.'
               success code: 200
               failure [
                 { code: 400, message: 'Bad Request' },
@@ -166,7 +166,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/debian-installer/binary-:architecture/Packages
                 # https://wiki.debian.org/DebianRepository/Format#A.22Packages.22_Indices
                 desc 'The installer (udeb) binary files index' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified Debian Installer packages index. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
                     { code: 202 }
@@ -187,7 +187,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/debian-installer/binary-:architecture/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The installer (udeb) binary files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified Debian Installer packages index by hash. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
                     { code: 202 }
@@ -213,7 +213,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/source/Sources
                 # https://wiki.debian.org/DebianRepository/Format#A.22Sources.22_Indices
                 desc 'The source files index' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified source packages index. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
                     { code: 202 }
@@ -234,7 +234,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/source/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The source files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified source packages index by hash. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
                     { code: 202 }
@@ -264,7 +264,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/binary-:architecture/Packages
                 # https://wiki.debian.org/DebianRepository/Format#A.22Packages.22_Indices
                 desc 'The binary files index' do
-                  detail 'This feature was introduced in GitLab 13.5'
+                  detail 'Downloads a specified packages index. This feature was introduced in GitLab 13.5.'
                   success [
                     { code: 200 },
                     { code: 202 }
@@ -285,7 +285,7 @@ module API
                 # GET {projects|groups}/:id/packages/debian/dists/*distribution/:component/binary-:architecture/by-hash/SHA256/:file_sha256
                 # https://wiki.debian.org/DebianRepository/Format?action=show&redirect=RepositoryFormat#indices_acquisition_via_hashsums_.28by-hash.29
                 desc 'The binary files index by hash' do
-                  detail 'This feature was introduced in GitLab 15.4'
+                  detail 'Downloads a specified packages index by hash. This feature was introduced in GitLab 15.4.'
                   success [
                     { code: 200 },
                     { code: 202 }

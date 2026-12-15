@@ -21,7 +21,7 @@ import {
   REQUEST_DELETE_PACKAGE_VERSIONS_TRACKING_ACTION,
   GRAPHQL_PAGE_SIZE,
 } from '~/packages_and_registries/package_registry/constants';
-import getPackageVersionsQuery from '~/packages_and_registries/package_registry/graphql//queries/get_package_versions.query.graphql';
+import getPackageVersionsQuery from '~/packages_and_registries/package_registry/graphql/queries/get_package_versions.query.graphql';
 import {
   emptyPackageVersionsQuery,
   packageVersionsQuery,

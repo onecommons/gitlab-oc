@@ -19,7 +19,7 @@ By default Crowdin commits translations with `[skip ci]` in the commit
 message. This avoids an excessive number of pipelines from running.
 Before merging translations, make sure to trigger a pipeline to validate
 translations. Static analysis validates things Crowdin doesn't do. Create
-a new pipeline at <https://gitlab.com/gitlab-org/gitlab/pipelines/new>
+a new pipeline at <https://gitlab.com/gitlab-org/gitlab/-/pipelines/new>
 (requires the Developer role) for the `master-i18n` branch.
 
 The pipeline job validates translations with the [`PoLinter` class](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/i18n/po_linter.rb).
@@ -82,14 +82,14 @@ recreate it with the following steps:
 1. In **Select Branches for Translation**, select `master`.
 1. Ensure the **Service Branch Name** is `master-i18n`.
 
-## Manually update the translation levels
+## Translation levels
 
-There's no automated way to pull the translation levels from Crowdin, to display
-this information in the language selection dropdown list. Therefore, the translation
-levels are hard-coded in the `TRANSLATION_LEVELS` constant in [`i18n.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/i18n.rb),
-and must be regularly updated.
+The translation level of a language is its approval progress in Crowdin, as a
+percentage. The levels are stored in
+[`data/translation_levels.yml`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/data/translation_levels.yml).
+Languages below `MINIMUM_TRANSLATION_LEVEL` in `lib/gitlab/i18n.rb` are not available
+in the language selection dropdown list.
 
-To update the translation levels:
-
-1. Get the translation levels (percentage of approved words) from [Crowdin](https://crowdin.com/project/gitlab-ee/settings#translations).
-1. Update the hard-coded translation levels in [`i18n.rb`](https://gitlab.com/gitlab-org/gitlab/-/blob/master/lib/gitlab/i18n.rb#L40).
+The daily download job in [crowdin-translation-sync](https://gitlab.com/gitlab-org/frontend/crowdin-translation-sync)
+gets the levels from Crowdin and writes them to `data/translation_levels.yml`, in the
+same merge request as the translations.

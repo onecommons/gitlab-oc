@@ -5,7 +5,7 @@ For customization options, see .ai/README.md.
 
 ## Local Overrides
 
-Read @CLAUDE.local.md
+Read @AGENTS.local.md
 
 ## Context Loading
 
@@ -22,10 +22,15 @@ Load the following instruction files based on your current task:
 
 These apply to every task without needing a trigger:
 
-- **Minimal fix** — apply the smallest change that solves the problem; do not expand scope across layers unless each layer is genuinely load-bearing
+- **Minimal fix** — apply the smallest change that fixes the root cause rather than the symptom; no refactors, cleanups, or unrelated improvements, and no edits outside the repo you were pointed at — if the real fix requires either, say so and explain why instead of doing it silently.
 - **Security fixes** — treat an issue as requiring a special security fix when the issue is confidential, has the `~security` label, and does NOT have the `~security-fix-in-public` label. When all three hold, DO NOT push to `gitlab-org/gitlab` (or any canonical repo); follow .ai/security-fixes.md
 - **Comment discipline** — cap comments at 1-3 lines and only add one when the why is non-obvious, like an invariant, a gotcha, or a tradeoff; delete comments that just restate the code, by default, not only when asked to trim
-- **Prose via subagent** — on a high-capability model, write human-facing prose (comments, MR/issue text, docs) via a mid-tier model subagent instead of typing it inline, since high-capability models tend to produce dense, jargon-heavy prose; brief it with the facts and constraints, then check its output for accuracy; on a mid-tier model, just write it directly
+- **Prose clarity** — write human-facing prose (comments, MR/issue text, docs) directly in the current session. Use concise, plain language and check facts before presenting it.
+- **Skip CI while work is in progress** — when you open an MR for commits you expect to keep changing before review, open it as a Draft with `[skip ci]` in the title. A full MR pipeline costs roughly 600 jobs across 6 pipelines. When the commits are ready for review, open the MR as ready, without `[skip ci]`. To move a Draft to ready, remove `[skip ci]` from the title, then start a pipeline. Editing the title alone starts no pipeline.
+
+## AI-authored GitLab comments
+
+- **Point first, justification collapsed** — state the concise point first and put any justification (reasoning, evidence) in a `<details>` block so readers can skip it. Omit the justification block when there is nothing to justify.
 
 ## Project Notes
 
@@ -33,6 +38,7 @@ These apply to every task without needing a trigger:
 - GitLab has extensive CI/CD pipelines; be patient with pipeline results
 - Danger bot will comment on MRs with warnings; these are often non-blocking
 - This repository is very large; use targeted searches and glob patterns
+- When looking for `Gitlab::*` constants or shared RSpec helpers, include `gems/` in your search. For example, `Gitlab::Json` is in `gems/gitlab-utils/lib/`, and `expect_next_found_instance_of` is in `gems/gitlab-rspec/lib/`.
 
 ## Fix Pipeline
 
@@ -45,7 +51,7 @@ Skip the failing job whose name equals `danger-review`. Do not fetch its logs or
 When opening a merge request as part of the Fix Pipeline flow (the title contains `[FixPipeline]`), apply labels based on the source of the run. The `<fix_pipeline_source>` block in your instructions contains exactly one of `merge_request`, `default_branch`, or `branch` — use it to determine which case applies.
 
 - **`merge_request`**: apply `pipeline::tier-1`. This runs the cheaper tier-1 pipeline instead of the full default pipeline.
-- **`default_branch`**: apply both `pipeline::expedited` and `master:broken`. The expedited label fast-tracks the fix through CI by skipping non-essential jobs; the master:broken label marks the MR as a broken-master fix. Do not apply `pipeline::tier-1` in this case.
+- **`default_branch`**: apply `pipeline::expedited` and `ci-health:fix` (or `ci-health:fix-foss` when the broken pipeline is GitLab FOSS `master`). The expedited label fast-tracks the fix through CI by skipping non-essential jobs; the ci-health:fix label marks the MR as a broken-master fix and announces it in the `#ci-health-incidents` Slack channel. Do not apply `pipeline::tier-1` in this case.
 - **`branch`**: apply `pipeline::tier-1`. Same treatment as the `merge_request` case — a fix MR for a non-default branch pipeline failure with no originating MR.
 
 ### Known failures and CI health context

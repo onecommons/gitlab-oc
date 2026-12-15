@@ -224,6 +224,20 @@ describe('Notes Store mutations', () => {
       expect(store.discussions).toHaveLength(3);
     });
 
+    it('puts a newest-first batch before the existing discussions in oldest-first order', () => {
+      discussionsStore.discussions = [{ id: 'newest', notes: [] }];
+
+      store[types.ADD_OR_UPDATE_DISCUSSIONS](
+        [
+          { id: 'newer', notes: [] },
+          { id: 'oldest', notes: [] },
+        ],
+        { prepend: true },
+      );
+
+      expect(store.discussions.map(({ id }) => id)).toEqual(['oldest', 'newer', 'newest']);
+    });
+
     it('adds truncated_diff_lines if discussion is a diffFile', () => {
       discussionsStore.discussions = [];
 
@@ -327,6 +341,34 @@ describe('Notes Store mutations', () => {
       store[types.TOGGLE_AWARD](data);
 
       expect(store.discussions[0].award_emoji).toHaveLength(2);
+    });
+
+    it("should drop the user's other tones of the emoji when a tone is added with the preference on", () => {
+      window.gon.emoji_skin_tone = 'medium';
+      const tonedNote = {
+        ...note,
+        award_emoji: [
+          { name: 'bath_tone3', user: { id: 1, name: 'Administrator', username: 'root' } },
+          { name: 'bath_tone3', user: { id: 2, name: 'Other', username: 'other' } },
+          { name: 'baseball', user: { id: 1, name: 'Administrator', username: 'root' } },
+        ],
+      };
+      discussionsStore.discussions = [tonedNote];
+      store.$patch({
+        userData: {
+          id: 1,
+          name: 'Administrator',
+          username: 'root',
+        },
+      });
+
+      store[types.TOGGLE_AWARD]({ note: tonedNote, awardName: 'bath_tone1' });
+
+      expect(store.discussions[0].award_emoji.map(({ name, user }) => [name, user.id])).toEqual([
+        ['bath_tone3', 2],
+        ['baseball', 1],
+        ['bath_tone1', 1],
+      ]);
     });
   });
 

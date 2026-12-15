@@ -25,7 +25,7 @@ RSpec.describe GitlabSchema.types['CurrentUserTodos'] do
     let_it_be(:todo_e) { create(:todo, :pending, user: user, project: project, target: merge_request) }
 
     let(:object_type) do
-      fresh_object_type('HasTodos').tap { _1.implements(Types::CurrentUserTodos) }
+      fresh_object_type('HasTodos').tap { |type| type.implements(Types::CurrentUserTodos) }
     end
 
     let(:id_enum) do
@@ -207,6 +207,50 @@ RSpec.describe GitlabSchema.types['CurrentUserTodos'] do
       expect(result.dig('data', 'c', 'todos', 'nodes')).to contain_exactly(
         a_graphql_entity_for(todo_e)
       )
+    end
+
+    context 'when the noteId argument is given' do
+      let_it_be(:note) { create(:note, project: project, noteable: issue_a) }
+      let_it_be(:note_todo) { create(:todo, :pending, user: user, project: project, target: issue_a, note: note) }
+
+      let_it_be(:mr_note) { create(:note, project: project, noteable: merge_request) }
+      let_it_be(:mr_note_todo) do
+        create(:todo, :pending, user: user, project: project, target: merge_request, note: mr_note)
+      end
+
+      let(:with_note_id_argument) do
+        <<-GQL
+        query {
+          a: issue(id: A) {
+            todos: currentUserTodos(noteId: "#{note.to_global_id}") { nodes { id } }
+          }
+          b: issue(id: A) {
+            ... todos
+          }
+          c: mr {
+            todos: currentUserTodos(noteId: "#{mr_note.to_global_id}") { nodes { id } }
+          }
+        }
+
+        #{todo_fragment}
+        GQL
+      end
+
+      it 'returns only the to-do items for the comment' do
+        result = execute_query(query_type, raise_on_error: true, graphql: with_note_id_argument).to_h
+
+        expect(result.dig('data', 'a', 'todos', 'nodes')).to contain_exactly(
+          a_graphql_entity_for(note_todo)
+        )
+        expect(result.dig('data', 'b', 'todos', 'nodes')).to contain_exactly(
+          a_graphql_entity_for(todo_a),
+          a_graphql_entity_for(todo_b),
+          a_graphql_entity_for(note_todo)
+        )
+        expect(result.dig('data', 'c', 'todos', 'nodes')).to contain_exactly(
+          a_graphql_entity_for(mr_note_todo)
+        )
+      end
     end
   end
 end

@@ -49,6 +49,41 @@ RSpec.describe Gitlab::Git::Conflict::File, feature_category: :source_code_manag
     end
   end
 
+  describe '#resolve_lines' do
+    let(:raw_content) do
+      <<~CONTENT.chomp
+        before
+        <<<<<<< foo
+        ours
+        =======
+        theirs
+        >>>>>>> foo
+        after
+      CONTENT
+    end
+
+    let(:conflict_file) { described_class.new(nil, nil, conflict, raw_content) }
+    let(:conflict_line) { conflict_file.lines.find { |line| line[:type] } }
+    let(:section_id) { conflict_file.line_code(conflict_line) }
+
+    it 'keeps only the new lines and lines without a type for the head resolution' do
+      resolved = conflict_file.resolve_lines(section_id => 'head')
+
+      expect(resolved.pluck(:full_line)).to eq(%w[before ours after])
+    end
+
+    it 'keeps only the old lines and lines without a type for the origin resolution' do
+      resolved = conflict_file.resolve_lines(section_id => 'origin')
+
+      expect(resolved.pluck(:full_line)).to eq(%w[before theirs after])
+    end
+
+    it 'raises ResolutionError when the resolution for a section is missing' do
+      expect { conflict_file.resolve_lines({}) }
+        .to raise_error(Gitlab::Git::Conflict::Resolver::ResolutionError, /Missing resolution for section ID/)
+    end
+  end
+
   describe '#path' do
     it 'returns our_path' do
       expect(valid_content.path).to eq(conflict[:ours][:path])

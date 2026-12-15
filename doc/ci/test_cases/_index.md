@@ -1,7 +1,7 @@
 ---
 stage: Plan
-group: Product Planning
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+group: Portfolio Planning
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Test cases in GitLab can help your teams create testing scenarios in their existing development platform.
 title: Test cases
 ---
@@ -45,11 +45,11 @@ Prerequisites:
 
 To create a test case in a GitLab project:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Test cases**.
-1. Select **New test case**. You are taken to the new test case form. Here you can enter
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Test cases" >}}.
+1. Select {{< ui text="TestCases|New test case" >}}. You are taken to the new test case form. Here you can enter
    the new case's title, [description](../../user/markdown.md), attach a file, and assign [labels](../../user/project/labels.md).
-1. Select **Submit test case**. You are taken to view the new test case.
+1. Select {{< ui text="TestCases|Submit test case" >}}. You are taken to view the new test case.
 
 ## View a test case
 
@@ -64,8 +64,8 @@ Prerequisites:
 
 To view a test case:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Test cases**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Test cases" >}}.
 1. Select the title of the test case you want to view. You are taken to the test case page.
 
 ![A test case page that shows the title, description, labels, and sidebar options.](img/test_case_show_v13_10.png)
@@ -89,9 +89,9 @@ Prerequisites:
 To edit a test case:
 
 1. [View a test case](#view-a-test-case).
-1. In the upper-right corner, select **Edit**.
+1. In the upper-right corner, select {{< ui text="Edit" >}}.
 1. Edit the test case's title or description.
-1. Select **Save changes**.
+1. Select {{< ui text="Save changes" >}}.
 
 ## Make a test case confidential
 
@@ -109,8 +109,8 @@ Prerequisites:
 
 To make a test case confidential:
 
-- When you [create a test case](#create-a-test-case): under **Confidentiality**, select the **This test case is confidential** checkbox.
-- When you [edit a test case](#edit-a-test-case): in the right sidebar, next to **Confidentiality**, select **Edit**, then select **Turn on**.
+- When you [create a test case](#create-a-test-case): under {{< ui text="Confidentiality" >}}, select the checkbox.
+- When you [edit a test case](#edit-a-test-case): in the right sidebar, next to {{< ui text="Confidentiality" >}}, select {{< ui text="Edit" >}}, then select {{< ui text="Turn on" >}}.
 
 You can also use the [`/confidential` quick action](../../user/project/quick_actions.md#confidential) when both creating a new test case
 or editing an existing one.
@@ -129,13 +129,13 @@ Prerequisites:
 
 - You must have the Planner, Reporter, Developer, Maintainer, or Owner role.
 
-To archive a test case, on the test case's page, select **Archive test case**.
+To archive a test case, on the test case's page, select {{< ui text="Archive" >}}.
 
 To view archived test cases:
 
-1. In the top bar, select **Search or go to** and find your project.
-1. In the left sidebar, select **Build** > **Test cases**.
-1. Select **Archived**.
+1. In the top bar, select {{< ui text="Search or go to" >}} and find your project.
+1. In the left sidebar, select {{< ui text="Navigation|Build" >}} > {{< ui text="Test cases" >}}.
+1. Select {{< ui text="Archived" >}}.
 
 ## Reopen an archived test case
 
@@ -154,4 +154,4 @@ Prerequisites:
 To reopen an archived test case:
 
 1. [View a test case](#view-a-test-case).
-1. Select **Reopen test case**.
+1. Select {{< ui text="Reopen" >}}.

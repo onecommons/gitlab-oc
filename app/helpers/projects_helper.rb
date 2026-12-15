@@ -95,8 +95,7 @@ module ProjectsHelper
         author_html,
         user_path(author),
         class: inject_classes,
-        title: title,
-        data: { container: 'body' }
+        title: title
       ).html_safe
     end
   end
@@ -112,15 +111,7 @@ module ProjectsHelper
       push_to_schema_breadcrumb(name, url)
     end
 
-    push_to_schema_breadcrumb(simple_sanitize(project.name), project_path(project), project.try(:avatar_url))
-  end
-
-  def remove_project_message
-    format(
-      _("Deleting a project places it into a read-only state until %{date}, " \
-        "at which point the project will be permanently deleted. Are you ABSOLUTELY sure?"),
-      date: permanent_deletion_date_formatted(Date.current)
-    )
+    push_to_schema_breadcrumb(project.name, project_path(project), project.try(:avatar_url))
   end
 
   def link_to_namespace_change_doc
@@ -474,8 +465,7 @@ module ProjectsHelper
       environmentsHelpPath: help_page_path('ci/environments/_index.md'),
       featureFlagsHelpPath: help_page_path('operations/feature_flags.md'),
       releasesHelpPath: help_page_path('user/project/releases/_index.md'),
-      infrastructureHelpPath: help_page_path('user/infrastructure/_index.md'),
-      groupPathRegex: JsRegex.new(Gitlab::PathRegex::FULL_NAMESPACE_FORMAT_REGEX).source
+      infrastructureHelpPath: help_page_path('user/infrastructure/_index.md')
     }
   end
 
@@ -558,18 +548,12 @@ module ProjectsHelper
     notification_attributes = notification_data_attributes(project) || {}
     star_count_attributes = star_count_data_attributes(project)
     admin_path = admin_project_path(project) if current_user&.can_admin_all_resources?
-    cicd_catalog_path = explore_catalog_path(project.catalog_resource) if project.catalog_resource
 
     {
       admin_path: admin_path,
       can_read_project: can?(current_user, :read_project, project).to_s,
-      cicd_catalog_path: cicd_catalog_path,
       is_project_empty: project.empty_repo?.to_s,
-      is_project_marked_for_deletion: project.self_deletion_scheduled?.to_s,
-      project_avatar: project.avatar_url,
-      project_name: project.name,
       project_id: project.id,
-      project_visibility_level: Gitlab::VisibilityLevel.string_level(project.visibility_level),
       project_full_path: project.full_path
     }.merge(
       dropdown_attributes,
@@ -589,11 +573,22 @@ module ProjectsHelper
     project.persisted? && can?(current_user, :archive_project, project)
   end
 
+  # For people who can't push to the default branch of an empty repository
+  def empty_repository_first_files_description(project)
+    return _('Files cannot be added while this project is read-only.') if empty_repository_read_only?(project)
+
+    link = link_to(_('Who can add the first files?'),
+      help_page_path('user/project/repository/branches/default.md', anchor: 'protect-initial-default-branches'),
+      target: '_blank', rel: 'noopener noreferrer', class: 'gl-link-inline')
+
+    safe_join([empty_repository_first_files_message(project), link], ' ')
+  end
+
   def show_dormant_project_deletion_banner?(project)
     return false unless project
     return false unless delete_dormant_projects?
 
-    project.persisted? && project.dormant?
+    project.persisted? && ::Projects::Dormancy.new(project).dormant?
   end
 
   def dormant_project_deletion_date(project)
@@ -661,7 +656,7 @@ module ProjectsHelper
   end
 
   def can_push_code?
-    current_user&.can?(:push_code, @project)
+    Ability.allowed?(current_user, :push_code, @project)
   end
 
   def can_admin_associated_clusters?(project)
@@ -678,7 +673,7 @@ module ProjectsHelper
       'has-tooltip gl-border-0 gl-bg-transparent gl-p-0 gl-leading-0 gl-text-inherit',
       css_class
     ].compact.join(' ')
-    data = { container: 'body', placement: 'top' }
+    data = { placement: 'top' }
 
     content_tag(
       :button,
@@ -728,7 +723,7 @@ module ProjectsHelper
       resource_type: 'project',
       resource_id: project.id,
       resource_path: project_path(project),
-      marked_for_deletion: project.scheduled_for_deletion_in_hierarchy_chain?.to_s,
+      marked_for_deletion: project.deletion_in_progress_or_scheduled_in_hierarchy_chain?.to_s,
       help_path: help_page_path('user/project/working_with_projects.md', anchor: 'archive-a-project')
     }
   end
@@ -747,7 +742,37 @@ module ProjectsHelper
     project.self_or_ancestors_archived?
   end
 
+  def show_no_code_access_info?(project)
+    return false unless current_user
+    return false if project.repository_access_level == ProjectFeature::DISABLED
+    return false if project.empty_repo?
+
+    !can?(current_user, :read_code, project)
+  end
+
+  def show_no_wiki_access_info?(project)
+    return false unless current_user
+    return false if project.wiki_access_level == ProjectFeature::DISABLED
+    return false if can?(current_user, :read_wiki, project)
+
+    project.wiki_repository_exists?
+  end
+
   private
+
+  def empty_repository_read_only?(project)
+    show_archived_banner?(project) || deletion_in_progress_or_scheduled_in_hierarchy_chain?(project)
+  end
+
+  def empty_repository_first_files_message(project)
+    protection = Gitlab::Access::DefaultBranchProtection.new(project.namespace.default_branch_protection_settings)
+
+    if protection.can_initial_push?(Gitlab::Access::DEVELOPER)
+      _('Files appear here after someone with the Developer, Maintainer, or Owner role adds them.')
+    else
+      _('Files appear here after someone with the Maintainer or Owner role adds them.')
+    end
+  end
 
   def issues_help_page_path(project)
     help_page_path('user/work_items/_index.md')
@@ -783,12 +808,6 @@ module ProjectsHelper
     namespace.can_push_initial_commit?(current_user)
   end
 
-  # This function is here to solve rubocop error of line too long.
-  # Need to remove in the cleanup of the security manager feature flag.
-  def localized_security_manager_role_name
-    (::Gitlab::Security::SecurityManagerConfig.enabled? ? _('Security Manager') : nil)
-  end
-
   def localized_access_names
     {
       Gitlab::Access::NO_ACCESS => _('No access'),
@@ -796,11 +815,11 @@ module ProjectsHelper
       Gitlab::Access::GUEST => _('Guest'),
       Gitlab::Access::PLANNER => _('Planner'),
       Gitlab::Access::REPORTER => _('Reporter'),
-      Gitlab::Access::SECURITY_MANAGER => localized_security_manager_role_name,
+      Gitlab::Access::SECURITY_MANAGER => _('Security Manager'),
       Gitlab::Access::DEVELOPER => _('Developer'),
       Gitlab::Access::MAINTAINER => _('Maintainer'),
       Gitlab::Access::OWNER => _('Owner')
-    }.compact
+    }
   end
 
   def configure_oauth_import_message(provider, help_url)
@@ -1017,27 +1036,37 @@ module ProjectsHelper
 
   def gitlab_duo_settings_data(project)
     {
-      duo_availability_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_availability_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_features_enabled,
         project,
         method(:edit_group_path)
       ),
-      duo_remote_flows_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_remote_flows_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_remote_flows_enabled,
         project,
         method(:edit_group_path)
       ),
-      duo_foundational_flows_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_foundational_flows_cascading_settings: project_cascading_namespace_settings_popover_data(
         :duo_foundational_flows_enabled,
         project,
         method(:edit_group_path)
       ),
-      tool_approval_for_session_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_scheduled_triggers_cascading_settings: project_cascading_namespace_settings_popover_data(
+        :duo_scheduled_triggers_enabled,
+        project,
+        method(:edit_group_path)
+      ),
+      tool_approval_for_session_cascading_settings: project_cascading_namespace_settings_popover_data(
         :tool_approval_for_session_enabled,
         project,
         method(:edit_group_path)
       ),
-      ai_audit_events_storage_cascading_settings: project_cascading_namespace_settings_tooltip_data(
+      duo_auto_mode_cascading_settings: project_cascading_namespace_settings_popover_data(
+        :duo_auto_mode_enabled,
+        project,
+        method(:edit_group_path)
+      ),
+      ai_audit_events_storage_cascading_settings: project_cascading_namespace_settings_popover_data(
         :ai_audit_events_storage_enabled,
         project,
         method(:edit_group_path)

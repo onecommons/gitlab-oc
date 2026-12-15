@@ -6,7 +6,7 @@ import ValueStreamFilters from './value_stream_filters.vue';
 
 export default {
   component: ValueStreamFilters,
-  title: 'ee/analytics/cycle_analytics/components/value_stream_filters',
+  title: 'analytics/cycle_analytics/components/value_stream_filters',
   decorators: [withVuexStore],
 };
 

@@ -6,7 +6,7 @@ import { mountExtended } from 'helpers/vue_test_utils_helper';
 import IncidentTimelineEventItem from '~/issues/show/components/incidents/timeline_events_item.vue';
 import { mockEvents } from './mock_data';
 
-describe('IncidentTimelineEventList', () => {
+describe('IncidentTimelineEventItem', () => {
   let wrapper;
 
   const mountComponent = ({ propsData, provide, mockEvent = mockEvents[0] } = {}) => {
@@ -20,6 +20,7 @@ describe('IncidentTimelineEventList', () => {
       },
       provide: {
         canUpdateTimelineEvent: false,
+        canDeleteTimelineEvent: false,
         ...provide,
       },
     });
@@ -96,7 +97,7 @@ describe('IncidentTimelineEventList', () => {
         };
 
         mountComponent({
-          provide: { canUpdateTimelineEvent: true },
+          provide: { canUpdateTimelineEvent: true, canDeleteTimelineEvent: true },
           mockEvent: systemGeneratedMockEvent,
         });
 
@@ -104,15 +105,24 @@ describe('IncidentTimelineEventList', () => {
         expect(findEditButton().exists()).toBe(false);
       });
 
-      it('shows dropdown and delete item when user has update permission', () => {
+      it('shows only the edit item when user can update but not delete', () => {
         mountComponent({ provide: { canUpdateTimelineEvent: true } });
 
         expect(findGlDropdown().exists()).toBe(true);
+        expect(findEditButton().exists()).toBe(true);
+        expect(findDeleteButton().exists()).toBe(false);
+      });
+
+      it('shows only the delete item when user can delete but not update', () => {
+        mountComponent({ provide: { canDeleteTimelineEvent: true } });
+
+        expect(findGlDropdown().exists()).toBe(true);
+        expect(findEditButton().exists()).toBe(false);
         expect(findDeleteButton().exists()).toBe(true);
       });
 
       it('triggers a delete when the delete button is clicked', async () => {
-        mountComponent({ provide: { canUpdateTimelineEvent: true } });
+        mountComponent({ provide: { canDeleteTimelineEvent: true } });
 
         findDeleteButton().trigger('click');
 

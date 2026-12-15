@@ -7,7 +7,7 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
 
   let_it_be(:project) { create(:project, :small_repo) }
   let(:storage_name) { project.repository_storage }
-  let(:relative_path) { project.disk_path + '.git' }
+  let(:relative_path) { "#{project.disk_path}.git" }
   let(:client) { described_class.new(project.repository) }
 
   describe '#exists?' do
@@ -105,30 +105,6 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
     end
   end
 
-  describe '#migrate_reference_backend' do
-    it 'sends a migrate_reference_backend message with reftable target' do
-      expect_any_instance_of(Gitaly::RepositoryService::Stub)
-        .to receive(:migrate_reference_backend)
-              .with(gitaly_request_with_params(
-                target_reference_backend: :REFERENCE_BACKEND_REFTABLE
-              ), kind_of(Hash))
-              .and_return(instance_double(GRPC::ActiveCall::Operation, execute: nil, trailing_metadata: {}))
-
-      client.migrate_reference_backend(to_reftable: true)
-    end
-
-    it 'sends a migrate_reference_backend message with files target' do
-      expect_any_instance_of(Gitaly::RepositoryService::Stub)
-        .to receive(:migrate_reference_backend)
-              .with(gitaly_request_with_params(
-                target_reference_backend: :REFERENCE_BACKEND_FILES
-              ), kind_of(Hash))
-              .and_return(instance_double(GRPC::ActiveCall::Operation, execute: nil, trailing_metadata: {}))
-
-      client.migrate_reference_backend(to_reftable: false)
-    end
-  end
-
   describe '#info_attributes' do
     it 'reads the info attributes' do
       expect_any_instance_of(Gitaly::RepositoryService::Stub)
@@ -148,6 +124,32 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
         .and_return(instance_double(GRPC::ActiveCall::Operation, execute: double(value: true), trailing_metadata: {}))
 
       expect(client.has_local_branches?).to be(true)
+    end
+  end
+
+  describe '#find_merge_base', :request_store do
+    let(:sha) { project.repository.commit.id }
+
+    def expect_find_merge_base_timeout(timeout)
+      expect(client).to receive(:gitaly_client_call)
+        .with(storage_name, :repository_service, :find_merge_base, kind_of(Gitaly::FindMergeBaseRequest), timeout: timeout)
+        .and_call_original
+    end
+
+    it 'uses the fast timeout' do
+      expect_find_merge_base_timeout(Gitlab::GitalyClient.fast_timeout)
+
+      expect(client.find_merge_base(sha, sha)).to eq(sha)
+    end
+
+    context 'when slow merge base is allowed' do
+      it 'uses the default timeout' do
+        expect_find_merge_base_timeout(Gitlab::GitalyClient.default_timeout)
+
+        Gitlab::GitalyClient.allow_slow_merge_base do
+          expect(client.find_merge_base(sha, sha)).to eq(sha)
+        end
+      end
     end
   end
 
@@ -297,7 +299,7 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
           )
         end
 
-        it do
+        it 'sends only the applicable SSH key and known hosts in the fetch_remote request' do
           expected_request = gitaly_request_with_params({
             remote_params: Gitaly::Remote.new(
               url: url,
@@ -437,6 +439,74 @@ RSpec.describe Gitlab::GitalyClient::RepositoryService, feature_category: :gital
       let(:ref) { 'ref-ñéüçæøß-val' }
 
       it_behaves_like 'a search for files by regexp'
+    end
+
+    describe 'timeout' do
+      let(:ref) { 'master' }
+
+      it 'uses the fast timeout by default' do
+        expect(client).to receive(:gitaly_client_call)
+          .with(anything, :repository_service, :search_files_by_name, anything, timeout: Gitlab::GitalyClient.fast_timeout)
+          .and_call_original
+
+        result
+      end
+
+      context 'when a timeout is given' do
+        subject(:result) { client.search_files_by_regexp(ref, '.*', timeout: 123) }
+
+        it 'uses the given timeout' do
+          expect(client).to receive(:gitaly_client_call)
+            .with(anything, :repository_service, :search_files_by_name, anything, timeout: 123)
+            .and_call_original
+
+          result
+        end
+      end
+    end
+  end
+
+  describe '#search_files_by_content' do
+    let(:messages) do
+      [
+        Gitaly::SearchFilesByContentResponse.new(match_data: "master:a.rb\x001\x00foo\n"),
+        Gitaly::SearchFilesByContentResponse.new(match_data: "master:a.rb\x002\x00bar\n", end_of_match: true),
+        Gitaly::SearchFilesByContentResponse.new(match_data: "master:b.rb\x001\x00foo\n", end_of_match: true)
+      ]
+    end
+
+    def expect_request(**fields)
+      expect(client).to receive(:gitaly_client_call).with(
+        storage_name, :repository_service, :search_files_by_content,
+        an_object_having_attributes(ref: 'master', query: 'foo', **fields),
+        timeout: Gitlab::GitalyClient.default_timeout
+      ).and_return(messages)
+    end
+
+    it 'sends no limits by default and joins the chunks of each match' do
+      expect_request(limit: 0, max_match_bytes: 0, pathspecs: [])
+
+      expect(client.search_files_by_content('master', 'foo')).to eq(
+        ["master:a.rb\x001\x00foo\nmaster:a.rb\x002\x00bar\n", "master:b.rb\x001\x00foo\n"]
+      )
+    end
+
+    it 'stops reading at the limit without sending it to Gitaly' do
+      expect_request(limit: 0, max_match_bytes: 0, pathspecs: [])
+
+      expect(client.search_files_by_content('master', 'foo', { limit: 1 })).to eq(
+        ["master:a.rb\x001\x00foo\nmaster:a.rb\x002\x00bar\n"]
+      )
+    end
+
+    it 'sends the Gitaly limits' do
+      expect_request(limit: 1, max_match_bytes: 100, pathspecs: [':(icase)*.rb'])
+
+      result = client.search_files_by_content(
+        'master', 'foo', { limit: 1, gitaly_limit: 1, max_match_bytes: 100, pathspecs: [':(icase)*.rb'] }
+      )
+
+      expect(result).to eq(["master:a.rb\x001\x00foo\nmaster:a.rb\x002\x00bar\n"])
     end
   end
 

@@ -20,6 +20,7 @@ module Ci
     def execute(ref)
       # "ref" is not a enough for a cache key because the name is static but that branch can be changed any time
       sha = project.commit(ref).try(:sha)
+      raise_rate_limited_error! if new_cache_entry_limited?(sha, ref)
 
       with_reactive_cache(sha, ref) { |result| result }
     end
@@ -43,6 +44,19 @@ module Ci
     end
 
     private
+
+    def new_cache_entry_limited?(sha, ref)
+      return false if within_reactive_cache_lifetime?(sha, ref)
+
+      ::Gitlab::ApplicationRateLimiter.throttled?(:ci_config_cache_entries_per_user, scope: { user: current_user })
+    end
+
+    def raise_rate_limited_error!
+      raise ::RateLimitedService::RateLimitedError.new(
+        key: :ci_config_cache_entries_per_user,
+        rate_limiter: ::Gitlab::ApplicationRateLimiter
+      )
+    end
 
     def build_ci_config(sha, ref, config)
       Gitlab::Ci::Config.new(

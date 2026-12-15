@@ -41,7 +41,7 @@ RSpec.describe Resolvers::Terraform::StatesResolver.single do
     describe 'name' do
       let(:argument) { 'name' }
 
-      it do
+      it 'is a required String argument with a description' do
         expect(subject).to be_present
         expect(subject.type).to be_kind_of GraphQL::Schema::NonNull
         expect(subject.type.unwrap).to eq GraphQL::Types::String

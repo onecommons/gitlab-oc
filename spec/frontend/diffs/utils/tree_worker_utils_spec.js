@@ -246,6 +246,20 @@ describe('~/diffs/utils/tree_worker_utils', () => {
     });
   });
 
+  describe('conflictType attribute', () => {
+    it('maps conflict_type onto blob entries', () => {
+      const { tree } = generateTreeList([
+        { new_path: 'conflicted.rb', file_hash: 'a', conflict_type: 'both_modified' },
+        { new_path: 'clean.rb', file_hash: 'b' },
+      ]);
+
+      expect(tree.map(({ name, conflictType }) => ({ name, conflictType }))).toEqual([
+        { name: 'conflicted.rb', conflictType: 'both_modified' },
+        { name: 'clean.rb', conflictType: undefined },
+      ]);
+    });
+  });
+
   describe('href attribute', () => {
     it('includes href in blob entries when provided', () => {
       const filesWithHref = [

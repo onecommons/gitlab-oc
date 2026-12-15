@@ -11,6 +11,7 @@ import {
 } from '@gitlab/ui';
 import SecretManagerSettings from 'ee_component/pages/projects/shared/permissions/secrets_manager/secrets_manager_settings.vue';
 import ConfirmDanger from '~/vue_shared/components/confirm_danger/confirm_danger.vue';
+import PolicyEnforcedSetting from '~/vue_shared/components/settings/policy_enforced_setting.vue';
 import settingsMixin from 'ee_else_ce/pages/projects/shared/permissions/mixins/settings_pannel_mixin';
 import { __, s__ } from '~/locale';
 import {
@@ -18,6 +19,7 @@ import {
   VISIBILITY_LEVEL_INTERNAL_INTEGER,
   VISIBILITY_LEVEL_PUBLIC_INTEGER,
 } from '~/visibility_level/constants';
+import ProjectSettingRow from '~/projects/settings/components/project_setting_row.vue';
 import {
   visibilityLevelDescriptions,
   featureAccessLevelMembers,
@@ -31,7 +33,6 @@ import {
 } from '../constants';
 import { toggleHiddenClassBySelector } from '../external';
 import ProjectFeatureSetting from './project_feature_setting.vue';
-import ProjectSettingRow from './project_setting_row.vue';
 import CiCatalogSettings from './ci_catalog_settings.vue';
 import BotAccessSettings from './bot_access_settings.vue';
 
@@ -52,68 +53,26 @@ export default {
     ciCdLabel: __('CI/CD'),
     forksLabel: s__('ProjectSettings|Forks'),
     workItemsLabel: s__('ProjectSettings|Work items'),
-    workItemsHelpText: s__('ProjectSettings|Plan and track work with flexible objects and views.'),
     lfsLabel: s__('ProjectSettings|Git Large File Storage (LFS)'),
     mergeRequestsLabel: s__('ProjectSettings|Merge requests'),
     environmentsLabel: s__('ProjectSettings|Environments'),
-    environmentsHelpText: s__(
-      'ProjectSettings|Every project can make deployments to environments either via CI/CD or API calls. Non-project members have read-only access.',
-    ),
     featureFlagsLabel: s__('ProjectSettings|Feature flags'),
-    featureFlagsHelpText: s__(
-      'ProjectSettings|Roll out new features without redeploying with feature flags.',
-    ),
     infrastructureLabel: s__('ProjectSettings|Infrastructure'),
-    infrastructureHelpText: s__('ProjectSettings|Configure your infrastructure.'),
     monitorLabel: s__('ProjectSettings|Monitor'),
-    packageRegistryHelpText: s__('ProjectSettings|Publish, store, and view packages in a project.'),
-    packageRegistryForEveryoneHelpText: s__(
-      'ProjectSettings|Anyone can pull packages with a package manager API.',
-    ),
     packageRegistryLabel: s__('ProjectSettings|Package registry'),
     packageRegistryForEveryoneLabel: s__(
       'ProjectSettings|Allow anyone to pull from package registry',
     ),
     modelExperimentsLabel: s__('ProjectSettings|Model experiments'),
-    modelExperimentsHelpText: s__(
-      'ProjectSettings|Track machine learning model experiments and artifacts.',
-    ),
     modelRegistryLabel: s__('ProjectSettings|Model registry'),
-    modelRegistryHelpText: s__('ProjectSettings|Manage machine learning models.'),
     pagesLabel: s__('ProjectSettings|Pages'),
     repositoryLabel: s__('ProjectSettings|Repository'),
     requirementsLabel: s__('ProjectSettings|Requirements'),
     releasesLabel: s__('ProjectSettings|Releases'),
-    releasesHelpText: s__(
-      'ProjectSettings|Combine git tags with release notes, release evidence, and assets to create a release.',
-    ),
     securityAndComplianceLabel: s__('ProjectSettings|Security and compliance'),
     snippetsLabel: s__('ProjectSettings|Snippets'),
     wikiLabel: s__('ProjectSettings|Wiki'),
-    pucWarningLabel: s__('ProjectSettings|Warn about Potentially Unwanted Characters'),
-    pucWarningHelpText: s__(
-      'ProjectSettings|Highlight the usage of hidden unicode characters. These have innocent uses for right-to-left languages, but can also be used in potential exploits.',
-    ),
     confirmButtonText: __('Save changes'),
-    confirmButtonAriaLabel: __('Save changes for visibility, project features, permissions'),
-    emailsLabel: s__('ProjectSettings|Email notifications'),
-    extendedPratExpiryWebhooksExecuteLabel: s__(
-      'ProjectSettings|Add additional webhook triggers for project access token expiration.',
-    ),
-    extendedPratExpiryWebhooksExecuteHelpText: s__(
-      'ProjectSettings|By default, webhooks for project access token expiration trigger 7 days before a token expires. Enable this setting to also trigger these webhooks 60 and 30 days before a token expires.',
-    ),
-    showDiffPreviewLabel: s__('ProjectSettings|Include diff previews'),
-    showDiffPreviewHelpText: s__(
-      'ProjectSettings|Emails are not encrypted. Concerned administrators may want to disable diff previews.',
-    ),
-    pipelineExecutionPoliciesLabel: s__('ProjectSettings|Pipeline execution policies'),
-    sppRepositoryPipelineAccessLabel: s__(
-      'ProjectSettings|Grant access to the CI/CD configurations for projects linked to this security policy project as the source for security policies.',
-    ),
-    sppRepositoryPipelineAccessHelpText: s__(
-      'ProjectSettings|Allow users and tokens read-only access to fetch security policy configurations in this project to enforce policies. %{linkStart}Learn more%{linkEnd}.',
-    ),
   },
   VISIBILITY_LEVEL_PRIVATE_INTEGER,
   VISIBILITY_LEVEL_INTERNAL_INTEGER,
@@ -133,6 +92,7 @@ export default {
     GlFormSelect,
     GlToggle,
     ConfirmDanger,
+    PolicyEnforcedSetting,
     SecretManagerSettings,
     BotAccessSettings,
     OtherProjectSettings: defineAsyncComponent(
@@ -332,6 +292,11 @@ export default {
       type: Number,
       required: false,
       default: null,
+    },
+    requestAccessEnforcements: {
+      type: Array,
+      required: false,
+      default: () => [],
     },
   },
   emits: ['confirm'],
@@ -587,19 +552,27 @@ export default {
         </span>
         <div class="gl-mt-4">
           <strong class="gl-block">{{ s__('ProjectSettings|Additional options') }}</strong>
-          <label
+          <policy-enforced-setting
             v-if="visibilityLevel !== $options.VISIBILITY_LEVEL_PRIVATE_INTEGER"
-            class="gl-mb-0 gl-font-normal gl-leading-28"
+            :enforcements="requestAccessEnforcements"
           >
-            <input
-              :value="requestAccessEnabled"
-              type="hidden"
-              name="project[request_access_enabled]"
-            />
-            <gl-form-checkbox v-model="requestAccessEnabled">
-              {{ s__('ProjectSettings|Users can request access') }}
-            </gl-form-checkbox>
-          </label>
+            <template #default="{ disabled, describedBy }">
+              <label class="gl-mb-0 gl-font-normal gl-leading-28">
+                <input
+                  :value="requestAccessEnabled"
+                  type="hidden"
+                  name="project[request_access_enabled]"
+                />
+                <gl-form-checkbox
+                  v-model="requestAccessEnabled"
+                  :disabled="disabled"
+                  :aria-describedby="describedBy"
+                >
+                  {{ s__('ProjectSettings|Users can request access') }}
+                </gl-form-checkbox>
+              </label>
+            </template>
+          </policy-enforced-setting>
           <label
             v-if="visibilityLevel !== $options.VISIBILITY_LEVEL_PUBLIC_INTEGER"
             class="gl-mb-0 gl-block gl-font-normal gl-leading-28"
@@ -627,7 +600,7 @@ export default {
         :help-path="issuesHelpPath"
         :label="$options.i18n.workItemsLabel"
         label-for="issues_access_level"
-        :help-text="$options.i18n.workItemsHelpText"
+        :help-text="s__('ProjectSettings|Plan and track work with flexible objects and views.')"
       >
         <project-feature-setting
           id="issues_access_level"
@@ -871,7 +844,7 @@ export default {
         v-if="packagesAvailable"
         :help-path="packagesHelpPath"
         :label="$options.i18n.packageRegistryLabel"
-        :help-text="$options.i18n.packageRegistryHelpText"
+        :help-text="s__('ProjectSettings|Publish, store, and view packages in a project.')"
         data-testid="package-registry-access-level"
       >
         <gl-toggle
@@ -888,7 +861,7 @@ export default {
         >
           <project-setting-row
             :label="$options.i18n.packageRegistryForEveryoneLabel"
-            :help-text="$options.i18n.packageRegistryForEveryoneHelpText"
+            :help-text="s__('ProjectSettings|Anyone can pull packages with a package manager API.')"
           >
             <gl-toggle
               class="gl-my-2"
@@ -911,7 +884,7 @@ export default {
         ref="model-experiments-settings"
         :label="$options.i18n.modelExperimentsLabel"
         label-for="model_experiments_access_level"
-        :help-text="$options.i18n.modelExperimentsHelpText"
+        :help-text="s__('ProjectSettings|Track machine learning model experiments and artifacts.')"
         :help-path="$options.modelExperimentsHelpPath"
       >
         <project-feature-setting
@@ -927,7 +900,7 @@ export default {
         ref="model-registry-settings"
         :label="$options.i18n.modelRegistryLabel"
         label-for="model_registry_access_level"
-        :help-text="$options.i18n.modelRegistryHelpText"
+        :help-text="s__('ProjectSettings|Manage machine learning models.')"
         :help-path="$options.modelRegistryHelpPath"
       >
         <project-feature-setting
@@ -980,7 +953,11 @@ export default {
         ref="environments-settings"
         :label="$options.i18n.environmentsLabel"
         label-for="environments_access_level"
-        :help-text="$options.i18n.environmentsHelpText"
+        :help-text="
+          s__(
+            'ProjectSettings|Every project can make deployments to environments either via CI/CD or API calls. Non-project members have read-only access.',
+          )
+        "
         :help-path="environmentsHelpPath"
       >
         <project-feature-setting
@@ -996,7 +973,9 @@ export default {
         ref="feature-flags-settings"
         :label="$options.i18n.featureFlagsLabel"
         label-for="feature_flags_access_level"
-        :help-text="$options.i18n.featureFlagsHelpText"
+        :help-text="
+          s__('ProjectSettings|Roll out new features without redeploying with feature flags.')
+        "
         :help-path="featureFlagsHelpPath"
       >
         <project-feature-setting
@@ -1012,7 +991,7 @@ export default {
         ref="infrastructure-settings"
         :label="$options.i18n.infrastructureLabel"
         label-for="infrastructure_access_level"
-        :help-text="$options.i18n.infrastructureHelpText"
+        :help-text="s__('ProjectSettings|Configure your infrastructure.')"
         :help-path="infrastructureHelpPath"
       >
         <project-feature-setting
@@ -1028,7 +1007,11 @@ export default {
         ref="releases-settings"
         :label="$options.i18n.releasesLabel"
         label-for="releases_access_level"
-        :help-text="$options.i18n.releasesHelpText"
+        :help-text="
+          s__(
+            'ProjectSettings|Combine git tags with release notes, release evidence, and assets to create a release.',
+          )
+        "
         :help-path="releasesHelpPath"
       >
         <project-feature-setting
@@ -1043,7 +1026,7 @@ export default {
 
       <project-setting-row v-if="canDisableEmails" ref="email-settings">
         <label class="js-emails-enabled">
-          <h5>{{ $options.i18n.emailsLabel }}</h5>
+          <h5>{{ s__('ProjectSettings|Email notifications') }}</h5>
           <input
             :value="emailsEnabled"
             type="hidden"
@@ -1067,8 +1050,12 @@ export default {
             name="project[project_setting_attributes][show_diff_preview_in_email]"
           />
           <gl-form-checkbox v-model="findDiffPreviewValue" :disabled="!emailsEnabled">
-            {{ $options.i18n.showDiffPreviewLabel }}
-            <template #help>{{ $options.i18n.showDiffPreviewHelpText }}</template>
+            {{ s__('ProjectSettings|Include diff previews') }}
+            <template #help>{{
+              s__(
+                'ProjectSettings|Emails are not encrypted. Concerned administrators may want to disable diff previews.',
+              )
+            }}</template>
           </gl-form-checkbox>
         </project-setting-row>
       </project-setting-row>
@@ -1100,8 +1087,12 @@ export default {
           v-model="warnAboutPotentiallyUnwantedCharacters"
           name="project[project_setting_attributes][warn_about_potentially_unwanted_characters]"
         >
-          {{ $options.i18n.pucWarningLabel }}
-          <template #help>{{ $options.i18n.pucWarningHelpText }}</template>
+          {{ s__('ProjectSettings|Warn about Potentially Unwanted Characters') }}
+          <template #help>{{
+            s__(
+              'ProjectSettings|Highlight the usage of hidden unicode characters. These have innocent uses for right-to-left languages, but can also be used in potential exploits.',
+            )
+          }}</template>
         </gl-form-checkbox>
       </project-setting-row>
       <project-setting-row>
@@ -1114,8 +1105,16 @@ export default {
           v-model="extendedPratExpiryWebhooksExecute"
           name="project[project_setting_attributes][extended_prat_expiry_webhooks_execute]"
         >
-          {{ $options.i18n.extendedPratExpiryWebhooksExecuteLabel }}
-          <template #help>{{ $options.i18n.extendedPratExpiryWebhooksExecuteHelpText }}</template>
+          {{
+            s__(
+              'ProjectSettings|Add additional webhook triggers for project access token expiration.',
+            )
+          }}
+          <template #help>{{
+            s__(
+              'ProjectSettings|By default, webhooks for project access token expiration trigger 7 days before a token expires. Enable this setting to also trigger these webhooks 60 and 30 days before a token expires.',
+            )
+          }}</template>
         </gl-form-checkbox>
       </project-setting-row>
       <ci-catalog-settings v-if="canAddCatalogResource" :full-path="confirmationPhrase" />
@@ -1132,7 +1131,7 @@ export default {
         data-testid="pipeline-execution-policy-settings"
       >
         <label>
-          <h5>{{ $options.i18n.pipelineExecutionPoliciesLabel }}</h5>
+          <h5>{{ s__('ProjectSettings|Pipeline execution policies') }}</h5>
           <input
             :value="sppRepositoryPipelineAccess"
             type="hidden"
@@ -1142,9 +1141,19 @@ export default {
             v-model="sppRepositoryPipelineAccess"
             :disabled="sppRepositoryPipelineAccessLocked"
           >
-            {{ $options.i18n.sppRepositoryPipelineAccessLabel }}
+            {{
+              s__(
+                'ProjectSettings|Grant access to the CI/CD configurations for projects linked to this security policy project as the source for security policies.',
+              )
+            }}
             <template #help>
-              <gl-sprintf :message="$options.i18n.sppRepositoryPipelineAccessHelpText">
+              <gl-sprintf
+                :message="
+                  s__(
+                    'ProjectSettings|Allow users and tokens read-only access to fetch security policy configurations in this project to enforce policies. %{linkStart}Learn more%{linkEnd}.',
+                  )
+                "
+              >
                 <template #link="{ content }">
                   <gl-link :href="$options.pipelineExecutionPoliciesHelpPath" target="_blank">{{
                     content
@@ -1178,7 +1187,7 @@ export default {
         v-else
         type="submit"
         variant="confirm"
-        :aria-label="$options.i18n.confirmButtonAriaLabel"
+        :aria-label="__('Save changes for visibility, project features, permissions')"
         data-testid="project-features-save-button"
       >
         {{ $options.i18n.confirmButtonText }}

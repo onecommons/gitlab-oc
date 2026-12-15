@@ -258,6 +258,19 @@ describe('ValueStreamFilters', () => {
     it('should render date range picker', () => {
       expect(findDateRangePicker().exists()).toBe(true);
     });
+
+    it('does not set a minimum date by default', () => {
+      expect(findDateRangePicker().props('minDate')).toBeNull();
+    });
+
+    it('passes the minimum date to the date range picker', () => {
+      const minDate = new Date(2017, 0, 14);
+      wrapper = createComponent({
+        props: { hasPredefinedDateRangesFilter: false, minDate },
+      });
+
+      expect(findDateRangePicker().props('minDate')).toEqual(minDate);
+    });
   });
 
   describe('hasProjectFilter=false, hasDateRangeFilter=false, and hasPredefinedDateRangesFilter=false', () => {

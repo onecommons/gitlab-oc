@@ -1,5 +1,5 @@
-import { GlLoadingIcon } from '@gitlab/ui';
-import Vue from 'vue';
+import { GlLoadingIcon, GlTable } from '@gitlab/ui';
+import Vue, { nextTick } from 'vue';
 import VueApollo from 'vue-apollo';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import createMockApollo from 'helpers/mock_apollo_helper';
@@ -20,15 +20,19 @@ describe('Customer relations contacts root app', () => {
   const findLoadingIcon = () => wrapper.findComponent(GlLoadingIcon);
   const findNewContactButton = () => wrapper.findByTestId('new-contact-button');
   const findTable = () => wrapper.findComponent(PaginatedTableWithSearchAndTabs);
+  const findGlTable = () => wrapper.findComponent(GlTable);
+  const findEditContactButtons = () => wrapper.findAllByTestId('edit-contact-button');
   const successQueryHandler = jest.fn().mockResolvedValue(getGroupContactsQueryResponse);
   const successCountQueryHandler = jest.fn().mockResolvedValue(getGroupContactsCountQueryResponse);
 
   const mountComponent = ({
     queryHandler = successQueryHandler,
     countQueryHandler = successCountQueryHandler,
-    canAdminCrmContact = true,
+    canCreateCrmContact = true,
+    canUpdateCrmContact = true,
     canReadCrmOrganization = true,
     textQuery = null,
+    stubs = {},
   } = {}) => {
     fakeApollo = createMockApollo([
       [getGroupContactsQuery, queryHandler],
@@ -40,12 +44,13 @@ describe('Customer relations contacts root app', () => {
         groupId: 26,
         groupWorkItemsPath: '/work_items',
         groupOrganizationsPath: '/organizations',
-        canAdminCrmContact,
+        canCreateCrmContact,
+        canUpdateCrmContact,
         canReadCrmOrganization,
         textQuery,
       },
       apolloProvider: fakeApollo,
-      stubs: ['router-link', 'router-view'],
+      stubs: { RouterLink: true, RouterView: true, ...stubs },
     });
   };
 
@@ -78,6 +83,20 @@ describe('Customer relations contacts root app', () => {
     expect(findLoadingIcon().exists()).toBe(true);
   });
 
+  describe('table fields', () => {
+    it('wraps the email, description, and organization columns so long values do not overflow into neighboring columns', () => {
+      mountComponent();
+
+      const fields = findGlTable().props('fields');
+
+      expect(fields.find((field) => field.key === 'email').tdClass).toBe('gl-break-anywhere');
+      expect(fields.find((field) => field.key === 'description').tdClass).toBe('gl-break-anywhere');
+      expect(fields.find((field) => field.key === 'organization').tdClass).toBe(
+        'gl-break-anywhere',
+      );
+    });
+  });
+
   describe('organizations link', () => {
     it('renders when canReadCrmOrganization is true', () => {
       mountComponent();
@@ -100,9 +119,25 @@ describe('Customer relations contacts root app', () => {
     });
 
     it('should not exist when user has no permission', () => {
-      mountComponent({ canAdminCrmContact: false });
+      mountComponent({ canCreateCrmContact: false });
 
       expect(findNewContactButton().exists()).toBe(false);
+    });
+  });
+
+  describe('edit contact button', () => {
+    it('should exist when user has permission', async () => {
+      mountComponent({ stubs: { GlTable } });
+      await waitForPromises();
+
+      expect(findEditContactButtons().length).toBeGreaterThan(0);
+    });
+
+    it('should not exist when user has no permission', async () => {
+      mountComponent({ canUpdateCrmContact: false, stubs: { GlTable } });
+      await waitForPromises();
+
+      expect(findEditContactButtons()).toHaveLength(0);
     });
   });
 
@@ -124,6 +159,16 @@ describe('Customer relations contacts root app', () => {
       await waitForPromises();
 
       expect(findTable().props('showErrorMsg')).toBe(false);
+    });
+  });
+
+  describe('sorting', () => {
+    it('passes the new sort direction back to the table', async () => {
+      mountComponent();
+      findGlTable().vm.$emit('sort-changed', { sortBy: 'createdAt', sortDesc: true });
+      await nextTick();
+
+      expect(findGlTable().props('sortDesc')).toBe(true);
     });
   });
 

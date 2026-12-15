@@ -45,10 +45,25 @@ describe('Todo Button', () => {
     expect(dispatchedEvent.type).toBe('todo:toggle');
   });
 
+  describe('while loading', () => {
+    beforeEach(() => {
+      createComponent({ isLoading: true }, mount);
+      wrapper.findComponent(GlButton).trigger('click');
+    });
+
+    it('does not emit click', () => {
+      expect(wrapper.emitted('click')).toBeUndefined();
+    });
+
+    it('does not update the global To-Do counter', () => {
+      expect(dispatchEventSpy).not.toHaveBeenCalled();
+    });
+  });
+
   it.each`
-    label                      | isTodo
-    ${'Mark to-do items done'} | ${true}
-    ${'Add a to-do item'}      | ${false}
+    label                  | isTodo
+    ${'Mark as done'}      | ${true}
+    ${'Add to To-Do List'} | ${false}
   `('sets correct label when isTodo is $isTodo', ({ label, isTodo }) => {
     createComponent({ isTodo });
 

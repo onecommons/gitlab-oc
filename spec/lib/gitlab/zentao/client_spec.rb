@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Zentao::Client, :clean_gitlab_redis_cache do
+RSpec.describe Gitlab::Zentao::Client, :clean_gitlab_redis_cache, feature_category: :team_planning do
   subject(:client) { described_class.new(zentao_integration) }
 
   let(:zentao_integration) { create(:zentao_integration) }
@@ -93,7 +93,7 @@ RSpec.describe Gitlab::Zentao::Client, :clean_gitlab_redis_cache do
       end
 
       it 'responds with success' do
-        expect(client.ping[:success]).to eq true
+        expect(client.ping[:success]).to be true
       end
     end
 
@@ -104,7 +104,7 @@ RSpec.describe Gitlab::Zentao::Client, :clean_gitlab_redis_cache do
       end
 
       it 'responds with unsuccess' do
-        expect(client.ping[:success]).to eq false
+        expect(client.ping[:success]).to be false
       end
     end
   end
@@ -188,7 +188,7 @@ RSpec.describe Gitlab::Zentao::Client, :clean_gitlab_redis_cache do
 
       context 'when issue has been seen on the index' do
         before do
-          issues_body = { issues: valid_ids.map { { id: _1 } } }.to_json
+          issues_body = { issues: valid_ids.map { |id| { id: id } } }.to_json
 
           stub_request(:get, mock_fetch_issues_url).with(mock_headers)
             .to_return(status: 200, body: issues_body, headers: { 'Content-Type' => 'application/json' })

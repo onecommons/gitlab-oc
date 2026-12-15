@@ -7,11 +7,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
   shared_context 'note on noteable' do
     let_it_be(:maintainer) { create(:user, maintainer_of: project) }
-    let_it_be(:assignee) { create(:user) }
-
-    before_all do
-      project.add_maintainer(assignee)
-    end
+    let_it_be(:assignee) { create(:user, maintainer_of: project) }
   end
 
   shared_examples 'note on noteable that supports quick actions' do
@@ -19,8 +15,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
       note.note = note_text
     end
 
-    let!(:milestone) { create(:milestone, project: project) }
-    let!(:labels) { create_pair(:label, project: project) }
+    let_it_be(:milestone) { create(:milestone, project: project) }
+    let_it_be(:labels) { create_pair(:label, project: project) }
 
     describe 'note with only command' do
       describe '/close, /label, /assign & /milestone' do
@@ -150,7 +146,6 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
     describe '/estimate' do
       before do
-        # reset to 10 minutes before each test
         note.noteable.update!(time_estimate: 600)
       end
 
@@ -212,12 +207,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
       let(:note) { create(:note, noteable: noteable, project: project, note: note_text) }
 
       context 'when work item does not have children' do
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'marks work item as confidential' do
-          expect { execute(note) }.to change { noteable.reload.confidential }.from(false).to(true)
+        it 'leaves the note empty and marks work item as confidential', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { noteable.reload.confidential }.from(false).to(true)
         end
       end
 
@@ -280,21 +271,17 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
     end
 
     describe '/milestone' do
-      let(:issue) { create(:issue, project: project) }
+      let_it_be_with_reload(:issue) { create(:issue, project: project) }
       let(:note_text) { %(/milestone %"#{milestone.name}") }
       let(:note) { create(:note_on_issue, noteable: issue, project: project, note: note_text) }
 
       context 'on an incident' do
-        before do
+        before_all do
           issue.update!(work_item_type_id: build(:work_item_system_defined_type, :incident).id)
         end
 
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'assigns the milestone' do
-          expect { execute(note) }.to change { issue.reload.milestone }.from(nil).to(milestone)
+        it 'leaves the note empty and assigns the milestone', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { issue.reload.milestone }.from(nil).to(milestone)
         end
       end
 
@@ -312,31 +299,23 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
     end
 
     describe '/remove_milestone' do
-      let(:issue) { create(:issue, project: project, milestone: milestone) }
+      let_it_be_with_reload(:issue) { create(:issue, project: project, milestone: milestone) }
       let(:note_text) { '/remove_milestone' }
       let(:note) { create(:note_on_issue, noteable: issue, project: project, note: note_text) }
 
       context 'on an issue' do
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'removes the milestone' do
-          expect { execute(note) }.to change { issue.reload.milestone }.from(milestone).to(nil)
+        it 'leaves the note empty and removes the milestone', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { issue.reload.milestone }.from(milestone).to(nil)
         end
       end
 
       context 'on an incident' do
-        before do
+        before_all do
           issue.update!(work_item_type_id: build(:work_item_system_defined_type, :incident).id)
         end
 
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'removes the milestone' do
-          expect { execute(note) }.to change { issue.reload.milestone }.from(milestone).to(nil)
+        it 'leaves the note empty and removes the milestone', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { issue.reload.milestone }.from(milestone).to(nil)
         end
       end
 
@@ -378,6 +357,54 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
         it_behaves_like 'adds child work items'
       end
+
+      context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(WorkItems::Callbacks::Hierarchy::ADD_CHILDREN_RATE_LIMIT_KEY, scope: { user: maintainer }, cost: 2)
+            .and_return(true)
+        end
+
+        it 'returns the throttle as a command error and does not add any children' do
+          content, update_params = service.execute(note)
+          service_response = service.apply_updates(update_params, note)
+
+          expect(content).to be_empty
+          expect(service_response).to be_error
+          expect(service_response.message)
+            .to include('This endpoint has been requested too many times. Try again later.')
+          expect(noteable.reload.work_item_children).to be_empty
+        end
+      end
+    end
+
+    describe '/move' do
+      let_it_be_with_reload(:noteable) { create(:issue, project: project) }
+      let_it_be(:target_project) { create(:project, namespace: project.namespace, maintainers: maintainer) }
+      let_it_be(:note_text) { "/move #{target_project.full_path}" }
+      let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
+
+      context 'when the user is rate limited', :clean_gitlab_redis_rate_limiting do
+        before do
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+          allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+            .with(:work_item_move, scope: { user: maintainer }, users_allowlist: [])
+            .and_return(true)
+        end
+
+        it 'returns the throttle as a command error and keeps the issue in place' do
+          content, update_params = service.execute(note)
+          service_response = service.apply_updates(update_params, note)
+
+          expect(content).to be_empty
+          expect(service_response).to be_error
+          expect(service_response.message)
+            .to include('This endpoint has been requested too many times. Try again later.')
+          expect(noteable.reload.project).to eq(project)
+          expect(target_project.issues).to be_empty
+        end
+      end
     end
 
     describe '/remove_child' do
@@ -386,17 +413,13 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
       let_it_be(:note_text) { "/remove_child #{child.to_reference}" }
       let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
 
-      before do
+      before_all do
         create(:parent_link, work_item_parent: noteable, work_item: child)
       end
 
       shared_examples 'removes child work item' do
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'removes child work item' do
-          expect { execute(note) }.to change { WorkItems::ParentLink.count }.by(-1)
+        it 'leaves the note empty and removes child work item', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { WorkItems::ParentLink.count }.by(-1)
 
           expect(noteable.valid?).to be_truthy
           expect(noteable.work_item_children).to be_empty
@@ -424,7 +447,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
     describe '/set_parent' do
       let_it_be_with_reload(:noteable) { create(:work_item, :task, project: project) }
-      let_it_be_with_reload(:parent) { create(:work_item, :issue, project: project) }
+      let_it_be(:parent) { create(:work_item, :issue, project: project) }
       let_it_be(:note_text) { "/set_parent #{parent.to_reference}" }
       let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
 
@@ -449,8 +472,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       context 'when user has no access to the work_item' do
         before do
-          allow(maintainer).to receive(:can?).and_call_original
-          allow(maintainer).to receive(:can?).with(:admin_issue_relation, noteable).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(maintainer, :admin_issue_relation, noteable).and_return(false)
         end
 
         let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
@@ -467,16 +490,12 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
       let_it_be(:note_text) { "/remove_parent" }
       let(:note) { create(:note, noteable: noteable, project: project, note: note_text) }
 
-      before do
+      before_all do
         create(:parent_link, work_item_parent: parent, work_item: noteable)
       end
 
-      it 'leaves the note empty' do
+      it 'leaves the note empty and removes work item parent', :aggregate_failures do
         expect(execute(note)).to be_empty
-      end
-
-      it 'removes work item parent' do
-        execute(note)
 
         expect(noteable.valid?).to be_truthy
         expect(noteable.work_item_parent).to be_nil
@@ -484,8 +503,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       context 'when user has no access to the work_item' do
         before do
-          allow(maintainer).to receive(:can?).and_call_original
-          allow(maintainer).to receive(:can?).with(:admin_issue_relation, noteable).and_return(false)
+          allow(Ability).to receive(:allowed?).and_call_original
+          allow(Ability).to receive(:allowed?).with(maintainer, :admin_issue_relation, noteable).and_return(false)
         end
 
         let(:note) { build(:note, noteable: noteable, project: project, note: note_text) }
@@ -498,12 +517,8 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
     describe '/promote_to' do
       shared_examples 'promotes work item' do |from:, to:|
-        it 'leaves the note empty' do
-          expect(execute(note)).to be_empty
-        end
-
-        it 'promotes to provided type' do
-          expect { execute(note) }.to change { noteable.work_item_type.base_type }.from(from).to(to)
+        it 'leaves the note empty and promotes to provided type', :aggregate_failures do
+          expect { expect(execute(note)).to be_empty }.to change { noteable.work_item_type.base_type }.from(from).to(to)
         end
       end
 
@@ -679,6 +694,44 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
             expect(MergeRequest.last.source_branch).to eq('test-branch-1')
           end
         end
+
+        context 'when the branch name is invalid' do
+          let(:note_text) { '/create_merge_request invalid branch name' }
+
+          it 'does not create a merge request' do
+            expect { execute(note) }.to not_change { MergeRequest.count }
+          end
+        end
+
+        context 'when a branch with that name already exists' do
+          let(:note_text) { '/create_merge_request feature' }
+
+          it 'does not create a merge request' do
+            expect { execute(note) }.to not_change { MergeRequest.count }
+          end
+        end
+
+        context 'when merge request creation is rate limited' do
+          let_it_be(:label) { create(:label, project: project) }
+          let(:note_text) { "/create_merge_request\n/label ~#{label.name}" }
+
+          before do
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+            allow(::Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+              .with(:merge_requests_create, anything).and_return(true)
+          end
+
+          it 'applies the other quick actions and reports the rate limit error', :aggregate_failures do
+            _, update_params = service.execute(note)
+            response = nil
+
+            expect { response = service.apply_updates(update_params, note) }.to not_change { MergeRequest.count }
+
+            expect(response).to be_error
+            expect(response.message).to contain_exactly('Merge request creation rate limit exceeded. Try again later.')
+            expect(noteable.reload.labels).to contain_exactly(label)
+          end
+        end
       end
     end
 
@@ -687,7 +740,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       let(:note) { build(:note_on_work_item, project: project, noteable: work_item) }
 
-      let!(:labels) { create_pair(:label, project: project) }
+      let_it_be(:labels) { create_pair(:label, project: project) }
 
       before do
         note.note = note_text
@@ -761,14 +814,10 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
       describe '/subscribe or /unsubscribe' do
         shared_examples 'when applying to work_item' do
-          it 'leaves the note empty' do
-            expect(execute(note)).to be_empty
-          end
-
-          it 'triggers work item updated subscription' do
+          it 'leaves the note empty and triggers work item updated subscription', :aggregate_failures do
             expect(GraphqlTriggers).to receive(:work_item_updated).with(work_item)
 
-            execute(note)
+            expect(execute(note)).to be_empty
           end
         end
 
@@ -781,7 +830,7 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
         describe '/unsubscribe' do
           let_it_be(:note_text) { '/unsubscribe' }
 
-          before do
+          before_all do
             work_item.subscribe(maintainer, project)
           end
 
@@ -797,10 +846,10 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
     let_it_be_with_reload(:issue) { create(:issue, project: project) }
     let_it_be_with_reload(:work_item) { create(:work_item, :issue, project: project) }
     let_it_be_with_reload(:merge_request) { create(:merge_request, source_project: project) }
-    let_it_be_with_reload(:issue_note) { create(:note_on_issue, project: project, noteable: issue) }
+    let_it_be(:issue_note) { create(:note_on_issue, project: project, noteable: issue) }
     let_it_be_with_reload(:work_item_note) { create(:note, project: project, noteable: work_item) }
-    let_it_be_with_reload(:mr_note) { create(:note_on_merge_request, project: project, noteable: merge_request) }
-    let_it_be_with_reload(:commit_note) { create(:note_on_commit, project: project) }
+    let_it_be(:mr_note) { create(:note_on_merge_request, project: project, noteable: merge_request) }
+    let_it_be(:commit_note) { create(:note_on_commit, project: project) }
     let(:update_params) { {} }
 
     subject(:apply_updates) { described_class.new(project, maintainer).apply_updates(update_params, note) }
@@ -832,6 +881,19 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
         update_params[:title] = ""
         expect(apply_updates.success?).to be false
         expect(apply_updates.message).to include("Title can't be blank")
+      end
+
+      context 'when adding labels past the merge request labels limit' do
+        before do
+          stub_const('Issuable::MAX_NUMBER_OF_LABELS', 1)
+          update_params[:add_label_ids] = create_pair(:label, project: project).map(&:id)
+        end
+
+        it 'returns the limit as a command error without adding the labels' do
+          expect(apply_updates).to be_error
+          expect(apply_updates.message).to contain_exactly('Cannot add more than 1 labels to a merge request.')
+          expect(merge_request.reload.labels).to be_empty
+        end
       end
     end
 
@@ -875,18 +937,13 @@ RSpec.describe Notes::QuickActionsService, feature_category: :text_editors do
 
   context 'CE restriction for issue assignees' do
     describe '/assign' do
-      let_it_be(:assignee) { create(:user) }
-      let_it_be(:maintainer) { create(:user) }
+      let_it_be(:assignee) { create(:user, maintainer_of: project) }
+      let_it_be(:maintainer) { create(:user, maintainer_of: project) }
       let(:service) { described_class.new(project, maintainer) }
       let(:note) { create(:note_on_issue, note: note_text, project: project) }
 
       let(:note_text) do
         %(/assign @#{assignee.username} @#{maintainer.username}\n")
-      end
-
-      before_all do
-        project.add_maintainer(maintainer)
-        project.add_maintainer(assignee)
       end
 
       before do

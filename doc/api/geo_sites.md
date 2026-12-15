@@ -1,7 +1,7 @@
 ---
-stage: Tenant Scale
+stage: GitLab Dedicated
 group: Geo
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Geo sites API
 ---
 
@@ -33,11 +33,11 @@ POST /geo_sites
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://primary.example.com/api/v4/geo_sites" \
-     --request POST \
-     -d "name=himynameissomething" \
-     -d "url=https://another-node.example.com/"
+curl --request POST \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://primary.example.com/api/v4/geo_sites" \
+  --data "name=himynameissomething" \
+  --data-urlencode "url=https://another-node.example.com/"
 ```
 
 | Attribute                             | Type    | Required | Description                                                                                                                                            |
@@ -49,13 +49,13 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 | `internal_url`                        | string  | no       | The URL defined on the primary site that secondary sites should use to contact it. Returns `url` if not set.                                           |
 | `files_max_capacity`                  | integer | no       | Control the maximum concurrency of LFS/attachment backfill for this secondary site. Defaults to 10.                                                    |
 | `repos_max_capacity`                  | integer | no       | Control the maximum concurrency of repository backfill for this secondary site. Defaults to 25.                                                        |
-| `verification_max_capacity`           | integer | no       | Control the maximum concurrency of repository verification for this site. Defaults to 100.                                                             |
+| `verification_max_capacity`           | integer | no       | Control the maximum concurrency of verification for this site. Defaults to 100.                                                                        |
 | `container_repositories_max_capacity` | integer | no       | Control the maximum concurrency of container repository sync for this site. Defaults to 10.                                                            |
 | `sync_object_storage`                 | boolean | no       | Flag indicating if the secondary Geo site should replicate blobs in Object Storage. Defaults to false.                                                 |
 | `selective_sync_type`                 | string  | no       | Limit syncing to only specific groups or shards. Valid values: `"namespaces"`, `"shards"`, or `null`.                                                  |
 | `selective_sync_shards`               | array   | no       | The repository storage for the projects synced if `selective_sync_type` == `shards`.                                                                   |
 | `selective_sync_namespace_ids`        | array   | no       | The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`.                                                                     |
-| `minimum_reverification_interval`     | integer | no       | The interval (in days) in which the repository verification is valid. Once expired, it is reverified. This has no effect when set on a secondary site. |
+| `minimum_reverification_interval`     | integer | no       | The interval (in days) in which the verification is valid. Once expired, it is reverified. This has no effect when set on a secondary site.            |
 | `blob_download_timeout`               | integer | no       | The timeout (in seconds) for blob replication. Defaults to 28800. Maximum is 86400.                                                                    |
 
 Example response:
@@ -98,8 +98,9 @@ GET /geo_sites
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://primary.example.com/api/v4/geo_sites"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://primary.example.com/api/v4/geo_sites"
 ```
 
 Example response:
@@ -168,8 +169,9 @@ GET /geo_sites/:id
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://primary.example.com/api/v4/geo_sites/1"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://primary.example.com/api/v4/geo_sites/1"
 ```
 
 Example response:
@@ -229,7 +231,7 @@ PUT /geo_sites/:id
 | `selective_sync_type`                 | string  | no       | Limit syncing to only specific groups or shards. Valid values: `"namespaces"`, `"shards"`, or `null`.                                                  |
 | `selective_sync_shards`               | array   | no       | The repository storage for the projects synced if `selective_sync_type` == `shards`.                                                                   |
 | `selective_sync_namespace_ids`        | array   | no       | The IDs of groups that should be synced, if `selective_sync_type` == `namespaces`.                                                                     |
-| `minimum_reverification_interval`     | integer | no       | The interval (in days) in which the repository verification is valid. Once expired, it is reverified. This has no effect when set on a secondary site. |
+| `minimum_reverification_interval`     | integer | no       | The interval (in days) in which the verification is valid. Once expired, it is reverified. This has no effect when set on a secondary site.            |
 | `blob_download_timeout`               | integer | no       | The timeout (in seconds) for blob replication. Defaults to 28800. Maximum is 86400.                                                                    |
 
 Example response:
@@ -315,15 +317,26 @@ Example response:
 
 ## List all Geo site statuses
 
+{{< history >}}
+
+- `namespaces` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5.
+
+{{< /history >}}
+
 Lists all Geo site statuses.
+
+The `namespaces` attribute in the response is [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5. Use `selective_sync_type` instead.
+
+From GitLab 19.6, when the legacy `geo_upload_replication` and `geo_upload_force_primary_checksumming` feature flags are disabled, the `uploads_*` fields are the sum of the values for each upload type.
 
 ```plaintext
 GET /geo_sites/status
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://primary.example.com/api/v4/geo_sites/status"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://primary.example.com/api/v4/geo_sites/status"
 ```
 
 Example response:
@@ -588,10 +601,10 @@ Example response:
     "achievement_uploads_verification_failed_count": null,
     "achievement_uploads_synced_in_percentage": "0.00%",
     "achievement_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -1129,10 +1142,10 @@ Example response:
     "achievement_uploads_verification_failed_count": null,
     "achievement_uploads_synced_in_percentage": "0.00%",
     "achievement_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,
@@ -1417,15 +1430,26 @@ Example response:
 
 ## Retrieve a Geo site status
 
+{{< history >}}
+
+- `namespaces` [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5.
+
+{{< /history >}}
+
 Retrieves a specified Geo site status.
+
+The `namespaces` attribute in the response is [deprecated](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/4286) in GitLab 10.5. Use `selective_sync_type` instead.
+
+From GitLab 19.6, when the legacy `geo_upload_replication` and `geo_upload_force_primary_checksumming` feature flags are disabled, the `uploads_*` fields are the sum of the values for each upload type.
 
 ```plaintext
 GET /geo_sites/:id/status
 ```
 
 ```shell
-curl --header "PRIVATE-TOKEN: <your_access_token>" \
-     --url "https://primary.example.com/api/v4/geo_sites/2/status"
+curl --request GET \
+  --header "PRIVATE-TOKEN: <your_access_token>" \
+  --url "https://primary.example.com/api/v4/geo_sites/2/status"
 ```
 
 Example response:
@@ -1689,10 +1713,10 @@ Example response:
     "achievement_uploads_verification_failed_count": null,
     "achievement_uploads_synced_in_percentage": "0.00%",
     "achievement_uploads_verified_in_percentage": "0.00%",
-    "ai_vectorizable_file_uploads_count": 0,
-    "ai_vectorizable_file_uploads_checksum_total_count": 0,
-    "ai_vectorizable_file_uploads_checksummed_count": 0,
-    "ai_vectorizable_file_uploads_checksum_failed_count": 0,
+    "ai_vectorizable_file_uploads_count": null,
+    "ai_vectorizable_file_uploads_checksum_total_count": null,
+    "ai_vectorizable_file_uploads_checksummed_count": null,
+    "ai_vectorizable_file_uploads_checksum_failed_count": null,
     "ai_vectorizable_file_uploads_synced_count": null,
     "ai_vectorizable_file_uploads_failed_count": null,
     "ai_vectorizable_file_uploads_registry_count": null,

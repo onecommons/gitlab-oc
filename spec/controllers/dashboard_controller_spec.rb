@@ -3,10 +3,6 @@
 require 'spec_helper'
 
 RSpec.describe DashboardController, feature_category: :code_review_workflow do
-  before do
-    stub_feature_flags(personal_homepage: true)
-  end
-
   context 'when user is nil' do
     before do
       allow(controller).to receive(:authenticate_user!)
@@ -26,7 +22,7 @@ RSpec.describe DashboardController, feature_category: :code_review_workflow do
     end
   end
 
-  context 'signed in' do
+  context 'when signed in' do
     let_it_be(:user) { create(:user) }
     let_it_be_with_reload(:project) { create(:project) }
 
@@ -46,6 +42,16 @@ RSpec.describe DashboardController, feature_category: :code_review_workflow do
 
       it 'tracks user_views_homepage event' do
         expect { get :home }.to trigger_internal_events('user_views_homepage').with(user: user)
+      end
+
+      context 'with the review_decision_todo_actions feature flag' do
+        render_views
+
+        it 'pushes the feature flag to the frontend' do
+          get :home
+
+          expect(response.body).to have_pushed_frontend_feature_flags(reviewDecisionTodoActions: true)
+        end
       end
     end
 
@@ -106,77 +112,6 @@ RSpec.describe DashboardController, feature_category: :code_review_workflow do
         get :work_items, params: { author_id: user.id }, format: :atom
 
         expect(assigns[:issues].map(&:id)).to include(task.id)
-      end
-    end
-
-    describe 'GET merge requests search' do
-      it_behaves_like 'issuables requiring filter', :search_merge_requests
-
-      context 'when sorting by merged_at with merged state' do
-        it 'allows merged_at sorting' do
-          get :search_merge_requests, params: { author_id: user.id, state: 'merged', sort: 'merged_at' }
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(assigns(:sort)).to eq('merged_at')
-        end
-      end
-
-      context 'when an ActiveRecord::QueryCanceled is raised' do
-        before do
-          allow_next_instance_of(Gitlab::IssuableMetadata) do |instance|
-            allow(instance).to receive(:data).and_raise(ActiveRecord::QueryCanceled)
-          end
-        end
-
-        it 'sets :search_timeout_occurred' do
-          get :search_merge_requests, params: { author_id: user.id }
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(assigns(:search_timeout_occurred)).to be(true)
-        end
-
-        context 'rendering views' do
-          render_views
-
-          it 'shows error message' do
-            get :search_merge_requests, params: { author_id: user.id }
-
-            expect(response.body).to have_content('Too many results to display. Edit your search or add a filter.')
-          end
-
-          it 'does not display MR counts in nav' do
-            get :search_merge_requests, params: { author_id: user.id }
-
-            expect(response.body).to have_content('Open Merged Closed All')
-            expect(response.body).not_to have_content('Open 0 Merged 0 Closed 0 All 0')
-          end
-        end
-
-        it 'logs the exception' do
-          expect(Gitlab::ErrorTracking).to receive(:track_exception).and_call_original
-
-          get :search_merge_requests, params: { author_id: user.id }
-        end
-      end
-
-      context 'when an ActiveRecord::QueryCanceled is not raised' do
-        it 'does not set :search_timeout_occurred' do
-          get :search_merge_requests, params: { author_id: user.id }
-
-          expect(response).to have_gitlab_http_status(:ok)
-          expect(assigns(:search_timeout_occurred)).to be_nil
-        end
-
-        context 'rendering views' do
-          render_views
-
-          it 'displays MR counts in nav' do
-            get :search_merge_requests, params: { author_id: user.id }
-
-            expect(response.body).to have_content('Open 0 Merged 0 Closed 0 All 0')
-            expect(response.body).not_to have_content('Open Merged Closed All')
-          end
-        end
       end
     end
   end
@@ -294,7 +229,7 @@ RSpec.describe DashboardController, feature_category: :code_review_workflow do
       get :merge_requests, params: params
     end
 
-    context "no filters" do
+    context "without filters" do
       let(:params) { {} }
 
       shared_examples_for 'no filters are set' do
@@ -324,19 +259,19 @@ RSpec.describe DashboardController, feature_category: :code_review_workflow do
       end
     end
 
-    context "scalar filters" do
+    context "with scalar filters" do
       let(:params) { { author_id: user.id } }
 
       it_behaves_like 'filters are set'
     end
 
-    context "array filters" do
+    context "with array filters" do
       let(:params) { { label_name: ['bug'] } }
 
       it_behaves_like 'filters are set'
     end
 
-    context 'search' do
+    context 'with search' do
       let(:params) { { search: 'test' } }
 
       it_behaves_like 'filters are set'

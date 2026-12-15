@@ -1,9 +1,9 @@
 import Vue from 'vue';
 import VueApollo from 'vue-apollo';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { initVueApp } from '~/lib/utils/vue3compat/init_vue_app';
 import createDefaultClient from '~/lib/graphql';
 import BranchRulesApp from '~/projects/settings/repository/branch_rules/app.vue';
-import { parseBoolean } from '~/lib/utils/common_utils';
 
 Vue.use(VueApollo);
 
@@ -24,6 +24,8 @@ export default function mountBranchRulesListing(el) {
     groupSettingsRepositoryPath,
     securityPoliciesPath,
     canCreateBranchRule,
+    canCreateApprovalRule,
+    canCreateExternalStatusCheck,
   } = el.dataset;
 
   return initVueApp({
@@ -40,6 +42,8 @@ export default function mountBranchRulesListing(el) {
       groupSettingsRepositoryPath,
       securityPoliciesPath,
       canCreateBranchRule: parseBoolean(canCreateBranchRule),
+      canCreateApprovalRule: parseBoolean(canCreateApprovalRule),
+      canCreateExternalStatusCheck: parseBoolean(canCreateExternalStatusCheck),
     },
     component: BranchRulesApp,
   });

@@ -18,7 +18,6 @@ query getBlobControls($projectPath: ID!, $filePath: String!, $ref: String!, $ref
           __typename
           id
           name
-          blamePath
           permalinkPath
           storedExternally
           externalStorage

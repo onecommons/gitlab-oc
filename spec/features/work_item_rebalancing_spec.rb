@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
+RSpec.describe 'Work item rebalancing', feature_category: :planning_views do
   include Features::SortingHelpers
 
   let_it_be(:group) { create(:group) }
@@ -71,7 +71,7 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
     it 'shows alert when trying to switch to manual sort via dropdown in project work items list', :js do
       visit project_work_items_path(project)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Manual', from: 'Created date'
 
       wait_for_requests
@@ -83,7 +83,7 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
     it 'shows alert when trying to switch to manual sort via dropdown in group work items list', :js do
       visit group_work_items_path(group)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Manual', from: 'Created date'
 
       wait_for_requests
@@ -95,7 +95,7 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
     it 'does not show alert when switching to non-manual sort via dropdown in project work items list', :js do
       visit project_work_items_path(project)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Updated date', from: 'Created date'
 
       wait_for_requests
@@ -107,7 +107,7 @@ RSpec.describe 'Work item rebalancing', feature_category: :team_planning do
     it 'does not show alert when switching to non-manual sort via dropdown in group work items list', :js do
       visit group_work_items_path(group)
 
-      click_button 'Display'
+      click_button 'Display options'
       pajamas_sort_by 'Updated date', from: 'Created date'
 
       wait_for_requests

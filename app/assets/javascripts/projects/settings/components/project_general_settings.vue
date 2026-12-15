@@ -1,10 +1,11 @@
 <script>
-import { GlFormGroup, GlFormInput, GlFormTextarea, GlButton, GlSprintf, GlLink } from '@gitlab/ui';
-import { n__, __, s__, sprintf } from '~/locale';
+import { defineAsyncComponent } from 'vue';
+import { GlFormGroup, GlFormInput, GlFormTextarea, GlButton } from '@gitlab/ui';
+import { n__, __ } from '~/locale';
 import csrf from '~/lib/utils/csrf';
-import { helpPagePath } from '~/helpers/help_page_helper';
 import { checkRules } from '~/projects/project_name_rules';
-import AvatarUploadDropzone from '~/organizations/shared/components/avatar_upload_dropzone.vue';
+import AvatarUploadDropzone from '~/vue_shared/components/avatar_upload_dropzone.vue';
+import RepositorySizeLimitRegistrationCta from '~/groups_projects/components/repository_size_limit_registration_cta.vue';
 import TopicsTokenSelector from '~/projects/settings/topics/components/topics_token_selector.vue';
 
 export default {
@@ -14,36 +15,17 @@ export default {
     GlFormInput,
     GlFormTextarea,
     GlButton,
-    GlSprintf,
-    GlLink,
     AvatarUploadDropzone,
+    RepositorySizeLimitRegistrationCta,
     TopicsTokenSelector,
-    RepositorySizeLimitField: () =>
-      import('ee_component/projects/settings/components/repository_size_limit_field.vue'),
+    RepositorySizeLimitField: defineAsyncComponent(
+      () => import('ee_component/groups_projects/components/repository_size_limit_field.vue'),
+    ),
   },
   i18n: {
-    projectName: __('Project name'),
-    projectNameHelp: __('Start with a letter, digit, emoji, or underscore.'),
-    projectId: __('Project ID'),
-    projectAvatar: __('Project avatar'),
-    projectDescription: s__('ProjectSettings|Project description (optional)'),
-    classificationLabel: __('Classification Label (optional)'),
-    repositorySizeLimit: __('Repository size limit (MiB)'),
-    saveChanges: __('Save changes'),
-    saveChangesAriaLabel: s__('ProjectSettings|Save changes for naming, description, topics'),
-    savingChanges: __('Saving changes'),
     charactersRemaining: (char) => n__('%d character remaining', '%d characters remaining', char),
     charactersOverLimit: (char) => n__('%d character over limit', '%d characters over limit', char),
-    registrationFeaturesMessage: s__('RegistrationFeatures|Want to %{feature_title} for free?'),
-    registrationFeaturesUseFeature: s__('RegistrationFeatures|use this feature'),
-    registrationFeaturesReadMore: s__(
-      'RegistrationFeatures|Read more about the %{link_start}Registration Features Program%{link_end}.',
-    ),
-    registrationFeaturesSettingsLink: s__(
-      'RegistrationFeatures|Enable Service Ping and register for this feature.',
-    ),
   },
-  registrationFeaturesReadMorePlaceholders: { link: ['link_start', 'link_end'] },
   props: {
     projectId: {
       type: [String, Number],
@@ -98,10 +80,10 @@ export default {
       required: false,
       default: null,
     },
-    repositorySizeLimitHelpText: {
-      type: String,
+    repositorySizeLimitLfsEnabled: {
+      type: Boolean,
       required: false,
-      default: '',
+      default: false,
     },
     showRepositorySizeLimitCta: {
       type: Boolean,
@@ -172,7 +154,7 @@ export default {
       };
     },
     submitButtonText() {
-      return this.isSubmitting ? this.$options.i18n.savingChanges : this.$options.i18n.saveChanges;
+      return this.isSubmitting ? __('Saving changes') : __('Save changes');
     },
     topicsString() {
       return this.topics.map((topic) => topic.name).join(', ');
@@ -206,17 +188,6 @@ export default {
       return (
         !this.isFormDirty || this.isDescriptionOverLimit || !this.isNameValid || this.isSubmitting
       );
-    },
-    registrationFeaturesDocsUrl() {
-      return helpPagePath('administration/settings/usage_statistics', {
-        anchor: 'registration-features-program',
-      });
-    },
-    registrationFeaturesCtaMessage() {
-      const { registrationFeaturesMessage, registrationFeaturesUseFeature } = this.$options.i18n;
-      return sprintf(registrationFeaturesMessage, {
-        feature_title: registrationFeaturesUseFeature,
-      });
     },
   },
   methods: {
@@ -278,10 +249,10 @@ export default {
 
     <div class="row">
       <gl-form-group
-        :label="$options.i18n.projectName"
+        :label="__('Project name')"
         label-for="project_name_edit"
         class="gl-col-md-5"
-        :description="$options.i18n.projectNameHelp"
+        :description="__('Start with a letter, digit, emoji, or underscore.')"
         :state="isNameValid"
         :invalid-feedback="nameValidationMessage"
       >
@@ -295,7 +266,7 @@ export default {
         />
       </gl-form-group>
 
-      <gl-form-group :label="$options.i18n.projectId" label-for="project_id" class="gl-col-md-4">
+      <gl-form-group :label="__('Project ID')" label-for="project_id" class="gl-col-md-4">
         <gl-form-input id="project_id" :value="projectId" readonly />
       </gl-form-group>
     </div>
@@ -304,7 +275,7 @@ export default {
       <avatar-upload-dropzone
         :value="avatar"
         :entity="projectEntity"
-        :label="$options.i18n.projectAvatar"
+        :label="__('Project avatar')"
         :input-field-name="avatarInputFieldName"
         :can-remove="projectAvatarRemovable"
         @input="handleAvatarInput"
@@ -313,7 +284,7 @@ export default {
 
     <div class="row gl-mt-6">
       <gl-form-group
-        :label="$options.i18n.projectDescription"
+        :label="s__('ProjectSettings|Project description (optional)')"
         label-for="project_description"
         class="gl-col-md-9"
       >
@@ -337,7 +308,7 @@ export default {
     <!-- Classification Label (EE feature for external authorization) -->
     <div v-if="externalAuthorizationEnabled" class="row">
       <gl-form-group
-        :label="$options.i18n.classificationLabel"
+        :label="__('Classification Label (optional)')"
         label-for="project_external_authorization_classification_label"
         class="gl-col-md-9"
       >
@@ -358,45 +329,17 @@ export default {
     <div v-if="canEditRepositorySizeLimit" class="row">
       <repository-size-limit-field
         v-model.number="repositorySizeLimit"
-        :help-text="repositorySizeLimitHelpText"
+        field-name-prefix="project"
+        :lfs-enabled="repositorySizeLimitLfsEnabled"
       />
     </div>
 
     <!-- Registration features CTA (CE-visible) -->
     <div v-else-if="showRepositorySizeLimitCta" class="row">
-      <gl-form-group
-        :label="$options.i18n.repositorySizeLimit"
-        label-for="project_disabled_repository_size_limit"
-        class="gl-col-md-9"
-      >
-        <gl-form-input
-          id="project_disabled_repository_size_limit"
-          type="number"
-          name="project[disabled_repository_size_limit]"
-          disabled
-          :min="0"
-          data-testid="repository-size-limit-field"
-        />
-        <template #description>
-          <div>
-            <span>{{ registrationFeaturesCtaMessage }}</span>
-            <gl-link
-              v-if="servicePingSettingsPath"
-              :href="servicePingSettingsPath"
-              class="js-go-to-service-ping-settings"
-              >{{ $options.i18n.registrationFeaturesSettingsLink }}</gl-link
-            >
-            <gl-sprintf
-              :message="$options.i18n.registrationFeaturesReadMore"
-              :placeholders="$options.registrationFeaturesReadMorePlaceholders"
-            >
-              <template #link="{ content }">
-                <gl-link :href="registrationFeaturesDocsUrl" target="_blank">{{ content }}</gl-link>
-              </template>
-            </gl-sprintf>
-          </div>
-        </template>
-      </gl-form-group>
+      <repository-size-limit-registration-cta
+        field-name-prefix="project"
+        :service-ping-settings-path="servicePingSettingsPath"
+      />
     </div>
 
     <div class="row">
@@ -416,7 +359,7 @@ export default {
       :loading="isSubmitting"
       :disabled="isSubmitDisabled"
       data-testid="save-naming-topics-avatar-button"
-      :aria-label="$options.i18n.saveChangesAriaLabel"
+      :aria-label="s__('ProjectSettings|Save changes for naming, description, topics')"
     >
       {{ submitButtonText }}
     </gl-button>

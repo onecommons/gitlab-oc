@@ -2,7 +2,7 @@
 
 require 'fast_spec_helper'
 
-RSpec.describe Gitlab::DependencyLinker::BaseLinker do
+RSpec.describe Gitlab::DependencyLinker::BaseLinker, feature_category: :source_code_management do
   let(:linker_class) do
     Class.new(described_class) do
       def link_dependencies

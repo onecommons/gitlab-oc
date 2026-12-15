@@ -107,6 +107,23 @@ RSpec.describe Gitlab::Ci::Config::External::Mapper::LocationExpander, feature_c
       end
     end
 
+    context 'when the local location is not a string' do
+      let(:locations) { [{ local: true }, { local: ['*.yml'] }] }
+
+      it 'returns the same location' do
+        is_expected.to eq(locations)
+      end
+    end
+
+    context 'when the context has no project' do
+      let(:context) { Gitlab::Ci::Config::External::Context.new(user: user) }
+      let(:locations) { [{ local: 'builds/*.yml' }] }
+
+      it 'returns the same location' do
+        is_expected.to eq(locations)
+      end
+    end
+
     context 'when there are other files' do
       let(:locations) do
         [{ remote: 'https://gitlab.com/gitlab-org/gitlab-ce/raw/master/.gitlab-ci.yml' }]

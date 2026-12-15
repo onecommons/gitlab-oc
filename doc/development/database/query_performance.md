@@ -21,13 +21,13 @@ When the planner mis-estimates an `IN (...)` predicate and chooses a sequential 
 |-------------------------------------------|--------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | General queries                           | `100ms`            | This is not a hard limit, but if a query is getting above it, it is important to spend time understanding why it can or cannot be optimized.                                                                                                                                                                               |
 | Queries in a migration                    | `100ms`            | This is different than the total [migration time](../migration_style_guide.md#how-long-a-migration-should-take).                                                                                                                                                                                                           |
-| Concurrent operations in a migration      | `5min`             | Concurrent operations do not block the database, but they block the GitLab update. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (e.g. adding text limit via `add_text_limit`).                                                                                                                                               |
-| Concurrent operations in a post migration | `20min`            | Concurrent operations do not block the database, but they block the GitLab post update process. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (e.g. adding text limit via `add_text_limit`). If index creation exceeds 20 minutes, consider [async index creation](adding_database_indexes.md#create-indexes-asynchronously). |
+| Concurrent operations in a migration      | `5min`             | Concurrent operations do not block the database, but they block the GitLab update. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (for example, adding text limit via `add_text_limit`).                                                                                                                                               |
+| Concurrent operations in a post migration | `20min`            | Concurrent operations do not block the database, but they block the GitLab post update process. This includes operations such as `add_concurrent_index`, `add_concurrent_foreign_key`, and validate constraint (for example, adding text limit via `add_text_limit`). If index creation exceeds 20 minutes, consider [async index creation](adding_database_indexes.md#create-indexes-asynchronously). |
 | Background migrations                     | `1s`               |                                                                                                                                                                                                                                                                                                                            |
 | Service Ping                              | `1s`               | See the [Metrics Instrumentation docs](../internal_analytics/metrics/metrics_instrumentation.md#database-metrics) for more details.                                                                                                                                                                                                                                                |
 
 - When analyzing your query's performance, pay attention to if the time you are seeing is on a [cold or warm cache](#cold-and-warm-cache). These guidelines apply for both cache types.
-- When working with batched queries, change the range and batch size to see how it effects the query timing and caching.
+- When working with batched queries, change the range and batch size to see how it affects the query timing and caching.
 - If an existing query is not performing well, make an effort to improve it. If it is too complex or would stall development, create a follow-up so it can be addressed in a timely manner. You can always ask the database reviewer or maintainer for help and guidance.
 
 ## Cold and warm cache
@@ -75,6 +75,13 @@ In `psql`:
 ```sql
 Buffers: shared hit=7202 read=121
 ```
+
+Timings from the GDK or from another seeded local database are a best case.
+The local tables are smaller, the data distribution is different, and the cache is often warm.
+Use local timings only when you can't access Database Lab, and ask a database reviewer to run the query in Database Lab.
+
+A Database Lab clone is also a best case for a statement that reads dead index entries, for example a later batch of a batched delete.
+On the primary database, PostgreSQL can't mark those entries dead while an older snapshot can still see the deleted rows, including queries on replicas when `hot_standby_feedback` is on. On the clone, no other transaction holds a snapshot.
 
 ## Slow list views and APIs
 

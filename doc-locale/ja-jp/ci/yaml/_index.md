@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Pipeline Authoring
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: CI/CD YAML構文リファレンス
 description: パイプライン設定キーワード、構文、例、インプット。
 ---
@@ -15,7 +15,7 @@ description: パイプライン設定キーワード、構文、例、インプ�
 
 このドキュメントでは、GitLabの`.gitlab-ci.yml`ファイルの設定オプションについて説明します。このファイルでは、パイプラインを構成するCI/CDジョブを定義します。
 
-- [基本的なCI/CDの概念](../_index.md)をすでに理解している方は、[シンプル](../quick_start/_index.md)または[複雑](../quick_start/tutorial.md)なパイプラインの構築手順を示すチュートリアルに沿って、独自の`.gitlab-ci.yml`ファイルを作成してみてください。
+- すでに[基本的なCI/CDの概念](../_index.md)を理解している場合は、[基本的な](../quick_start/_index.md)パイプラインまたは[複雑な](../quick_start/tutorial.md)パイプラインを示すチュートリアルに従って、独自の`.gitlab-ci.yml`ファイルを作成してみてください。
 - さまざまな例については、[GitLab CI/CDの例](../examples/_index.md)を参照してください。
 - エンタープライズで使用される大規模な`.gitlab-ci.yml`ファイルを確認するには、[`gitlab`の`.gitlab-ci.yml`ファイル](https://gitlab.com/gitlab-org/gitlab/-/blob/master/.gitlab-ci.yml)を参照してください。
 
@@ -181,13 +181,13 @@ rspec 2.7:
 **補足情報**:
 
 - `include`キーワードでは[特定のCI/CD変数](includes.md#use-variables-with-include)のみを使用できます。
-- マージを使用して、インクルードされるCI/CD設定をローカルでカスタマイズおよびオーバーライドできます。
+- マージを使用して、含まれているCI/CD設定をローカル設定でカスタマイズおよびオーバーライドします。
 - インクルードされる設定をオーバーライドするには、`.gitlab-ci.yml`ファイルに同じジョブ名またはグローバルキーワードを指定します。2つの設定がマージされ、インクルードされる設定よりも`.gitlab-ci.yml`ファイル内の設定が優先されます。
 - 再実行する場合:
   - ジョブを再実行すると、`include`ファイルは再度フェッチされません。パイプラインのすべてのジョブは、パイプラインの作成時にフェッチされた設定を使用します。そのため、ソース`include`ファイルが変更されても、ジョブの再実行には影響しません。
   - パイプラインを再実行すると、`include`ファイルが再度フェッチされます。前回のパイプライン実行後にこれらのファイルが変更されていた場合、新しいパイプラインは変更された設定を使用します。
 - デフォルトでは、[ネストされたインクルード](includes.md#use-nested-includes)を含めて、パイプラインごとに最大150個のインクルードを使用できます。追加の注意点:
-  - GitLab Self-Managedのユーザーは、[maximum includes](../../administration/cicd/limits.md#maximum-number-of-includes)の値を変更できます。
+  - GitLab Self-Managedのユーザーは、[最大インクルード](../../administration/cicd/limits.md#maximum-number-of-includes)の値を変更できます。
   - ネストされたインクルードでは、同じファイルを複数回インクルードできますが、重複したインクルードもカウントの対象になります。
 
 ---
@@ -209,7 +209,7 @@ include:
 
 **補足情報**:
 
-- コンポーネントのソースプロジェクトがプライベートな場合、パイプラインを実行するユーザーは少なくともレポーターロールが必要です。内部プロジェクトの場合、認証済みの非外部ユーザーであれば誰でもコンポーネントにアクセスできます。公開プロジェクトの場合、メンバーシップは不要です。
+- コンポーネントのソースプロジェクトが非公開の場合、パイプラインを実行するユーザーには少なくともレポーターロールが必要です。内部プロジェクトの場合、認証済みの非外部ユーザーであれば誰でもコンポーネントにアクセスできます。公開プロジェクトの場合、メンバーシップは不要です。
 
 **関連トピック**:
 
@@ -262,7 +262,7 @@ include: '.gitlab-ci-production.yml'
 
 - `include:project`: GitLabプロジェクトのフルパス。
 - `include:file`: ルートディレクトリ（`/`）を基準にしたファイルのフルパス、またはファイルパスの配列。YAMLファイルの拡張子は`.yml`または`.yaml`でなければなりません。
-- `include:ref`: オプション。ファイルの取得元のref。指定しない場合、デフォルトはプロジェクトの`HEAD`です。
+- `include:ref`: オプション。ファイルの取得元のref。指定しない場合、デフォルトはプロジェクトの`HEAD`です。ブランチ名、タグ名、またはコミットSHAを指定できます。同じ名前のブランチとタグの間であいまいさを避けるために、`refs/heads/<branch>`や`refs/tags/<tag>`のような完全修飾refを使用してください。
 - [特定のCI/CD変数](includes.md#use-variables-with-include)を使用できます。
 
 **`include:project`の例**:
@@ -282,10 +282,13 @@ include:
 ```yaml
 include:
   - project: 'my-group/my-project'
-    ref: main                                      # Git branch
+    ref: refs/heads/main                           # Git branch, fully qualified
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
-    ref: v1.0.0                                    # Git Tag
+    ref: refs/tags/v1.0.0                          # Git tag, fully qualified
+    file: '/templates/.gitlab-ci-template.yml'
+  - project: 'my-group/my-project'
+    ref: main                                      # Git branch or tag, short form
     file: '/templates/.gitlab-ci-template.yml'
   - project: 'my-group/my-project'
     ref: 787123b47f14b552955ca2786bc9542ae66fee5b  # Git SHA
@@ -299,6 +302,7 @@ include:
 - `include:project`のプライベートプロジェクトでは、パイプラインを実行するユーザーは少なくともレポーターロールが必要です。内部プロジェクトの場合、認証済みの非外部ユーザーであれば誰でも含まれているファイルにアクセスできます。公開プロジェクトの場合、メンバーシップは不要です。含まれているプロジェクトに対してユーザーが十分な権限を持っていない場合、`not found or access denied`エラーが表示されます。
 - 別のプロジェクトのCI/CD設定ファイルをインクルードする場合は注意してください。CI/CD設定ファイルが変更されても、パイプラインや通知はトリガーされません。セキュリティの観点では、これはサードパーティの依存関係をプルすることと似ています。`ref`については以下を検討してください。
   - 特定のSHAハッシュを使用する。これはもっとも安定したオプションです。目的のコミットが確実に参照されるように、40文字の完全なSHAハッシュを使用してください。`ref`に短いSHAハッシュを使用すると、あいまいになる可能性があるためです。
+  - `main`のような短い名前ではなく、`refs/heads/<branch>`や`refs/tags/<tag>`のような完全修飾refを使用します。短い名前は、ブランチとタグの両方に一致することがあります。両方が存在する場合、同じ名前の保護ブランチからファイルを含めることを意図していたとしても、ファイルはタグから取得されます。
   - 他のプロジェクトの`ref`に対して、[保護ブランチ](../../user/project/repository/branches/protected.md)と[保護タグ](../../user/project/protected_tags.md#prevent-tag-creation-with-branch-names)の両方のルールを適用する。保護タグと保護ブランチは、変更される前に変更管理を通過する可能性が高くなります。
 
 ---
@@ -472,12 +476,12 @@ include:
 
 {{< history >}}
 
-- GitLab 18.9で、`ci_cache_remote_includes`という[機能フラグ](../../administration/feature_flags/_index.md)を持つ[実験](../../policy/development_stages_support.md#experiment)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/351252)されました。デフォルトでは無効になっています。
+- GitLab 18.9で`ci_cache_remote_includes`[機能フラグ](../../administration/feature_flags/_index.md)とともに[実験的機能](../../policy/development_stages_support.md#experiment)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/351252)されました。デフォルトでは無効になっています。
 - GitLab 19.0で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/235028)になりました。機能フラグ`ci_cache_remote_includes`は削除されました。
 
 {{< /history >}}
 
-`cache`を`include:remote`と一緒に使用すると、フェッチされたリモートファイルの内容をキャッシュし、HTTPリクエストを削減できます。有効にすると、リモートファイルは指定された有効期間（TTL）の間キャッシュされ、同じリモートインクルードを繰り返し使用する設定でパイプラインのパフォーマンスが向上します。
+`cache`を`include:remote`と一緒に使用すると、フェッチされたリモートファイルの内容をキャッシュし、HTTPリクエストを削減できます。有効にすると、リモートファイルは指定した存続可能時間（TTL）の間キャッシュされます。このキャッシュにより、同じリモートincludeを再利用する設定のパイプラインパフォーマンスが向上します。
 
 キャッシュの期間を設定する際には、パフォーマンスと鮮度のトレードオフを考慮してください。キャッシュ期間が長いとパフォーマンスは向上しますが、リモートファイルが頻繁に変更される場合は古いコンテンツが使用される可能性があります。
 
@@ -650,6 +654,12 @@ job3:
 
 #### `workflow:name` {#workflowname}
 
+{{< history >}}
+
+- 長い名前は255文字で切り詰められます。これはGitLab 19.6で`ci_truncate_workflow_name`という名前の[機能フラグ](../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/work_items/632045)されました。デフォルトでは有効になっています。
+
+{{< /history >}}
+
 `workflow:`で`name`を使用して、パイプラインの名前を定義できます。
 
 定義された名前はすべてのパイプラインに割り当てられます。名前の先頭または末尾のスペースは削除されます。
@@ -662,7 +672,7 @@ job3:
 
 **`workflow:name`の例**:
 
-定義済み変数を使用した単純なパイプライン名:
+事前定義された変数を使用したパイプライン名:
 
 ```yaml
 workflow:
@@ -689,6 +699,7 @@ workflow:
 
 **補足情報**:
 
+- CI/CD変数が展開された後に名前が255文字を超える場合、255文字に切り詰められます。
 - 名前が空の文字列の場合、パイプラインには名前が割り当てられません。CI/CD変数のみで構成された名前は、それらの変数もすべて空の場合、空の文字列と評価される可能性があります。
 - `workflow:rules:variables`で定義された変数は、すべてのジョブで使用できる[デフォルト変数](#default-variables)になります。これには、デフォルトで変数をダウンストリームパイプラインに転送する[`trigger`](#trigger)ジョブも含まれます。ダウンストリームパイプラインが同じ変数を使用する場合、アップストリーム変数の値によって[変数が上書きされます](../variables/_index.md#cicd-variable-precedence)。そのため、次のいずれかを必ず実施してください。
   - 各プロジェクトのパイプライン設定で一意の変数名を使用する（例: `PROJECT1_PIPELINE_NAME`）。
@@ -855,7 +866,7 @@ test-job2:
 
 ### `spec` {#spec}
 
-YAMLファイルのヘッダーに`spec`セクションを追加すると、`include`キーワードを使用して設定がパイプラインに追加されたときのパイプラインの動作を設定できます。
+YAMLファイルのヘッダーに`spec`セクションを追加して、そのファイルを含むパイプラインの動作を制御します。
 
 仕様は設定ファイルの先頭にあるヘッダーセクションで宣言する必要があります。このセクションは、設定の他の部分と`---`で区切られています。
 
@@ -1126,6 +1137,7 @@ spec:
 
 - GitLab 18.6で`ci_file_inputs`[機能フラグ](../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/206931)されました。デフォルトでは無効になっています。
 - GitLab 18.9で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/579240)になりました。機能フラグ`ci_file_inputs`は削除されました。
+- GitLab 19.4で`ci_spec_include_own_context`という名前の[機能フラグ](../../administration/feature_flags/_index.md)とともに[変更](https://gitlab.com/gitlab-org/gitlab/-/issues/590532)されました。デフォルトでは無効になっています。
 
 {{< /history >}}
 
@@ -1177,6 +1189,8 @@ deploy:
 - インライン入力は、含まれている入力と同じ名前にすることはできません。
 - 複数のインプットファイルを含める場合、指定された順序でマージされます。
 - [`local`](#includelocal) 、[`remote`](#includeremote) 、および[`project`](#includeproject)インクルードタイプをサポートします。`template`、`component`、または`artifact`インクルードはサポートされていません。
+- include場所は、それを含めたファイルではなく、`spec`セクションを含むファイルのリポジトリとrefに対して解決されます。`local`の場所は、`spec:include`を宣言するファイルに対してローカルです。
+- [`include:remote`](#includeremote)または[`include:template`](#includetemplate)で追加されたファイルでは`local`の場所を使用できません。これらのファイルには解決対象となるリポジトリがないためです。代わりに[`include:project`](#includeproject)を使用してください。
 
 **関連トピック**:
 
@@ -1188,7 +1202,7 @@ deploy:
 
 {{< history >}}
 
-- GitLab 18.6で、`ci_component_context_interpolation`という[機能フラグ](../../administration/feature_flags/_index.md)を持つ[ベータ](../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/438275)されました。デフォルトでは有効になっています。
+- GitLab 18.6で`ci_component_context_interpolation`[機能フラグ](../../administration/feature_flags/_index.md)とともに[ベータ版](../../policy/development_stages_support.md#beta)として[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/438275)されました。デフォルトでは有効になっています。
 - GitLab 18.7で[一般提供](https://gitlab.com/gitlab-org/gitlab/-/issues/571986)になりました。機能フラグ`ci_component_context_interpolation`は削除されました。
 
 {{< /history >}}
@@ -1285,11 +1299,11 @@ scan-job:
 
 {{< history >}}
 
-- キャンセルされたジョブに対する`after_script`コマンドの実行は、GitLab 17.0で[導入](https://gitlab.com/groups/gitlab-org/-/epics/10158)されました。
+- キャンセルされたジョブに対する`after_script`コマンドの実行は、GitLab 17.0で[導入](https://gitlab.com/groups/gitlab-org/-/work_items/10158)されました。
 
 {{< /history >}}
 
-`after_script`を使用して、ジョブの`before_script`セクションと`script`セクションの完了後に最後に実行するコマンドの配列を定義します。`after_script`のコマンドは、次の条件に該当する場合にも実行されます。
+ジョブの`before_script`セクションと`script`セクションが完了した後に最後に実行するコマンドを定義するには`after_script`を使用します。`after_script`のコマンドは、次の場合にも実行されます:
 
 - `before_script`セクションまたは`script`セクションの実行中に、ジョブがキャンセルされた場合。
 - ジョブで`script_failure`という種類の失敗が発生した場合（ただし、[それ以外の種類の失敗](#retrywhen)では実行されません）。
@@ -1298,7 +1312,7 @@ scan-job:
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部として、または[`default`セクション](#default)でのみ使用できます。
 
-**サポートされている値**: 次の内容を含む配列。
+**サポートされている値**: 文字列または文字列の配列で、以下を含みます:
 
 - 1行のコマンド。
 - [複数行に分割された](script.md#split-long-commands)長いコマンド。
@@ -1385,7 +1399,7 @@ job:
 - パイプラインで後続のジョブを継続して実行させるには、`allow_failure: true`を使用します。
 - パイプラインで後続のジョブの実行を停止させるには、`allow_failure: false`を使用します。
 
-ジョブの失敗が許容されている場合（`allow_failure: true`）、オレンジ色の警告（{{< icon name="status_warning" >}}）はジョブが失敗したことを示します。ただしパイプラインは成功し、関連するコミットは警告なしで成功としてマークされます。
+ジョブの失敗が許可されている場合（`allow_failure: true`）、オレンジ色の警告（{{< icon name="status_warning" >}}）はジョブが失敗したことを示します。ただしパイプラインは成功し、関連するコミットは警告なしで成功としてマークされます。
 
 このような警告は、次の場合に表示されます。
 
@@ -1504,7 +1518,7 @@ test_job_2:
 **サポートされている値**: 
 
 - プロジェクトディレクトリを基準にしたファイルパスの配列。
-- [glob](https://en.wikipedia.org/wiki/Glob_(programming))パターンおよび[`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match)パターンを使用するワイルドカードを使用できます。
+- [glob](https://en.wikipedia.org/wiki/Glob_(programming))パターンと[`doublestar.Glob`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#Match)パターンを使用するワイルドカードを使用できます。
 - [GitLab Pagesジョブ](#pages)の場合:
   - [GitLab 17.10以降](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)では、[`pages.publish`](#pagespublish)パスは自動的に`artifacts:paths`に付加されるため、再度指定する必要はありません。
   - [GitLab 17.10以降](https://gitlab.com/gitlab-org/gitlab/-/issues/428018)では、[`pages.publish`](#pagespublish)パスが指定されていない場合、`public`ディレクトリが自動的に`artifacts:paths`に付加されます。
@@ -1543,7 +1557,7 @@ job:
 **サポートされている値**: 
 
 - プロジェクトディレクトリを基準にしたファイルパスの配列。
-- [glob](https://en.wikipedia.org/wiki/Glob_(programming))パターンまたは[`doublestar.PathMatch`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#PathMatch)パターンを使用するワイルドカードを使用できます。
+- [glob](https://en.wikipedia.org/wiki/Glob_(programming))または[`doublestar.PathMatch`](https://pkg.go.dev/github.com/bmatcuk/doublestar@v1.2.2?tab=doc#PathMatch)パターンを使用するワイルドカードを使用できます。
 
 **`artifacts:exclude`の例**:
 
@@ -1572,7 +1586,7 @@ artifacts:
 
 `expire_in`を使用して、[ジョブアーティファクト](../jobs/job_artifacts.md)が期限切れになり削除されるまでに保存される期間を指定します。`expire_in`の設定は、以下には影響しません。
 
-- 最新ジョブのアーティファクト（ただし、[プロジェクトレベル](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)または[インスタンス全体](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines)で最新ジョブのアーティファクトの保持が無効になっている場合を除く）。
+- プロジェクト[単位](../jobs/job_artifacts.md#keep-artifacts-from-most-recent-successful-jobs)またはインスタンス[全体](../../administration/settings/continuous_integration.md#keep-artifacts-from-latest-successful-pipelines)で最新のジョブアーティファクトを保持する機能が無効になっていない限り、最新のジョブのアーティファクト。
 
 期限が切れたアーティファクトは、デフォルトでは毎時（cronジョブを使用して）削除され、アクセスできなくなります。
 
@@ -1766,7 +1780,7 @@ rspec:
 **補足情報**:
 
 - [子パイプラインからのアーティファクト](#needspipelinejob)を使用して、親パイプラインでレポートを組み合わせる操作はサポートされていません。詳細については、[エピック8205](https://gitlab.com/groups/gitlab-org/-/work_items/8205)を参照してください。
-- レポートの出力ファイルを参照してダウンロードできるようにするには、[`artifacts:paths`](#artifactspaths)キーワードを含めます。これにより、アーティファクトのアップロードと保存が2回実行されます。
+- レポートの出力ファイルを参照してダウンロードするには、[`artifacts:paths`](#artifactspaths)キーワードを含めます。これにより、アーティファクトのアップロードと保存が2回実行されます。
 - `artifacts: reports`のために作成されたアーティファクトは、ジョブの結果（成功または失敗）にかかわらず、常にアップロードされます。[`artifacts:expire_in`](#artifactsexpire_in)を使用して、アーティファクトの有効期限を設定できます。
 
 ---
@@ -1825,11 +1839,11 @@ job:
 
 ### `before_script` {#before_script}
 
-`before_script`を使用して、[アーティファクト](#artifacts)が復元された後、各ジョブの`script`コマンドの前に実行するコマンドの配列を定義します。
+[アーティファクト](#artifacts)が復元された後、各ジョブの`script`コマンドの前に実行するコマンドを定義するには`before_script`を使用します。
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部として、または[`default`セクション](#default)でのみ使用できます。
 
-**サポートされている値**: 次の内容を含む配列。
+**サポートされている値**: 文字列または文字列の配列で、以下を含みます:
 
 - 1行のコマンド。
 - [複数行に分割された](script.md#split-long-commands)長いコマンド。
@@ -1975,13 +1989,22 @@ cache-job:
 
 ##### `cache:key:files` {#cachekeyfiles}
 
+{{< history >}}
+
+- ファイルパスの上限は、GitLab 19.5で`increase_ci_cache_key_files_limit`という名前の[機能フラグ](../../administration/feature_flags/_index.md)とともに10に[変更](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161)されました。デフォルトでは無効になっています。
+
+{{< /history >}}
+
+> [!flag]
+> この機能の利用可否は、機能フラグによって制御されます。詳細については、履歴を参照してください。
+
 指定されたファイルの内容が変更されたときに、`cache:key:files`を使用して新しいキャッシュキーを生成します。コンテンツが変更されない場合、キャッシュキーはブランチおよびパイプライン全体で一貫性を保ちます。キャッシュを再利用して再構築する頻度を減らすことができるため、後続のパイプラインの実行が高速化されます。
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部として、または[`default`セクション](#default)でのみ使用できます。
 
 **サポートされている値**: 
 
-- 最大2つのファイルパスまたはパターンの配列。
+- 最大10個のファイルパスまたはパターンの配列。
 
 CI/CD変数はサポートされていません。
 
@@ -2007,7 +2030,7 @@ cache-job:
 
 - キャッシュ`key`は、リストされたファイルの内容から計算されたSHAです。ファイルが存在しない場合、キーの計算では無視されます。指定されたファイルが存在しない場合、フォールバックキーは`default`です。
 - `**/package.json`などのワイルドカードパターンを使用できます。
-- 最大2つのファイルを指定できます。許可されるパスまたはパターンの数を増やすための更新については、[イシュー301161](https://gitlab.com/gitlab-org/gitlab/-/work_items/301161)を参照してください。
+- 最大10個のファイルを指定できます。
 
 ---
 
@@ -2111,7 +2134,7 @@ rspec:
 
 **補足情報**:
 
-- `cache:untracked`と`cache:paths`を組み合わせて指定すると、追跡していないすべてのファイルと、設定されたパス内のファイルをキャッシュできます。`cache:paths`は、追跡したファイルや作業ディレクトリの外部にあるファイルを含む、特定のファイルをキャッシュするために使用します。`cache: untracked`を使用することで、追跡していないファイルもすべてキャッシュすることができます。例: 
+- `cache:untracked`と`cache:paths`を組み合わせて、追跡されていないすべてのファイルと設定されたパス内のファイルをキャッシュできます。`cache:paths`は、追跡したファイルや作業ディレクトリの外部にあるファイルを含む、特定のファイルをキャッシュするために使用します。`cache: untracked`を使用することで、追跡していないファイルもすべてキャッシュすることができます。例: 
 
   ```yaml
   rspec:
@@ -2122,7 +2145,7 @@ rspec:
         - binaries/
   ```
 
-  この例では、ジョブはリポジトリ内の追跡していないすべてのファイルと、`binaries/`内のすべてのファイルをキャッシュします。`binaries/`内に追跡していないファイルがある場合、それらはこの両方のキーワードでカバーされます。
+  この例では、ジョブはリポジトリ内の追跡されていないすべてのファイルと、`binaries/`内のすべてのファイルをキャッシュします。`binaries/`内に追跡していないファイルがある場合、それらはこの両方のキーワードでカバーされます。
 
 ---
 
@@ -2264,7 +2287,7 @@ rspec:
 
 **サポートされている値**: 
 
-- RE2正規表現。冒頭と末尾の両方が`/`である必要があります。カバレッジの数値と一致する必要があります。周囲のテキストも含めて一致しても問題ありません。そのため、正確な数値をキャプチャするために正規表現の文字グループを使用する必要はありません。RE2構文を使用するため、すべてグループは非キャプチャグループでなければなりません。
+- RE2正規表現。冒頭と末尾の両方が`/`である必要があります。カバレッジの数値と一致する必要があります。周囲のテキストも含めて一致しても問題ありません。そのため、正確な数値をキャプチャするために正規表現の文字グループを使用する必要はありません。一致した行に他の数値が含まれている場合は、キャプチャグループを使用してカバレッジのパーセンテージを選択します。
 
 **`coverage`の例**:
 
@@ -2283,6 +2306,7 @@ job1:
 
 - ジョブの出力に一致する行が複数ある場合、最後の行が使用されます。
 - 1行に複数のマッチがある場合、最後のマッチが使用されます。
+- 正規表現にキャプチャグループが使用されている場合、最後に一致したキャプチャがフラグメントとして使用されます。
 - 一致するフラグメントに複数のカバレッジ番号がある場合、最初の番号が使用されます。
 - 先頭のゼロは削除されます。
 - [子パイプライン](../pipelines/downstream_pipelines.md#parent-child-pipelines)からのカバレッジ出力は記録されません。[イシュー280818](https://gitlab.com/gitlab-org/gitlab/-/issues/280818)を参照してください。
@@ -2530,7 +2554,7 @@ stop_review_app:
 
 {{< history >}}
 
-- GitLab 17.7で`prepare`、`access`、および`verify`環境アクションをサポートするために[更新](https://gitlab.com/gitlab-org/gitlab/-/issues/437133)されました。
+- GitLab 17.7で`prepare`、`access`、`verify`の環境アクションをサポートするように[更新](https://gitlab.com/gitlab-org/gitlab/-/issues/437133)されました。
 
 {{< /history >}}
 
@@ -2606,7 +2630,7 @@ deploy:
         flux_resource_path: helm.toolkit.fluxcd.io/v2/namespaces/flux-system/helmreleases/helm-release-resource
 ```
 
-管理対象リソースを無効にする場合の **`environment:kubernetes`の例**:
+管理対象リソースを無効にする場合の**`environment:kubernetes`の例** :
 
 ```yaml
 deploy:
@@ -2671,7 +2695,7 @@ deploy:
 **補足情報**:
 
 - このジョブ定義から作成された環境には、この値に基づいて[プラン](../environments/_index.md#deployment-tier-of-environments)が割り当てられます。
-- この値が後で追加された場合、既存の環境のプランは更新されません。既存の環境のプランを更新するには、[Environments API](../../api/environments.md#update-an-existing-environment)を使用する必要があります。
+- この値が後で追加された場合、既存の環境のプランは更新されません。既存の環境では、[Environments API](../../api/environments.md#update-an-existing-environment)を使用してティアを更新する必要があります。
 
 **関連トピック**:
 
@@ -3016,6 +3040,7 @@ arm-sql-job:
 
 - `image:docker:platform`は、[`docker pull --platform`オプション](https://docs.docker.com/reference/cli/docker/image/pull/#options)にマップされます。
 - `image:docker:user`は、[`docker run --user`オプション](https://docs.docker.com/reference/cli/docker/container/run/#options)にマップされます。
+- Docker executorでは、Runnerホストとは異なるアーキテクチャ向けにビルドされたイメージを実行するには、ホストに`binfmt_misc`でエミュレーションサポートが登録されている必要があります。たとえば、[QEMUエミュレーターをインストールする](https://docs.docker.com/build/building/multi-platform/#install-qemu-manually)には、ホストで`docker run --privileged --rm tonistiigi/binfmt --install all`を実行します。エミュレーションサポートがない場合、ジョブは`exec format error`というメッセージで失敗します。GitLab Runner 19.1以前では、ホストに一致しない`platform`の値が無視され、代わりにコンテナがホストのアーキテクチャで実行されることがありました。
 
 ---
 
@@ -3358,7 +3383,9 @@ job2:
 
 ### `interruptible` {#interruptible}
 
-`interruptible`を使用して、[冗長なパイプラインを自動キャンセル](../pipelines/settings.md#auto-cancel-redundant-pipelines)する機能を設定します。この機能は、新しいコミットに対して同じref上で新しいパイプラインが開始された場合、ジョブが完了する前にそのジョブをキャンセルします。この機能が無効になっている場合、このキーワードは効果がありません。新しいパイプラインは、新しい変更を含むコミットに対して開始されたものである必要があります。たとえば、UIで**新しいパイプライン**を選択して同じコミットに対してパイプラインを実行した場合、**冗長なパイプラインを自動キャンセル**する機能は適用されません。
+[冗長なパイプラインを自動キャンセル](../pipelines/settings.md#auto-cancel-redundant-pipelines)機能を設定するには`interruptible`を使用します。この機能は、同じrefに対して新しいコミットのパイプラインが開始された場合、ジョブが完了する前にそのジョブをキャンセルします。無効にすると、このキーワードは効果を持ちません。
+
+たとえば、**新しいパイプライン**を使用して同じコミットのパイプラインを再実行した場合、このキーワードは効果を持ちません。
 
 **冗長なパイプラインを自動キャンセル**機能の動作は[`workflow:auto_cancel:on_new_commit`](#workflowauto_cancelon_new_commit)設定で制御できます。
 
@@ -3510,7 +3537,7 @@ production:
 - `needs`が[`parallel`](#parallel)キーワードを使用するジョブを参照している場合、それは1つのジョブだけでなく、並列に作成されるすべてのジョブに依存します。また、デフォルトでは、すべての並列ジョブからアーティファクトをダウンロードします。同じ名前のアーティファクトがある場合、上書きすることになり、最後にダウンロードしたアーティファクトだけが保存されます。
   - `needs`に（並列ジョブのすべてではなく）並列ジョブの一部のみを参照させるには、[`needs:parallel:matrix`](#needsparallelmatrix)キーワードを使用します。
 - 設定対象のジョブと同じステージのジョブを参照できます。
-- `needs`が`only`、`except`、`rules`の条件によりパイプラインに追加されない可能性があるジョブを参照する場合、パイプラインの作成に失敗する可能性があります。このパイプライン作成の失敗を解決するには、[`needs:optional`](#needsoptional)キーワードを使用します。
+- `needs`が`only`、`except`、または`rules`によってパイプラインから除外される可能性があるジョブを参照している場合、パイプラインの作成に失敗することがあります。このパイプライン作成の失敗を解決するには、[`needs:optional`](#needsoptional)キーワードを使用します。
 - パイプラインに`needs: []`を指定したジョブと[`.pre`](#stage-pre)ステージのジョブがある場合、これらはすべてパイプラインの作成直後に開始されます。`needs: []`を指定したジョブはすぐに開始され、`.pre`ステージのジョブもすぐに開始されます。
 
 ---
@@ -3637,7 +3664,13 @@ build_job:
 
 #### `needs:pipeline:job` {#needspipelinejob}
 
-[子パイプライン](../pipelines/downstream_pipelines.md#parent-child-pipelines)は、親パイプラインまたは同じ親子パイプライン階層にある別の子パイプラインの正常に完了したジョブからアーティファクトをダウンロードできます。
+{{< history >}}
+
+- `optional`オプションはGitLab 19.5で[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/349538)されました。
+
+{{< /history >}}
+
+[子パイプライン](../pipelines/downstream_pipelines.md#parent-child-pipelines)は、正常に完了したジョブからアーティファクトをダウンロードできます。そのジョブは、親パイプライン内にあっても、同じ階層内の別の子パイプライン内にあってもかまいません。
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部としてのみ使用できます。
 
@@ -3645,6 +3678,7 @@ build_job:
 
 - `needs:pipeline`: パイプラインID。同じ親子パイプライン階層に属するパイプラインである必要があります。
 - `job`: アーティファクトのダウンロード元のジョブ。
+- `optional`: [`needs:optional`](#needsoptional)と組み合わせて使用すると、親パイプラインに存在しないことがあるジョブをneedする際に役立ちます。
 
 **`needs:pipeline:job`の例**:
 
@@ -3692,7 +3726,7 @@ build_job:
 
 #### `needs:optional` {#needsoptional}
 
-パイプライン中に存在しないことのあるジョブを必須とするには、`needs`の設定に`optional: true`を追加します。定義されていない場合、`optional: false`がデフォルトです。
+パイプライン中に存在しないことのあるジョブを必須とするには、`needs`の設定に`optional: true`を追加します。定義されていない場合、`optional: false`がデフォルトです。`optional: true`を[`needs:pipeline:job`](#needspipelinejob)と組み合わせて使用すると、親パイプラインまたは別の子パイプラインに存在しないことがあるジョブをneedできます。
 
 [`rules`](#rules)、[`only`、または`except`](deprecated_keywords.md#only--except)を使用しているジョブや、[`include`](#include)によって追加されたジョブは、常にパイプラインに追加されるとは限りません。GitLabは、パイプラインを開始する前に`needs`の関係をチェックします。
 
@@ -3776,7 +3810,7 @@ upstream_status:
 
 #### `needs:parallel:matrix` {#needsparallelmatrix}
 
-ジョブで[`parallel:matrix`](#parallelmatrix)を使用すれば、単一のパイプラインで1つのジョブを複数のインスタンスとして同時実行し、ジョブのインスタンスごとに異なる変数値を使用できます。
+ジョブは[`parallel:matrix`](#parallelmatrix)を使用して、単一のパイプライン内でジョブを複数回並行して実行できます。ジョブの各インスタンスは異なる変数の値を使用します。
 
 `needs:parallel:matrix`を使用して、複数の並列ジョブに応じてジョブを順不同で実行します。
 
@@ -3852,12 +3886,12 @@ linux:rspec
 次のことを行う必要があります。
 
 - `pages: true`を定義し、`public`という名前のディレクトリを公開します。
-- 別のコンテンツディレクトリを使用する場合は、代わりに[`pages.publish`](#pagespublish)を定義します。
+- 別のコンテンツディレクトリを使用する場合は、[`pages.publish`](#pagespublish)を定義してください。
 - コンテンツディレクトリのルートに空ではない`index.html`ファイルを配置します。
 
 **キーワードのタイプ**: ジョブキーワード、またはジョブ名（非推奨）。ジョブの一部としてのみ使用できます。
 
-**サポートされている値**:
+**サポートされている値**: 
 
 - ブール値。`true`に設定すると、デフォルトの設定を使用します。
 - 設定オプションのハッシュ。詳細については、この後のセクションを参照してください。
@@ -3931,7 +3965,7 @@ create-pages:
   environment: production
 ```
 
-この例では、[Eleventy](https://www.11ty.dev)を使用して静的ウェブサイトを生成し、生成されたHTMLファイルを`dist/`ディレクトリに出力しています。このディレクトリはアーティファクトとしてエクスポートされ、GitLab Pagesで公開されます。
+この例では[Eleventy](https://www.11ty.dev)を使用して静的ウェブサイトを生成し、生成されたHTMLファイルを`dist/`ディレクトリに出力します。このディレクトリはアーティファクトとしてエクスポートされ、GitLab Pagesで公開されます。
 
 `pages.publish`フィールドでは変数も使用できます。例: 
 
@@ -4164,11 +4198,11 @@ deploystacks:
 
 `release`を使用して、[リリース](../../user/project/releases/_index.md)を作成します。
 
-リリースジョブは、[`glab` CLI](https://gitlab.com/gitlab-org/cli)にアクセスできる必要があり、これは`$PATH`にある必要があります。
+リリースジョブは、[`glab` CLI](https://docs.gitlab.com/cli/)にアクセスできる必要があり、これは`$PATH`にある必要があります。
 
 [Docker executor](https://docs.gitlab.com/runner/executors/docker/)を使用する場合は、次のGitLabコンテナレジストリにあるDockerイメージを使用できます: `registry.gitlab.com/gitlab-org/cli:latest`
 
-[Shell executor](https://docs.gitlab.com/runner/executors/shell/)などを使用する場合は、Runnerが登録されているサーバーに[`glab` CLIをインストール](https://gitlab.com/gitlab-org/cli#installation)します。
+[Shell executor](https://docs.gitlab.com/runner/executors/shell/)などを使用する場合は、Runnerが登録されているサーバーに[`glab` CLIをインストール](https://docs.gitlab.com/cli/#install-the-cli)します。
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部としてのみ使用できます。
 
@@ -4218,10 +4252,12 @@ release_job:
 - `release`セクションは、`script`キーワードの後、`after_script`の前に実行されます。
 - リリースが作成されるのは、ジョブのメインスクリプトが成功した場合のみです。
 - 同じリリースがすでに存在する場合、そのリリースは更新されず、`release`キーワードを含むジョブは失敗します。
+- `release`キーワードは[`glab` CLI](https://docs.gitlab.com/cli/)を使用し、`glab release create`でリリースを作成します。リリースはデフォルトで[`CI_JOB_TOKEN`](../jobs/ci_job_token.md)を使用して認証されます。これらのCI/CD変数のいずれかがジョブで定義されている場合、`glab`は代わりにそのトークンを次の順序で使用します: `GITLAB_TOKEN`、`GITLAB_ACCESS_TOKEN`、または`OAUTH_TOKEN`。`glab`のトークン解決では、これらのトークンは`CI_JOB_TOKEN`よりも[優先](https://docs.gitlab.com/cli/authentication/#token-precedence)されます。このトークンに必要なAPIスコープがない場合、リリースは401 Unauthorizedエラーで失敗することがあります。
 
 **関連トピック**:
 
 - [`release`キーワードのCI/CDの例](../../user/project/releases/_index.md#creating-a-release-by-using-a-cicd-job)。
+- [`release-cli`から`glab` CLIに移行する](../../user/project/releases/release_cli.md)
 - [単一のパイプラインで複数のリリースを作成する](../../user/project/releases/_index.md#create-multiple-releases-in-a-single-pipeline)。
 - [カスタムSSL CA認証局を使用する](../../user/project/releases/_index.md#use-a-custom-ssl-ca-certificate-authority)。
 
@@ -4467,7 +4503,7 @@ test_advanced:
     exit_codes: 137
 ```
 
-終了コードが`137`の場合、またはRunnerのシステムエラーが発生した場合、`test_advanced`は最大2回まで再試行されます。
+終了コードが`137`の場合、またはRunnerのシステムエラーが発生した場合、`test_advanced`は最大2回再試行されます。
 
 ---
 
@@ -4496,7 +4532,11 @@ test_advanced:
   - RunnerがDockerイメージのプルに失敗した。[executor](https://docs.gitlab.com/runner/executors/)が`docker`、`docker+machine`、`kubernetes`の場合。
   - GitLab 19.1で導入され、一部の失敗は`script_failure`から、より正確な`runner_configuration_error`に変更されました。
 - `api_failure`: APIの失敗時に再試行します。
-- `stuck_or_timeout_failure`: ジョブがスタックした場合、またはタイムアウトした場合に再試行します。GitLab 19.1で非推奨になりました。`stuck_pending_with_matching_runners`、`stuck_pending_no_matching_runners`、`no_updates_running`、または`no_updates_canceling`のいずれかで再試行します。代わりにこれらの値を使用してください。
+- `stuck_or_timeout_failure`: ジョブがスタックするかタイムアウトした場合に再試行します。GitLab 19.1で非推奨になりました。`stuck_pending_with_matching_runners`、`stuck_pending_no_matching_runners`、`no_updates_running`、または`no_updates_canceling`のいずれかで再試行します。代わりにこれらの値を使用してください。GitLab 19.0以降では、この理由は履歴データのためだけに保持されます。新しいジョブでは、代わりに以下に示すより具体的な理由のいずれかが使用されます。このような場合にもジョブを再試行するには、新しい理由も設定してください。
+- `stuck_pending_with_matching_runners`: 一致するRunnerが利用可能であるにもかかわらず、ジョブが長時間保留状態のままである場合に再試行します。
+- `stuck_pending_no_matching_runners`: ジョブの要件（タグや保護状態など）に一致するRunnerがないためにジョブが保留状態のままである場合に再試行します。
+- `no_updates_running`: ジョブが実行中状態であるにもかかわらず、たとえばジョブスクリプトがハングしたりRunnerの接続が失われたりして長時間動作が見られない場合に再試行します。
+- `no_updates_canceling`: ジョブがキャンセル中状態であるにもかかわらず長時間動作が見られない場合に再試行します。
 - `runner_system_failure`: Runnerのシステムエラーが発生した場合（ジョブのセットアップの失敗など）に再試行します。
   - GitLab 19.1で導入され、一部の失敗は`runner_system_failure`から、より正確な`runner_external_dependency_failure`または`runner_interrupted`に変更されました。
 - `runner_configuration_error`: 無効なイメージまたはタグ、互換性のないプルポリシー、または設定ミスのあるRunnerなど、CI/CDまたはRunnerの設定エラーが原因でジョブが失敗した場合は再試行します。
@@ -4505,6 +4545,8 @@ test_advanced:
 - `runner_unsupported`: Runnerがサポートされていない場合に再試行します。
 - `stale_schedule`: 遅延ジョブを実行できなかった場合に再試行します。
 - `job_execution_timeout`: ジョブに対して設定されている最大実行時間をスクリプトが超過した場合に再試行します。GitLab 19.1で非推奨になりました。`server_timeout_running`または`server_timeout_canceling`のいずれかで再試行します。代わりにこれらの値を使用してください。
+- `server_timeout_running`: 実行中のジョブが最大実行時間を超え、サーバー側のタイムアウト強制によってジョブが破棄された場合に再試行します。
+- `server_timeout_canceling`: キャンセル中のジョブが最大実行時間を超え、キャンセル処理中にサーバー側のタイムアウト強制によってジョブが破棄された場合に再試行します。
 - `archived_failure`: ジョブがアーカイブされていて実行できない場合に再試行します。
 - `unmet_prerequisites`: ジョブの前提条件タスクが正常に完了しなかった場合に再試行します。
 - `scheduler_failure`: スケジューラーがジョブをRunnerに割り当てられなかった場合に再試行します。
@@ -4531,7 +4573,9 @@ test:
     max: 2
     when:
       - runner_system_failure
-      - stuck_or_timeout_failure
+      - stuck_pending_with_matching_runners
+      - stuck_pending_no_matching_runners
+      - no_updates_running
 ```
 
 ---
@@ -4676,7 +4720,7 @@ job:
 
 新しいブランチパイプラインの場合、またはGitの`push`イベントがない場合、`rules: changes`は常にtrueと評価され、ジョブは常に実行されます。タグパイプライン、スケジュールされたパイプライン、手動パイプラインなどのパイプラインには、Git `push`イベントは関連付けられていません。これらのケースに対応するには、[`rules: changes: compare_to`](#ruleschangescompare_to)を使用して、パイプラインのrefと比較するブランチを指定します。
 
-`compare_to`を使用しない場合、`rules: changes`は[ブランチパイプライン](../pipelines/pipeline_types.md#branch-pipeline)または[マージリクエストパイプライン](../pipelines/merge_request_pipelines.md)のみに使用してください。ただし、新しいブランチを作成する際は、`rules: changes`は依然としてtrueと評価されます。次のように動作します。
+`compare_to`を使用しない場合、`rules: changes`は[ブランチパイプライン](../pipelines/pipeline_types.md#branch-pipeline)または[マージリクエストパイプライン](../pipelines/merge_request_pipelines.md)でのみ使用する必要があります。ただし、`rules: changes`は新しいブランチを作成するときには、依然としてtrueと評価されます。次のように動作します。
 
 - マージリクエストパイプラインでは、`rules:changes`は、変更内容をターゲットMRブランチと比較します。
 - ブランチパイプラインでは、`rules:changes`は、変更内容をブランチの直前のコミットと比較します。
@@ -4691,7 +4735,7 @@ job:
 - 次のようなワイルドカードパス。
   - 単一のディレクトリ（例: `path/to/directory/*`）。
   - ディレクトリとそのすべてのサブディレクトリ（例: `path/to/directory/**/*`）。
-- 同じ拡張子または複数の拡張子を持つすべてのファイルを対象とするワイルドカード[glob](https://en.wikipedia.org/wiki/Glob_(programming))パス（例: `*.md`、`path/to/directory/*.{rb,py,sh}`）。
+- 同じ拡張子または複数の拡張子を持つすべてのファイルを対象とするワイルドカード[glob](https://en.wikipedia.org/wiki/Glob_(programming))パス（例: `*.md`、`path/to/directory/*.{rb,py,sh}`）。`*`で始まるパスは、二重引用符（`"`）で囲む必要があります。
 - ルートディレクトリまたはすべてのディレクトリ内のファイルを対象とするワイルドカードパス（二重引用符で囲む）。例: `"*.json"`、`"**/*.json"`。
 
 **`rules:changes`の例**:
@@ -5237,7 +5281,7 @@ job:
 
 {{< history >}}
 
-- GitLab 17.3で、`pipeline_run_keyword`という[機能フラグ](../../administration/feature_flags/_index.md)を持つ[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/440487)されました。デフォルトでは無効になっています。GitLab Runner 17.1が必要です。
+- GitLab 17.3で`pipeline_run_keyword`[機能フラグ](../../administration/feature_flags/_index.md)とともに[導入](https://gitlab.com/gitlab-org/gitlab/-/issues/440487)されました。デフォルトでは無効になっています。GitLab Runner 17.1が必要です。
 - 機能フラグ`pipeline_run_keyword`は、GitLab 17.5で[削除](https://gitlab.com/gitlab-org/gitlab/-/issues/471925)されました。
 
 {{< /history >}}
@@ -5298,7 +5342,7 @@ job:
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部としてのみ使用できます。
 
-**サポートされている値**: 次の内容を含む配列。
+**サポートされている値**: 文字列または文字列の配列で、以下を含みます:
 
 - 1行のコマンド。
 - [複数行に分割された](script.md#split-long-commands)長いコマンド。
@@ -5438,7 +5482,7 @@ job:
 **サポートされている値**: 
 
 - `name`: シークレットの名前。
-- `source`: オプション。シークレットのソース。指定しない場合、現在のプロジェクトにデフォルト設定されます。グループシークレットには`group/<full-path-to-group>`を使用します。
+- `source`: オプション。シークレットのソース。指定しない場合、現在のプロジェクトにデフォルト設定されます。グループシークレットには`group/<full-path-to-group>`を使用します。グループは、プロジェクトのグループまたはその親グループのいずれかである必要があります。
 
 **`secrets:gitlab_secrets_manager`の例**:
 
@@ -5537,7 +5581,7 @@ job:
 
 **補足情報**:
 
-- `token`キーワードが設定されておらず、トークンが1つしか定義されていない場合、定義されたトークンが自動的に使用されます。
+- `token`キーワードが設定されておらず、定義されているトークンが1つだけの場合、その定義されたトークンが自動的に使用されます。
 - 複数のトークンが定義されている場合は、`token`キーワードを設定して、使用するトークンを指定する必要があります。使用するトークンを指定しない場合、ジョブの実行ごとにどのトークンが使用されるかを予測することはできません。
 
 ---
@@ -5692,6 +5736,7 @@ arm-sql-job:
 
 - `services:docker:platform`は、[`docker pull --platform`オプション](https://docs.docker.com/reference/cli/docker/image/pull/#options)にマップされます。
 - `services:docker:user`は、[`docker run --user`オプション](https://docs.docker.com/reference/cli/docker/container/run/#options)にマップされます。
+- Docker executorでは、Runnerホストとは異なるアーキテクチャ向けにビルドされたサービスイメージを実行するには、ホストに`binfmt_misc`でエミュレーションサポートが登録されている必要があります。詳細については、[`image:docker`](#imagedocker)を参照してください。
 
 ---
 
@@ -6021,7 +6066,7 @@ job:
 
 `timeout`を使用して、特定のジョブのタイムアウトを設定します。ジョブがタイムアウトより長く実行されると、ジョブは失敗します。
 
-ジョブレベルのタイムアウトは、[プロジェクトレベルのタイムアウト](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)よりも長くすることができますが、[Runnerのタイムアウト](../runners/configure_runners.md#set-the-maximum-job-timeout)よりも長くすることはできません。
+ジョブレベルのタイムアウトは[プロジェクトのタイムアウト](../pipelines/settings.md#set-a-limit-for-how-long-jobs-can-run)より長くできますが、[Runnerのタイムアウト](../runners/configure_runners.md#set-the-maximum-job-timeout)より長くすることはできません。
 
 **キーワードのタイプ**: ジョブキーワード。ジョブの一部としてのみ使用できます。
 
@@ -6132,6 +6177,8 @@ trigger:
 **サポートされている値**: 
 
 - 子パイプラインの設定ファイルのパス。
+
+パス内でのCI/CD変数のサポートは限定的です。[`trigger:include`パスの変数が空であるか予期しない値になっている](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value)を参照してください。代わりに[入力](../inputs/_index.md)の使用を検討してください。
 
 **`trigger:include`の例**:
 
@@ -6264,7 +6311,7 @@ trigger_job:
 - デフォルトでは、後続ステージのジョブは、トリガージョブが完了するまで開始されません。
 - ダウンストリームパイプラインの[ブロック手動ジョブ](../jobs/job_control.md#types-of-manual-jobs)は、トリガージョブが成功または失敗としてマークされる前に実行する必要があります。
 - `strategy:depend`を使用する場合（推奨されていません。代わりに`strategy:mirror`を使用してください）:
-  - 手動ジョブが原因でダウンストリームパイプラインのステータスが**手動アクション待ち**（{{< icon name="status_manual" >}}）になっている場合、トリガージョブは**実行中**（{{< icon name="status_running" >}}）と表示されます。
+  - 手動ジョブが原因でダウンストリームパイプラインのステータスが**手動アクション待ち**（{{< icon name="status_manual" >}}）の場合、トリガージョブは**実行中**（{{< icon name="status_running" >}}）と表示されます。
   - ダウンストリームパイプラインに失敗したジョブがあっても、そのジョブで[`allow_failure: true`](#allow_failure)を使用している場合、ダウンストリームパイプラインは成功と見なされ、トリガージョブは**成功**と表示されます。
 
 ---
@@ -6277,8 +6324,8 @@ trigger_job:
 
 **サポートされている値**: 
 
-- `yaml_variables`: `true`（デフォルト）、または`false`。`true`の場合、トリガージョブで定義されている変数がダウンストリームパイプラインに渡されます。
-- `pipeline_variables`: `true`または`false`（デフォルト）。`true`の場合、[パイプライン変数](../variables/_index.md#cicd-variable-precedence)がダウンストリームパイプラインに渡されます。
+- `yaml_variables`: `true`（デフォルト）、または`false`。`true`の場合、トリガージョブで定義されている変数がダウンストリームパイプラインに渡されます。これには、ジョブが継承する[デフォルト変数](#default-variables)と、トリガージョブの`variables`ブロックで直接定義されている変数の両方が含まれます。
+- `pipeline_variables`: `true`または`false`（デフォルト）。`true`の場合、[パイプライン変数](../variables/_index.md#use-pipeline-variables)がダウンストリームパイプラインに渡されます。これには、手動パイプライン実行やスケジュールされたパイプラインからの変数、および`needs`に記載されているジョブからのdotenv変数が含まれます。
 
 **`trigger:forward`の例**:
 
@@ -6335,6 +6382,7 @@ child3:
 **補足情報**:
 
 - `trigger:forward`でダウンストリームパイプラインに転送されるCI/CD変数は、優先順位の高い[パイプライン変数](../variables/_index.md#cicd-variable-precedence)です。ダウンストリームパイプラインで同じ名前の変数が定義されている場合、その変数は通常、転送された変数によって上書きされます。
+- `forward:yaml_variables`は、[`trigger:include`](#triggerinclude)パス内のCI/CD変数にも影響します。詳細については、[`trigger:include`パスの変数が空であるか予期しない値になっている](../pipelines/downstream_pipelines_troubleshooting.md#variable-in-a-triggerinclude-path-is-empty-or-has-an-unexpected-value)を参照してください。
 
 ---
 
@@ -6485,7 +6533,7 @@ deploy_production:
 **補足情報**:
 
 - タイマーが開始するのは、前のジョブが終了したときではなく、ジョブのステージが開始されたときです。
-- 遅延ジョブを手動ですぐに開始するには、パイプラインビューで**再生**（{{< icon name="play" >}}）を選択します。
+- 遅延ジョブをすぐに手動で開始するには、パイプラインビューで**再生**（{{< icon name="play" >}}）を選択します。
 - 最小遅延期間は1秒、最大遅延期間は1週間です。
 - `start_in`は、[`when`](#when)が`delayed`に設定されている場合にのみ機能します。`when`に他の値を使用すると、設定が無効になります。ジョブが`rules`を使用している場合、`start_in`および`when`は、ジョブレベルではなく、`rules`で定義する必要があります。そうでない場合は、検証エラー（`config key may not be used with 'rules': start_in`）が表示されます。
 - `start_in`は`workflow:rules`ではサポートされていませんが、構文違反は発生しません。

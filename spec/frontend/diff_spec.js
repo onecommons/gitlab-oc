@@ -3,6 +3,30 @@ import createEventHub from '~/helpers/event_hub_factory';
 import Diff from '~/diff';
 
 describe('Diff', () => {
+  describe('elementsForRenderedDiff', () => {
+    it('merges elements by file hash and toggle entity', () => {
+      const diff = new Diff();
+      const container = document.createElement('div');
+      const elements = ['rawButton', 'renderedButton', 'rawButton'].map((name, index) => {
+        const element = document.createElement('button');
+        element.dataset.fileHash = index === 2 ? 'second' : 'first';
+        element.dataset.diffToggleEntity = name;
+        container.appendChild(element);
+        return element;
+      });
+      document.body.appendChild(container);
+
+      try {
+        expect(diff.elementsForRenderedDiff()).toEqual({
+          first: { rawButton: elements[0], renderedButton: elements[1] },
+          second: { rawButton: elements[2] },
+        });
+      } finally {
+        container.remove();
+      }
+    });
+  });
+
   describe('diff <-> tabs interactions', () => {
     let hub;
 

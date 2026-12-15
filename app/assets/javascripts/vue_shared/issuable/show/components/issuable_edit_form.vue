@@ -80,8 +80,8 @@ export default {
     },
   },
   created() {
-    eventHub.$on('update.issuable', this.resetAutosave);
-    eventHub.$on('close.form', this.resetAutosave);
+    eventHub.$on('update-issuable', this.resetAutosave);
+    eventHub.$on('close-form', this.resetAutosave);
   },
   mounted() {
     if (this.enableAutosave) this.initAutosave();
@@ -89,9 +89,9 @@ export default {
     // eslint-disable-next-line no-new
     if (this.enableZenMode) new ZenMode();
   },
-  beforeDestroy() {
-    eventHub.$off('update.issuable', this.resetAutosave);
-    eventHub.$off('close.form', this.resetAutosave);
+  beforeUnmount() {
+    eventHub.$off('update-issuable', this.resetAutosave);
+    eventHub.$off('close-form', this.resetAutosave);
   },
   methods: {
     initAutosave() {

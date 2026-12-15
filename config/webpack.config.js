@@ -1,12 +1,5 @@
-// eslint-disable-next-line import/order
+// eslint-disable-next-line import-x/order
 const crypto = require('./helpers/patched_crypto');
-
-// eslint-disable-next-line import/order
-const vueVersion = require('./helpers/vue_version');
-
-const { VUE_VERSION, USE_VUE3, USE_VUE3_COMPILER, VUE_LOADER_MODULE, logVueVersion } = vueVersion;
-
-logVueVersion('[V]');
 
 const fs = require('fs');
 const path = require('path');
@@ -15,19 +8,17 @@ const BABEL_VERSION = require('@babel/core/package.json').version;
 
 const BABEL_LOADER_VERSION = require('babel-loader/package.json').version;
 const CompressionPlugin = require('compression-webpack-plugin');
+const TerserPlugin = require('terser-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
-// eslint-disable-next-line import/no-dynamic-require
-const { VueLoaderPlugin } = require(VUE_LOADER_MODULE);
-// eslint-disable-next-line import/no-dynamic-require
-const VUE_LOADER_VERSION = require(`${VUE_LOADER_MODULE}/package.json`).version;
+const { VueLoaderPlugin } = require('vue-loader-vue3');
+const VUE_LOADER_VERSION = require('vue-loader-vue3/package.json').version;
 const EXACT_VUE_VERSION = require('vue/package.json').version;
 
 const webpack = require('webpack');
 const { BundleAnalyzerPlugin } = require('webpack-bundle-analyzer');
 const { StatsWriterPlugin } = require('webpack-stats-plugin');
-const WEBPACK_VERSION = require('webpack/package.json').version;
 const MonacoWebpackPlugin = require('monaco-editor-webpack-plugin');
-const { isCustomElement } = require('./vue3migration/vue3_template_compiler');
+const { isCustomElement } = require('./vue3migration/compilers/vue3_template');
 
 const {
   IS_EE,
@@ -37,6 +28,7 @@ const {
   WEBPACK_OUTPUT_PATH,
   SOURCEGRAPH_PUBLIC_PATH,
   GITLAB_WEB_IDE_PUBLIC_PATH,
+  MFE_DUO_CHAT_PUBLIC_PATH,
   copyFilesPatterns,
   IS_PRODUCTION,
   IS_DEV_SERVER,
@@ -53,8 +45,6 @@ const createIncrementalWebpackCompiler = require('./helpers/incremental_webpack_
 const vendorDllHash = require('./helpers/vendor_dll_hash');
 
 const GraphqlKnownOperationsPlugin = require('./plugins/graphql_known_operations_plugin');
-const Vue3MigrationManifestPlugin = require('./plugins/vue3_migration_manifest_plugin');
-const WebpackVue3InfectionPlugin = require('./plugins/webpack_vue3_infection_plugin');
 const { supportedBrowsersHash } = require('./helpers/supported_browsers');
 const { aliases } = require('./helpers/aliases');
 const { baseEntryPoints } = require('./helpers/entry_points');
@@ -69,8 +59,7 @@ const INCREMENTAL_COMPILER_ENABLED =
 const INCREMENTAL_COMPILER_TTL = Number(process.env.DEV_SERVER_INCREMENTAL_TTL) || Infinity;
 const INCREMENTAL_COMPILER_RECORD_HISTORY = IS_DEV_SERVER && !process.env.CI;
 const WEBPACK_REPORT = process.env.WEBPACK_REPORT && process.env.WEBPACK_REPORT !== 'false';
-const WEBPACK_MEMORY_TEST =
-  process.env.WEBPACK_MEMORY_TEST && process.env.WEBPACK_MEMORY_TEST !== 'false';
+const NO_MINIFY = process.env.NO_MINIFY && process.env.NO_MINIFY !== 'false';
 let NO_COMPRESSION = process.env.NO_COMPRESSION && process.env.NO_COMPRESSION !== 'false';
 let NO_SOURCEMAPS = process.env.NO_SOURCEMAPS && process.env.NO_SOURCEMAPS !== 'false';
 let NO_HASHED_CHUNKS = process.env.NO_HASHED_CHUNKS && process.env.NO_HASHED_CHUNKS !== 'false';
@@ -98,38 +87,33 @@ const incrementalCompiler = createIncrementalWebpackCompiler(
 
 const alias = { ...aliases };
 
-// Mermaid v11's transitive deps use package.json "exports" without "main"
-// fallbacks. Webpack 4 doesn't support the exports field, so we alias them
-// to their actual entry files. (Rspack supports "exports", so it omits these.)
 Object.assign(alias, {
-  '@mermaid-js/parser': path.join(
-    ROOT_PATH,
-    'node_modules/@mermaid-js/parser/dist/mermaid-parser.core.mjs',
-  ),
-  '@mermaid-js/layout-elk': path.join(
-    ROOT_PATH,
-    'node_modules/@mermaid-js/layout-elk/dist/mermaid-layout-elk.core.mjs',
-  ),
-  // ELK's lazily loaded chunk imports the bare `mermaid` package; map it to the aliased install.
-  mermaid$: 'mermaid-v11',
-  '@chevrotain/cst-dts-gen': path.join(
-    ROOT_PATH,
-    'node_modules/@chevrotain/cst-dts-gen/lib/src/api.js',
-  ),
-  '@chevrotain/gast': path.join(ROOT_PATH, 'node_modules/@chevrotain/gast/lib/src/api.js'),
-  '@chevrotain/regexp-to-ast': path.join(
-    ROOT_PATH,
-    'node_modules/@chevrotain/regexp-to-ast/lib/src/api.js',
-  ),
-  '@chevrotain/utils': path.join(ROOT_PATH, 'node_modules/@chevrotain/utils/lib/src/api.js'),
-  chevrotain: path.join(ROOT_PATH, 'node_modules/chevrotain/lib/src/api.js'),
-  'chevrotain-allstar': path.join(ROOT_PATH, 'node_modules/chevrotain-allstar/lib/index.js'),
-  langium: path.join(ROOT_PATH, 'node_modules/langium/lib/index.js'),
   // @json-render/vue imports `@json-render/core/store-utils`, an "exports"-only
   // subpath of @json-render/core.
   '@json-render/core/store-utils': path.join(
     ROOT_PATH,
     'node_modules/@json-render/core/dist/store-utils.mjs',
+  ),
+  // vscode-languageserver-* ship UMD + ESM builds. Webpack 4 falls back to the
+  // UMD "main" field and emits a critical-dependency warning for the dynamic
+  // require() inside it. Point webpack directly at the clean ESM build.
+  'vscode-languageserver-types': path.join(
+    ROOT_PATH,
+    'node_modules/vscode-languageserver-types/lib/esm/main.js',
+  ),
+  'vscode-languageserver-textdocument': path.join(
+    ROOT_PATH,
+    'node_modules/vscode-languageserver-textdocument/lib/esm/main.js',
+  ),
+
+  // @gitlab-mfe/context has no "main" field — only a package.json "exports"
+  // entry that Webpack 4 cannot resolve. Alias to the concrete dist file.
+  '@gitlab-mfe/context': path.join(ROOT_PATH, 'node_modules/@gitlab-mfe/context/dist/index.js'),
+
+  // runtime-core's logger imports the "./browser" sub-path of error-codes.
+  '@module-federation/error-codes/browser': path.join(
+    ROOT_PATH,
+    'node_modules/@module-federation/error-codes/dist/browser.mjs',
   ),
 });
 
@@ -157,9 +141,9 @@ const defaultJsOptions = {
     // Ensure that changing supported browsers will refresh the cache
     // in order to not pull in outdated files that import core-js
     supportedBrowsersHash,
-    // A VUE_VERSION changes how we alias certain packages
-    // use a different cache to prevent issues when switching between versions
-    VUE_VERSION,
+    // package.json, yarn.lock and patch-package patches: transpiled output of a
+    // changed dependency must not be served from the cache of the old one.
+    vendorDllHash(),
   ].join('|'),
   cacheCompression: false,
 };
@@ -173,10 +157,22 @@ const vueLoaderOptions = {
     webpack.version,
     EXACT_VUE_VERSION,
     VUE_LOADER_VERSION,
-    VUE_VERSION,
+    vendorDllHash(),
   ].join('|'),
+  compiler: path.join(ROOT_PATH, 'config/vue3migration/compilers/vue3_template.js'),
   compilerOptions: {
     whitespace: 'preserve',
+    compatConfig: {
+      MODE: 2,
+
+      COMPILER_V_BIND_OBJECT_ORDER: 'suppress-warning',
+      COMPILER_V_BIND_SYNC: 'suppress-warning',
+      COMPILER_V_IF_V_FOR_PRECEDENCE: 'suppress-warning',
+      COMPILER_V_ON_NATIVE: 'suppress-warning',
+    },
+    // Has no real effect here, since we're using thread-loader which serializes config passing to threads
+    // Implemented in custom compiler itself instead, kept here for future upgrade and consistency with vite
+    isCustomElement,
   },
 };
 
@@ -196,41 +192,19 @@ const shouldExcludeFromCompiling = (modulePath) => {
     return false;
   }
 
+  // @module-federation/* dist files ship modern syntax (optional chaining,
+  // nullish coalescing) that Webpack 4's parser cannot handle on its own, so
+  // the MFE loader's import chain fails to build. Run them through babel-loader.
+  if (new RegExp(path.join(ROOT_PATH, 'node_modules/@module-federation')).test(modulePath)) {
+    return false;
+  }
+
   // Exclude other ./node_modules and ./vendor/assets modules
   return (
     new RegExp(path.join(ROOT_PATH, 'node_modules')).test(modulePath) ||
     new RegExp(path.join(ROOT_PATH, 'vendor/assets')).test(modulePath)
   );
 };
-
-// vue2_compiler.js wraps vue-template-compiler and injects distinct keys on same-tag
-// v-if/v-else branches (mirroring the Vue 3 compiler). It's the default for the Vue 2
-// build *and* for the `?vue3`-infected islands compiled here that run on @vue/compat:
-// without those keys the branches are patched in place, and @vue/compat crashes in
-// invokeDirectiveHook ("Cannot read properties of undefined (reading 'value')") when
-// they differ in directives (e.g. v-gl-tooltip on one branch only). The injected keys
-// are a no-op for the Vue 2 runtime. Only the full Vue 3 compiler build overrides it.
-vueLoaderOptions.compiler = path.join(ROOT_PATH, 'config/vue3migration/vue2_compiler.js');
-
-if (USE_VUE3) {
-  if (USE_VUE3_COMPILER) {
-    vueLoaderOptions.compiler = path.join(
-      ROOT_PATH,
-      'config/vue3migration/vue3_template_compiler.js',
-    );
-    vueLoaderOptions.compilerOptions.compatConfig = {
-      MODE: 2,
-
-      COMPILER_V_BIND_OBJECT_ORDER: 'suppress-warning',
-      COMPILER_V_BIND_SYNC: 'suppress-warning',
-      COMPILER_V_IF_V_FOR_PRECEDENCE: 'suppress-warning',
-      COMPILER_V_ON_NATIVE: 'suppress-warning',
-    };
-    // Has no real effect here, since we're using thread-loader which serializes config passing to threads
-    // Implemented in custom compiler itself instead, kept here for future upgrade and consistency with vite
-    vueLoaderOptions.compilerOptions.isCustomElement = isCustomElement;
-  }
-}
 
 let entriesState = {
   autoEntriesCount: 0,
@@ -248,16 +222,7 @@ module.exports = {
   context: path.join(ROOT_PATH, 'app/assets/javascripts'),
 
   entry: () => {
-    /*
-    If you create manual entries, ensure that these import `app/assets/javascripts/webpack.js` right at
-    the top of the entry in order to ensure that the public path is correctly determined for loading
-    assets async. See: https://webpack.js.org/configuration/output/#outputpublicpath
-
-    Note: WebPack 5 has an 'auto' option for the public path which could allow us to remove this option
-    Note 2: If you are using web-workers, you might need to reset the public path, see:
-    https://gitlab.com/gitlab-org/gitlab/-/issues/321656
-     */
-    const generated = generateEntries(baseEntryPoints.default);
+    const generated = generateEntries();
     entriesState = generated.entriesState;
     return {
       ...baseEntryPoints,
@@ -304,11 +269,6 @@ module.exports = {
         loader: 'babel-loader',
       },
       {
-        test: /(@cubejs-client\/(vue|core)).*\.(js)?$/,
-        include: /node_modules/,
-        loader: 'babel-loader',
-      },
-      {
         test: /gridstack\/.*\.js$/,
         include: /node_modules/,
         loader: 'babel-loader',
@@ -333,10 +293,11 @@ module.exports = {
         ],
       },
       {
-        // mermaid v11 and its transitive deps (@mermaid-js/parser, @iconify/utils,
-        // langium, etc.) use modern syntax (optional chaining, static blocks) that
-        // webpack 4 can't parse. Transpile them along with both mermaid versions.
-        test: /(mermaid(-v11)?|@mermaid-js|@iconify\/utils|langium|vscode-\w+|chevrotain(-allstar)?|@chevrotain)\/.*\.m?js$/,
+        // mermaid v12 and its transitive deps (@mermaid-js/parser, @iconify/utils,
+        // es-toolkit) use modern syntax (optional chaining, static blocks) that
+        // webpack 4 can't parse. Transpile them.
+        // vscode-uri (pulled by monaco-yaml) ships the same kind of syntax in its UMD build.
+        test: /(mermaid(-v\d+)?|@mermaid-js|@iconify\/utils|es-toolkit|vscode-\w+)\/.*\.m?js$/,
         include: /node_modules/,
         loader: 'babel-loader',
       },
@@ -413,6 +374,22 @@ module.exports = {
         options: defaultJsOptions,
       },
       {
+        // The Yjs CRDT stack ships untranspiled `?.` and `??`, which webpack 4's
+        // parser can't read. y-prosemirror publishes its `src/` directly.
+        test: /\.[mc]?js$/,
+        include: /node_modules\/(yjs|y-prosemirror|y-protocols|lib0)\//,
+        loader: 'babel-loader',
+        options: defaultJsOptions,
+      },
+      {
+        // @github/arianotify-polyfill (class fields, private methods) and web-vitals
+        // (class fields, `?.`, `??`) ship syntax that webpack 4's parser can't read.
+        test: /\.js$/,
+        include: /node_modules\/(@github\/arianotify-polyfill|web-vitals)\//,
+        loader: 'babel-loader',
+        options: defaultJsOptions,
+      },
+      {
         test: /\.(js|cjs)$/,
         exclude: shouldExcludeFromCompiling,
         use: [
@@ -445,7 +422,7 @@ module.exports = {
       },
       {
         test: /\.vue$/,
-        loader: VUE_LOADER_MODULE,
+        loader: 'vue-loader-vue3',
         options: vueLoaderOptions,
       },
       {
@@ -530,6 +507,17 @@ module.exports = {
   },
 
   optimization: {
+    // Terser forks (CPU count - 1) workers that run outside the main Node heap,
+    // so scripts/lib/assets_heap_sizing.rb must leave memory for them.
+    minimize: IS_PRODUCTION && !NO_MINIFY,
+    // Same as the webpack 4 default, but cached in CACHE_PATH so CI keeps it in the partial assets cache
+    minimizer: [
+      new TerserPlugin({
+        cache: path.join(CACHE_PATH, 'terser-webpack-plugin'),
+        parallel: true,
+        sourceMap: !NO_SOURCEMAPS,
+      }),
+    ],
     // Replace 'hashed' with 'deterministic' in webpack 5
     moduleIds: 'hashed',
     chunkIds: 'named', // at least makes named chunks stable,
@@ -540,12 +528,28 @@ module.exports = {
       automaticNameDelimiter: '-',
       cacheGroups: {
         default: false,
-        common: () => ({
-          priority: 20,
-          name: 'main',
-          chunks: 'initial',
-          minChunks: entriesState.autoEntriesCount * 0.9,
-        }),
+        // One copy of the Vue 3 runtime for `main.vue3`, Vue 3 pages and the lazy chunks
+        // that the super sidebar loads on every page.
+        vue3_runtime: {
+          priority: 30,
+          name: 'vue3_runtime',
+          chunks: 'all',
+          enforce: true,
+          test: /[\\/]node_modules[\\/]@vue[\\/]compat[\\/]/,
+        },
+        // Every page loads `main`, so its modules and the modules that almost every
+        // page uses go into one chunk. `chunks: 'all'` also keeps lazy chunks from
+        // copying them, and `enforce` stops the limits below from splitting it.
+        // Webpack 4 calls `test(module, chunks)`; see config/rspack/cache_groups.js.
+        main: {
+          priority: 21,
+          name: 'main_shared',
+          chunks: 'all',
+          enforce: true,
+          test: (module, chunks) =>
+            chunks.some((chunk) => chunk.name === 'main') ||
+            chunks.length >= entriesState.autoEntriesCount * 0.9,
+        },
         prosemirror: {
           priority: 17,
           name: 'prosemirror',
@@ -585,7 +589,6 @@ module.exports = {
   },
 
   plugins: [
-    !USE_VUE3 && new WebpackVue3InfectionPlugin(),
     // A custom function is needed because chunkIds: "named" alone only
     // affects chunks that already have names (entry points, chunks with
     // magic comments such as:
@@ -652,8 +655,6 @@ module.exports = {
     }),
 
     new GraphqlKnownOperationsPlugin({ filename: 'graphql_known_operations.yml' }),
-
-    new Vue3MigrationManifestPlugin({ filename: 'vue3_migration.json' }),
 
     // fix legacy jQuery plugins which depend on globals
     new webpack.ProvidePlugin({
@@ -781,6 +782,21 @@ module.exports = {
       });
     }),
 
+    ...Object.entries({
+      '@mermaid-js/parser': 'dist/mermaid-parser.core.mjs',
+      chevrotain: 'lib/src/api.js',
+      '@chevrotain/cst-dts-gen': 'lib/src/api.js',
+      '@chevrotain/gast': 'lib/src/api.js',
+      '@chevrotain/regexp-to-ast': 'lib/src/api.js',
+      '@chevrotain/utils': 'lib/src/api.js',
+    }).map(
+      ([packageName, entry]) =>
+        new webpack.NormalModuleReplacementPlugin(
+          new RegExp(`^${packageName}$`),
+          `${packageName}/${entry}`,
+        ),
+    ),
+
     new webpack.ContextReplacementPlugin(/^\.$/, (context) => {
       if (/\/node_modules\/pdfjs-dist/.test(context.context)) {
         for (const d of context.dependencies) {
@@ -821,7 +837,9 @@ module.exports = {
     }),
 
     // compression can require a lot of compute time and is disabled in CI
-    IS_PRODUCTION && !NO_COMPRESSION && new CompressionPlugin(),
+    // The cache never hits in CI and its temp files can collide:
+    // https://gitlab.com/gitlab-org/gitlab/-/work_items/630662
+    IS_PRODUCTION && !NO_COMPRESSION && new CompressionPlugin({ cache: !process.env.CI }),
 
     // WatchForChangesPlugin
     // TODO: publish this as a separate plugin
@@ -856,47 +874,6 @@ module.exports = {
       },
     },
 
-    // output the in-memory heap size upon compilation and exit
-    WEBPACK_MEMORY_TEST && {
-      apply(compiler) {
-        compiler.hooks.emit.tapAsync('ReportMemoryConsumptionPlugin', () => {
-          console.log('Assets compiled...');
-          if (global.gc) {
-            console.log('Running garbage collection...');
-            global.gc();
-          } else {
-            console.error(
-              "WARNING: you must use the --expose-gc node option to accurately measure webpack's heap size",
-            );
-          }
-          const memoryUsage = process.memoryUsage().heapUsed;
-          const toMB = (bytes) => Math.floor(bytes / 1024 / 1024);
-
-          console.log(`Webpack heap size: ${toMB(memoryUsage)} MB`);
-
-          const webpackStatistics = {
-            memoryUsage,
-            date: Date.now(), // milliseconds
-            commitSHA: process.env.CI_COMMIT_SHA,
-            nodeVersion: process.versions.node,
-            webpackVersion: WEBPACK_VERSION,
-          };
-
-          console.log(webpackStatistics);
-
-          fs.writeFileSync(
-            path.join(ROOT_PATH, 'webpack-dev-server.json'),
-            JSON.stringify(webpackStatistics),
-          );
-
-          // exit in case we're running webpack-dev-server
-          if (IS_DEV_SERVER) {
-            process.exit();
-          }
-        });
-      },
-    },
-
     // optionally generate webpack bundle analysis
     WEBPACK_REPORT &&
       new BundleAnalyzerPlugin({
@@ -913,10 +890,6 @@ module.exports = {
       }),
 
     new webpack.DefinePlugin({
-      // These are used to define window.gon.ee, window.gon.jh and other things properly in tests:
-      'process.env.IS_EE': JSON.stringify(IS_EE),
-      'process.env.IS_JH': JSON.stringify(IS_JH),
-      'process.env.IS_OC': JSON.stringify(IS_OC), // OC Change
       // These are used to check against "EE" properly in application code
       IS_EE: IS_EE ? 'window.gon && window.gon.ee' : JSON.stringify(false),
       IS_JH: IS_JH ? 'window.gon && window.gon.jh' : JSON.stringify(false),
@@ -924,19 +897,16 @@ module.exports = {
       // This is used by Sourcegraph because these assets are loaded dnamically
       'process.env.SOURCEGRAPH_PUBLIC_PATH': JSON.stringify(SOURCEGRAPH_PUBLIC_PATH),
       'process.env.GITLAB_WEB_IDE_PUBLIC_PATH': JSON.stringify(GITLAB_WEB_IDE_PUBLIC_PATH),
+      'process.env.MFE_DUO_CHAT_PUBLIC_PATH': JSON.stringify(MFE_DUO_CHAT_PUBLIC_PATH),
       'window.IS_VITE': JSON.stringify(false),
       ...(IS_PRODUCTION ? {} : { LIVE_RELOAD: DEV_SERVER_LIVERELOAD }),
       'process.env.PDF_JS_WORKER_PUBLIC_PATH': JSON.stringify(PDF_JS_WORKER_PUBLIC_PATH),
       'process.env.PDF_JS_CMAPS_PUBLIC_PATH': JSON.stringify(PDF_JS_CMAPS_PUBLIC_PATH),
       // Vue 3 feature flags - https://link.vuejs.org/feature-flags
       // These are required for the esm-bundler build of Vue to enable proper tree-shaking
-      ...(USE_VUE3
-        ? {
-            __VUE_OPTIONS_API__: JSON.stringify(true),
-            __VUE_PROD_DEVTOOLS__: JSON.stringify(false),
-            __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: JSON.stringify(false),
-          }
-        : {}),
+      __VUE_OPTIONS_API__: JSON.stringify(true),
+      __VUE_PROD_DEVTOOLS__: JSON.stringify(false),
+      __VUE_PROD_HYDRATION_MISMATCH_DETAILS__: JSON.stringify(false),
     }),
 
     /* Pikaday has a optional dependency to moment.
@@ -1002,7 +972,6 @@ module.exports = {
   devtool: NO_SOURCEMAPS ? false : devtool,
 
   node: {
-    fs: 'empty', // editorconfig requires 'fs'
     setImmediate: false,
   },
 };

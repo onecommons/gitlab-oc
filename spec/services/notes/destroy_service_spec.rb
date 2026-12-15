@@ -45,6 +45,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
 
       it_behaves_like 'internal event tracking' do
         let(:namespace) { project.namespace }
+
         subject(:execute_service_action) { service_action }
       end
     end
@@ -91,7 +92,7 @@ RSpec.describe Notes::DestroyService, feature_category: :team_planning do
 
       context 'noteable highlight cache clearing' do
         before do
-          allow(note.position).to receive(:unfolded_diff?) { true }
+          allow(note.position).to receive(:unfolded_diff?).and_return(true)
         end
 
         it 'clears noteable diff cache when it was unfolded for the note position' do

@@ -100,6 +100,63 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
       let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
     end
 
+    it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+      let(:user) { current_user }
+      let(:boundary_object) { project }
+      let(:query) { graphql_query_for(:project, { full_path: project.full_path }, 'userPermissions { readProject }') }
+      let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+      let(:skipped_data_path) { %i[project user_permissions] }
+    end
+
+    %w[issues_access_level forking_access_level merge_requests_access_level].each do |field|
+      context "with #{field}" do
+        let(:project_fields) { "#{field.camelize(:lower)} { stringValue }" }
+
+        it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+          let(:user) { current_user }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+          let(:skipped_data_path) { [:project, field] }
+        end
+      end
+    end
+
+    context 'with detailed_import_status' do
+      let(:project_fields) { 'detailedImportStatus { status }' }
+
+      before_all do
+        create(:import_state, :finished, project: project, last_error: 'Could not reach the source')
+      end
+
+      it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type', :read_project do
+        let(:user) { current_user }
+        let(:boundary_object) { project }
+        let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+        let(:skipped_data_path) { %i[project detailed_import_status] }
+      end
+
+      %w[url last_error].each do |field|
+        context "with #{field}" do
+          let_it_be(:owner) { create(:user, owner_of: project) }
+
+          let(:project_fields) { "detailedImportStatus { #{field.camelize(:lower)} }" }
+          let(:user) { owner }
+          let(:boundary_object) { project }
+          let(:request) { post_graphql(query, token: { personal_access_token: pat }) }
+
+          it_behaves_like 'authorizing granular token permissions for GraphQL with a skipped child type',
+            [:read_project, :read_project_import] do
+            let(:skipped_data_path) { [:project, :detailed_import_status, field] }
+          end
+
+          it_behaves_like 'denying a granular token that only authorizes the parent of a field', :read_project do
+            let(:parent_data_path) { %i[project detailed_import_status] }
+            let(:field_data_path) { [:project, :detailed_import_status, field] }
+          end
+        end
+      end
+    end
+
     it 'includes the project' do
       post_graphql(query, current_user: current_user)
 
@@ -245,6 +302,33 @@ RSpec.describe 'getting project information', feature_category: :groups_and_proj
 
         expect { run_with_clean_state(query, context: ctx) }.not_to exceed_query_limit(control)
       end
+    end
+  end
+
+  describe 'markedForDeletion' do
+    subject(:marked_for_deletion) do
+      post_graphql(graphql_query_for(:project, { full_path: project.full_path }, 'markedForDeletion'),
+        current_user: current_user)
+
+      graphql_data_at(:project, :markedForDeletion)
+    end
+
+    context 'when project is not scheduled for deletion' do
+      let_it_be(:project) { create(:project, maintainers: current_user) }
+
+      it { is_expected.to be(false) }
+    end
+
+    context 'when project is scheduled for deletion' do
+      let_it_be(:project) { create(:project, marked_for_deletion_at: Date.current, maintainers: current_user) }
+
+      it { is_expected.to be(true) }
+    end
+
+    context 'when project deletion is in progress' do
+      let_it_be(:project) { create(:project, pending_delete: true, maintainers: current_user) }
+
+      it { is_expected.to be(true) }
     end
   end
 

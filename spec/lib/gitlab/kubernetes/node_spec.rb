@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Kubernetes::Node do
+RSpec.describe Gitlab::Kubernetes::Node, feature_category: :deployment_management do
   include KubernetesHelpers
 
   describe '#all' do

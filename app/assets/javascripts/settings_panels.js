@@ -1,5 +1,5 @@
 import $ from 'jquery';
-import { parseBoolean } from '~/lib/utils/common_utils';
+import { parseBoolean } from '@gitlab/frontend-utils';
 import { InternalEvents } from '~/tracking';
 import { __ } from './locale';
 
@@ -121,6 +121,7 @@ export default function initSettingsPanels() {
       if (
         $target.length &&
         !isExpanded($section) &&
+        // eslint-disable-next-line unicorn/no-array-callback-reference -- jQuery looks up elements.
         ($section.is($target) || $section.find($target).length)
       ) {
         $section.addClass('no-animate');

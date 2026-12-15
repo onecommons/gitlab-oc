@@ -3,6 +3,8 @@
 module Commits
   class CreateService < ::BaseService
     ValidationError = Class.new(StandardError)
+    # A permission failure, not a bad request: REST callers pass its forbidden status through.
+    ForbiddenError = Class.new(ValidationError)
     class ChangeError < StandardError
       attr_reader :error_code
 
@@ -34,6 +36,9 @@ module Commits
     rescue ChangeError => ex
       Gitlab::ErrorTracking.log_exception(ex)
       error(ex.message, pass_back: { error_code: ex.error_code })
+    rescue ForbiddenError => ex
+      Gitlab::ErrorTracking.log_exception(ex)
+      error(ex.message, :forbidden)
     rescue ValidationError,
       Gitlab::Git::Index::IndexError,
       Gitlab::Git::CommitError,
@@ -74,9 +79,7 @@ module Commits
     def validate_permissions!
       allowed = ::Gitlab::UserAccess.new(current_user, container: project).can_push_to_branch?(@branch_name)
 
-      unless allowed
-        raise_error("You are not allowed to push into this branch")
-      end
+      raise_error("You are not allowed to push into this branch") unless allowed
     end
 
     def validate_start_sha!

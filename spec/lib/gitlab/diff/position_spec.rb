@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe Gitlab::Diff::Position do
+RSpec.describe Gitlab::Diff::Position, feature_category: :code_review_workflow do
   include RepoHelpers
 
   let(:project) { create(:project, :repository) }
@@ -728,6 +728,58 @@ RSpec.describe Gitlab::Diff::Position do
       it "returns false" do
         expect(subject.multiline?).to be_falsey
       end
+    end
+  end
+
+  describe '#line_range_start_position' do
+    let(:range_start) { { 'type' => nil, 'old_line' => 50, 'new_line' => 51 } }
+    let(:range_end) { { 'type' => nil, 'old_line' => 59, 'new_line' => 62 } }
+    let(:position) do
+      build(:text_diff_position, old_line: 59, new_line: 62,
+        line_range: { 'start' => range_start, 'end' => range_end })
+    end
+
+    subject(:start_position) { position.line_range_start_position }
+
+    it 'returns a single-line position on the first line of the range', :aggregate_failures do
+      expect(start_position).to have_attributes(
+        old_line: 50, new_line: 51, line_range: nil,
+        old_path: position.old_path, new_path: position.new_path, diff_refs: position.diff_refs
+      )
+      expect(start_position).to be_unfoldable
+    end
+
+    context 'when the range starts on an added line' do
+      let(:range_start) { { 'type' => 'new', 'old_line' => nil, 'new_line' => 51 } }
+
+      it 'returns a position that is not unfoldable' do
+        expect(start_position).to have_attributes(old_line: nil, new_line: 51)
+        expect(start_position).not_to be_unfoldable
+      end
+    end
+
+    context 'when the range start has no line numbers' do
+      let(:range_start) { { 'line_code' => 'abc_50_51' } }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the range start is not a hash' do
+      let(:range_start) { 'abc_50_51' }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the position is not multiline' do
+      let(:range_start) { range_end }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the position has no line range' do
+      let(:position) { build(:text_diff_position) }
+
+      it { is_expected.to be_nil }
     end
   end
 end

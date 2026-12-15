@@ -33,6 +33,6 @@ RSpec.describe 'Merge request > User sees MR with deleted source branch',
     click_on 'Changes'
     wait_for_requests
 
-    expect(page).to have_selector('.diffs.tab-pane .file-holder')
+    expect(page).to have_selector('diff-file')
   end
 end

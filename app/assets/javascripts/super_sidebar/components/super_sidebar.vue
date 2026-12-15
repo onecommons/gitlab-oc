@@ -4,12 +4,24 @@ import { PortalTarget } from 'portal-vue';
 import { Mousetrap } from '~/lib/mousetrap';
 import { TAB_KEY_CODE } from '~/lib/utils/keycodes';
 import { keysFor, TOGGLE_SUPER_SIDEBAR } from '~/behaviors/shortcuts/keybindings';
-import { s__ } from '~/locale';
-import Tracking from '~/tracking';
 import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
+import AccessorUtilities from '~/lib/utils/accessor';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
+import * as Sentry from '~/sentry/sentry_browser_wrapper';
 // OC Change
 import HelpCenter from 'oc_else_ce/super_sidebar/components/help_center.vue';
-import { JS_TOGGLE_EXPAND_CLASS, SETTINGS_DISCLOSURE_PORTAL_NAME } from '../constants';
+import {
+  JS_TOGGLE_EXPAND_CLASS,
+  PANEL_TYPES,
+  PANELS_WITH_HIDEABLE_UNPINNED_ITEMS,
+  SETTINGS_DISCLOSURE_PORTAL_NAME,
+  SIDEBAR_NAV_MODE_COMPACT,
+  SIDEBAR_NAV_MODE_FULL,
+  SIDEBAR_NAV_MODES,
+  SIDEBAR_NAV_MODE_GRAPHQL_VALUES,
+  SIDEBAR_NAV_MODE_STORAGE_KEY,
+} from '../constants';
+import updateSidebarNavigationModeMutation from '../graphql/mutations/update_sidebar_navigation_mode.mutation.graphql';
 import { sidebarState } from '../state';
 import {
   isCollapsed,
@@ -18,33 +30,33 @@ import {
   toggleSuperSidebarIconOnly,
 } from '../super_sidebar_collapsed_state_manager';
 import { trackContextAccess } from '../utils';
-import SidebarPortalTarget from './sidebar_portal_target.vue';
+import { initSpotlightHover } from '../spotlight_hover';
 import IconOnlyToggle from './icon_only_toggle.vue';
+import ManageOrganizationButton from './manage_organization_button.vue';
 import SidebarMenu from './sidebar_menu.vue';
-import ScrollScrim from './scroll_scrim.vue';
+import SidebarPreferences from './sidebar_preferences.vue';
 
 export default {
   name: 'SuperSidebar',
   components: {
     IconOnlyToggle,
+    ManageOrganizationButton,
     HelpCenter,
     SidebarMenu,
-    SidebarPortalTarget,
+    SidebarPreferences,
     ScrollScrim,
     PortalTarget,
     TrialWidget: defineAsyncComponent(
       () => import('jh_else_ee/contextual_sidebar/components/trial_widget.vue'),
     ),
   },
-  mixins: [Tracking.mixin(), glFeatureFlagsMixin()],
+  mixins: [glFeatureFlagsMixin()],
   settingsDisclosurePortalName: SETTINGS_DISCLOSURE_PORTAL_NAME,
-  i18n: {
-    primaryNavigation: s__('Navigation|Primary navigation'),
-  },
   inject: ['showTrialWidget'],
   provide() {
     return {
       isIconOnly: computed(() => this.isIconOnly),
+      panelType: this.sidebarData.panel_type,
     };
   },
   props: {
@@ -54,11 +66,18 @@ export default {
     },
   },
   data() {
+    const navMode = this.readNavMode();
+
     return {
       sidebarState,
       isMouseover: false,
       isAnimatable: false,
       wasToggledManually: false,
+      // User's chosen navigation mode (persisted), one of SIDEBAR_NAV_MODE_*.
+      navMode,
+      // Last mode the server confirmed, for logged-in users.
+      navModeSaved: navMode,
+      navModeSaving: false,
     };
   },
   computed: {
@@ -78,6 +97,29 @@ export default {
     },
     isIconOnly() {
       return this.canIconOnly && this.sidebarState.isIconOnly;
+    },
+    manageOrganizationPath() {
+      return this.sidebarData.manage_organization_link;
+    },
+    isInOrganizationAdminArea() {
+      return this.sidebarData.panel_type === PANEL_TYPES.ORGANIZATION_ADMIN;
+    },
+    panelType() {
+      return this.sidebarData.panel_type;
+    },
+    // Mirror of SidebarMenu#showUnpinnedItems: the control only makes sense when
+    // the flag hides unpinned items for a pinnable, non-organization panel.
+    canToggleOldCategories() {
+      return (
+        this.glFeatures.hideUnpinnedSidebarItems &&
+        PANELS_WITH_HIDEABLE_UNPINNED_ITEMS.includes(this.panelType)
+      );
+    },
+    showOldCategories() {
+      return this.navMode === SIDEBAR_NAV_MODE_FULL;
+    },
+    showFooterSettingsDisclosure() {
+      return this.glFeatures.hideUnpinnedSidebarItems;
     },
   },
   watch: {
@@ -110,8 +152,14 @@ export default {
     this.$nextTick(() => {
       this.isAnimatable = true;
     });
+
+    // The ref is missing when the sidebar has no menu items.
+    if (this.glFeatures.hideUnpinnedSidebarItems && this.$refs.contextualNav) {
+      this.destroySpotlightHover = initSpotlightHover(this.$refs.contextualNav);
+    }
   },
-  beforeDestroy() {
+  beforeUnmount() {
+    this.destroySpotlightHover?.();
     document.removeEventListener('keydown', this.focusTrap);
     Mousetrap.unbind(keysFor(TOGGLE_SUPER_SIDEBAR));
   },
@@ -176,6 +224,54 @@ export default {
     handleTransitionEnd() {
       this.wasToggledManually = false;
     },
+    readNavMode() {
+      let stored = null;
+
+      if (this.sidebarData.is_logged_in) {
+        stored = this.sidebarData.sidebar_navigation_mode;
+      } else if (AccessorUtilities.canUseLocalStorage()) {
+        stored = localStorage.getItem(SIDEBAR_NAV_MODE_STORAGE_KEY);
+      }
+
+      // Retired modes (pinned_only, grouped_pins) fall back to compact here.
+      return SIDEBAR_NAV_MODES.includes(stored) ? stored : SIDEBAR_NAV_MODE_COMPACT;
+    },
+    setNavMode(mode) {
+      this.navMode = mode;
+
+      if (this.sidebarData.is_logged_in) {
+        this.persistNavMode();
+      }
+      if (AccessorUtilities.canUseLocalStorage()) {
+        localStorage.setItem(SIDEBAR_NAV_MODE_STORAGE_KEY, mode);
+      }
+    },
+    async persistNavMode() {
+      // One request at a time keeps server writes in selection order.
+      if (this.navModeSaving) return;
+      this.navModeSaving = true;
+
+      try {
+        while (this.navMode !== this.navModeSaved) {
+          const mode = this.navMode;
+          // eslint-disable-next-line no-await-in-loop
+          const { data } = await this.$apollo.mutate({
+            mutation: updateSidebarNavigationModeMutation,
+            variables: { mode: SIDEBAR_NAV_MODE_GRAPHQL_VALUES[mode] },
+          });
+          const errors = data?.userPreferencesUpdate?.errors;
+
+          if (errors?.length) throw new Error(errors.join(', '));
+
+          this.navModeSaved = mode;
+        }
+      } catch (e) {
+        // Override gon.feature_category as this code loads on all pages
+        Sentry.captureException(e, { tags: { feature_category: 'navigation' } });
+      } finally {
+        this.navModeSaving = false;
+      }
+    },
   },
 };
 </script>
@@ -196,15 +292,27 @@ export default {
       @transitionend="handleTransitionEnd"
     >
       <h2 id="super-sidebar-heading" class="gl-sr-only">
-        {{ $options.i18n.primaryNavigation }}
+        {{ s__('Navigation|Primary navigation') }}
       </h2>
-      <div class="contextual-nav gl-flex gl-grow gl-flex-col gl-overflow-hidden gl-pt-2">
+      <div
+        ref="contextualNav"
+        class="contextual-nav gl-flex gl-grow gl-flex-col gl-overflow-hidden gl-pt-2"
+        :class="{ 'super-sidebar-spotlight': glFeatures.hideUnpinnedSidebarItems }"
+      >
         <div
           v-if="sidebarData.current_context_header && !isIconOnly"
           id="super-sidebar-context-header"
-          class="super-sidebar-context-header gl-m-0 gl-px-5 gl-py-3 gl-font-bold gl-leading-reset"
+          class="super-sidebar-context-header gl-m-0 gl-flex gl-items-center gl-gap-2 gl-px-5 gl-pb-3 gl-pt-2 gl-font-bold gl-leading-reset"
+          :class="{
+            '!gl-pb-2 !gl-pt-0': canToggleOldCategories,
+            'gl-mt-2': glFeatures.hideUnpinnedSidebarItems,
+            'gl-mt-1': !glFeatures.hideUnpinnedSidebarItems,
+          }"
         >
-          {{ sidebarData.current_context_header }}
+          <span id="super-sidebar-context-header-title" class="gl-min-w-0 gl-grow">{{
+            sidebarData.current_context_header
+          }}</span>
+          <sidebar-preferences v-if="canToggleOldCategories" :mode="navMode" @select="setNavMode" />
         </div>
         <scroll-scrim class="gl-grow" data-testid="nav-container">
           <sidebar-menu
@@ -214,19 +322,27 @@ export default {
             :is-logged-in="sidebarData.is_logged_in"
             :panel-type="sidebarData.panel_type"
             :pinned-item-ids="sidebarData.pinned_items"
-            :show-feedback-link="sidebarData.show_feature_library_feedback"
             :show-feature-library-shimmer="sidebarData.show_feature_library_shimmer"
+            :show-old-categories="showOldCategories"
+            :show-tailored-navigation-onboarding="sidebarData.show_tailored_navigation_onboarding"
+            :nav-mode="navMode"
+            @nav-mode-change="setNavMode"
           />
-          <sidebar-portal-target />
         </scroll-scrim>
         <portal-target
-          v-if="glFeatures.hideUnpinnedSidebarItems"
+          v-if="showFooterSettingsDisclosure"
           :name="$options.settingsDisclosurePortalName"
           class="gl-px-3"
         />
         <div v-if="showTrialWidget && !isIconOnly" class="gl-p-2">
           <trial-widget
             class="gl-relative gl-mb-1 gl-flex gl-items-center gl-rounded-[.75rem] gl-p-3 gl-leading-normal !gl-text-default !gl-no-underline"
+          />
+        </div>
+        <div v-if="manageOrganizationPath" class="gl-px-3 gl-pt-3">
+          <manage-organization-button
+            :href="manageOrganizationPath"
+            :is-exit="isInOrganizationAdminArea"
           />
         </div>
         <help-center
@@ -236,9 +352,9 @@ export default {
           class="gl-p-3"
           :class="{ 'gl-pt-0': glFeatures.hideUnpinnedSidebarItems }"
         />
-        <div v-else class="gl-p-2">
+        <div v-else class="gl-px-3 gl-py-2">
           <div class="gl-flex gl-flex-col gl-justify-end">
-            <help-center ref="helpCenter" :sidebar-data="sidebarData" class="gl-mr-2" />
+            <help-center ref="helpCenter" :sidebar-data="sidebarData" />
           </div>
         </div>
         <div v-if="canIconOnly" class="-gl-mt-2 gl-hidden gl-px-3 gl-pb-3 xl:gl-block">

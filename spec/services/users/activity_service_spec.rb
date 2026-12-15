@@ -47,6 +47,13 @@ RSpec.describe Users::ActivityService, feature_category: :user_profile do
         subject.execute
       end
 
+      it 'excludes the write from query counting' do
+        recorder = ActiveRecord::QueryRecorder.new(skip_cached: false) { subject.execute }
+
+        expect(user.reload.last_activity_on).to eq(Date.today)
+        expect(recorder.log).not_to include(a_string_including('UPDATE "users"'))
+      end
+
       it 'tracks RedisHLL event' do
         expect(Gitlab::UsageDataCounters::HLLRedisCounter)
           .to receive(:track_event)

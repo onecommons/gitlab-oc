@@ -11,7 +11,7 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
 
     it "does not identify as others" do
       (described_class::AVAILABLE_RUNTIMES - [runtime]).each do |runtime|
-        expect(subject.public_send("#{runtime}?")).to eq(false)
+        expect(subject.public_send("#{runtime}?")).to be(false)
       end
     end
 
@@ -127,8 +127,7 @@ RSpec.describe Gitlab::Runtime, feature_category: :durability_metrics do
 
     before do
       stub_const('::Sidekiq', sidekiq_type)
-      allow(sidekiq_type).to receive(:server?).and_return(true)
-      allow(sidekiq_type).to receive(:default_configuration).and_return({ concurrency: 2 })
+      allow(sidekiq_type).to receive_messages(server?: true, default_configuration: { concurrency: 2 })
     end
 
     it_behaves_like "valid runtime", :sidekiq, 2

@@ -9,6 +9,8 @@ RSpec.describe 'initRedirectListboxBehavior', '(JavaScript fixtures)', type: :he
   let(:response) { @tag }
 
   it 'listbox/redirect_listbox.html' do
+    allow(helper).to receive(:current_user).and_return(nil)
+
     items = [{
       value: 'foo',
       text: 'Foo',

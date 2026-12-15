@@ -5,6 +5,7 @@ module Mutations
     include Gitlab::Graphql::VersionFilter::FutureFieldFallback
     include Gitlab::Graphql::Authz::AuthorizeGranularToken
     include Gitlab::Graphql::Authorize::AuthorizeResource
+    extend Gitlab::Graphql::FeatureCategory
     prepend Gitlab::Graphql::CopyFieldDescription
 
     ERROR_MESSAGE = 'You cannot perform write operations on a read-only instance'
@@ -16,6 +17,28 @@ module Mutations
       null: false,
       description: 'Errors encountered during the mutation.',
       scopes: [:api, :read_api, :ai_workflows]
+
+    def self.authorizes_object?
+      true
+    end
+
+    def self.authorized?(object, context)
+      auth = ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(:execute_graphql_mutation, authorization_scopes)
+      return true if auth.ok?(:global, context[:current_user],
+        scope_validator: context[:scope_validator])
+
+      # in our mutations we raise, rather than returning a null value.
+      raise_resource_not_available_error!
+    end
+
+    def self.authorization_scopes
+      [:api]
+    end
+
+    # See: AuthorizeResource#authorized_resource?
+    def self.authorization
+      @authorization ||= ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(authorize, authorization_scopes)
+    end
 
     def current_user
       context[:current_user]
@@ -46,6 +69,34 @@ module Mutations
       super
     end
 
+    # For mutations that declare `authorize_granular_token per_target: true`: checks the token on the
+    # project or group of every target. A legacy token is denied where fine-grained tokens are enforced.
+    # `permissions:` replaces the declared permissions, for a target the mutation also acts on otherwise.
+    def authorize_granular_token_targets!(containers, permissions: nil)
+      @granular_token_targets_checked = true
+      authorization = granular_scope_authorization(permissions: permissions)
+      return unless authorization.checks_token?(context)
+
+      containers = containers.to_a
+      ActiveRecord::Associations::Preloader
+        .new(records: containers.grep(::Project), associations: :project_namespace).call
+      containers.each { |container| authorization.authorize_target!(container, context) }
+    end
+
+    # Use this when a denied target should be skipped or reported instead of failing the mutation.
+    def granular_token_permits?(container, permissions: nil)
+      @granular_token_targets_checked = true
+
+      granular_scope_authorization(permissions: permissions).target_ok?(container, context)
+    end
+
+    def call_resolve(args_hash)
+      result = super
+      return result if !granular_scope_authorization.per_target? || @granular_token_targets_checked
+
+      raise "#{self.class.name} declares `per_target: true` but never checked the token on its targets"
+    end
+
     def load_application_object(argument, id, context)
       ::Gitlab::Graphql::Lazy.new { super }
     end
@@ -58,30 +109,8 @@ module Mutations
       raise_resource_not_available_error!
     end
 
-    def granular_scope_authorization
-      ::Gitlab::Graphql::Authz::GranularScopeAuthorization.new(self.class.directives)
-    end
-
-    def self.authorizes_object?
-      true
-    end
-
-    def self.authorized?(object, context)
-      auth = ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(:execute_graphql_mutation, authorization_scopes)
-      return true if auth.ok?(:global, context[:current_user],
-        scope_validator: context[:scope_validator])
-
-      # in our mutations we raise, rather than returning a null value.
-      raise_resource_not_available_error!
-    end
-
-    def self.authorization_scopes
-      [:api]
-    end
-
-    # See: AuthorizeResource#authorized_resource?
-    def self.authorization
-      @authorization ||= ::Gitlab::Graphql::Authorize::ObjectAuthorization.new(authorize, authorization_scopes)
+    def granular_scope_authorization(permissions: nil)
+      ::Gitlab::Graphql::Authz::GranularScopeAuthorization.new(self.class.directives, permissions: permissions)
     end
   end
 end

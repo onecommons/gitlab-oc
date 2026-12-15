@@ -2,14 +2,17 @@ import { nextTick } from 'vue';
 import Cookies from '~/lib/utils/cookies';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
 import { stubComponent } from 'helpers/stub_component';
+import { useLocalStorageSpy } from 'helpers/local_storage_helper';
 import PinnedSection from '~/super_sidebar/components/pinned_section.vue';
 import Draggable from '~/lib/utils/vue3compat/draggable_compat.vue';
 import MenuSection from '~/super_sidebar/components/menu_section.vue';
 import NavItem from '~/super_sidebar/components/nav_item.vue';
+import { sidebarMenuState } from '~/super_sidebar/state';
 import {
   PINNED_NAV_STORAGE_KEY,
   SIDEBAR_PINS_EXPANDED_COOKIE,
   SIDEBAR_COOKIE_EXPIRATION,
+  SIDEBAR_PINNED_GROUPS_EXPANDED_STORAGE_KEY,
 } from '~/super_sidebar/constants';
 import { setCookie } from '~/lib/utils/common_utils';
 
@@ -20,21 +23,31 @@ jest.mock('~/lib/utils/common_utils', () => ({
 }));
 
 describe('PinnedSection component', () => {
+  useLocalStorageSpy();
+
   let wrapper;
+
+  const setGroupStates = (states) =>
+    localStorage.setItem(SIDEBAR_PINNED_GROUPS_EXPANDED_STORAGE_KEY, JSON.stringify(states));
+
+  const getGroupStates = () =>
+    JSON.parse(localStorage.getItem(SIDEBAR_PINNED_GROUPS_EXPANDED_STORAGE_KEY));
 
   const findToggle = () => wrapper.find('button');
 
-  const createWrapper = ({ stubs = { Draggable: true }, ...props } = {}) => {
+  const createWrapper = ({ stubs = { Draggable: true }, provide = {}, ...props } = {}) => {
     wrapper = mountExtended(PinnedSection, {
       propsData: {
         items: [{ id: 'pin1', title: 'Pin 1', href: '/page1' }],
         ...props,
       },
+      provide,
       stubs,
     });
   };
 
   const findList = () => wrapper.findByTestId('pinned-nav-items');
+  const findEmptyHint = () => wrapper.findByText('Pin frequently used features for quick access.');
 
   describe('expanded', () => {
     describe('when cookie is not set', () => {
@@ -82,6 +95,13 @@ describe('PinnedSection component', () => {
           expires: SIDEBAR_COOKIE_EXPIRATION,
         });
       });
+
+      it('emits collapse-toggle when collapsing the section', async () => {
+        findToggle().trigger('click');
+        await nextTick();
+
+        expect(wrapper.emitted('collapse-toggle')).toEqual([[false]]);
+      });
     });
 
     describe('when a pinned nav item was used before', () => {
@@ -92,6 +112,81 @@ describe('PinnedSection component', () => {
 
       it('is expanded', () => {
         expect(wrapper.findComponent(NavItem).isVisible()).toBe(true);
+      });
+    });
+
+    describe('when rendered as a category group', () => {
+      // is_active: true (current page is in this category) must not override storage.
+      const groupItem = { id: 'code', title: 'Code', is_active: true };
+      // Group state is scoped by panel type so the same category id in the
+      // project and group sidebars persists independently.
+      const groupKey = 'project-code';
+
+      const createGroupWrapper = (props = {}) =>
+        createWrapper({ groupItem, provide: { panelType: 'project' }, ...props });
+
+      it('reads its collapse state from local storage, not the flat section cookie', () => {
+        // Flat section cookie collapsed, group state untouched: the group stays expanded.
+        Cookies.set(SIDEBAR_PINS_EXPANDED_COOKIE, 'false');
+        createGroupWrapper();
+
+        expect(wrapper.findComponent(NavItem).isVisible()).toBe(true);
+      });
+
+      it('is collapsed when its own group state is false', () => {
+        setGroupStates({ [groupKey]: false });
+        createGroupWrapper();
+
+        expect(wrapper.findComponent(NavItem).isVisible()).toBe(false);
+      });
+
+      it('is expanded when collapsed but a pinned nav item in it was used before', () => {
+        setGroupStates({ [groupKey]: false });
+        createGroupWrapper({ wasPinnedNav: true });
+
+        expect(wrapper.findComponent(NavItem).isVisible()).toBe(true);
+      });
+
+      it('keeps the same category independent across panels', () => {
+        // The group panel collapsed "code"; the project panel's "code" is untouched.
+        setGroupStates({ 'group-code': false });
+        createGroupWrapper();
+
+        expect(wrapper.findComponent(NavItem).isVisible()).toBe(true);
+      });
+
+      it('writes collapse state to its own group key without clobbering others', async () => {
+        setGroupStates({ [groupKey]: true, 'project-docs': false });
+        createGroupWrapper();
+
+        findToggle().trigger('click');
+        await nextTick();
+
+        expect(getGroupStates()).toEqual({ [groupKey]: false, 'project-docs': false });
+      });
+
+      it('does not write the flat section cookie', async () => {
+        createGroupWrapper();
+
+        findToggle().trigger('click');
+        await nextTick();
+
+        expect(setCookie).not.toHaveBeenCalled();
+      });
+
+      // MenuSection re-syncs isExpanded to the real (collapsed) state when the
+      // sidebar leaves icon-only mode, emitting collapse-toggle with a false
+      // payload without any user interaction. The section must honor that
+      // payload rather than blindly toggling, or a collapsed group's state
+      // would flip to true and the group would wrongly reopen on next load.
+      it('does not reopen a collapsed group when re-synced to collapsed', async () => {
+        setGroupStates({ [groupKey]: false });
+        createGroupWrapper();
+
+        wrapper.findComponent(MenuSection).vm.$emit('collapse-toggle', false);
+        await nextTick();
+
+        expect(getGroupStates()).toMatchObject({ [groupKey]: false });
       });
     });
   });
@@ -105,6 +200,35 @@ describe('PinnedSection component', () => {
       it(`passes ${hasFlyout} to the section's hasFlyout prop`, () => {
         expect(wrapper.findComponent(MenuSection).props('hasFlyout')).toBe(hasFlyout);
       });
+    });
+  });
+
+  describe('gapBelow prop', () => {
+    it('pads below the items when true', () => {
+      createWrapper({ gapBelow: true });
+
+      expect(findList().classes()).toContain('gl-pb-3');
+    });
+
+    it('does not pad below the items by default', () => {
+      createWrapper();
+
+      expect(findList().classes()).not.toContain('gl-pb-3');
+    });
+  });
+
+  describe('asyncCount prop', () => {
+    it('passes asyncCount to MenuSection so the flyout shows correct pill counts when collapsed', () => {
+      const asyncCount = { openIssuesCount: 5, openMergeRequestsCount: 3 };
+      createWrapper({ asyncCount });
+
+      expect(wrapper.findComponent(MenuSection).props('asyncCount')).toEqual(asyncCount);
+    });
+
+    it('passes empty asyncCount by default', () => {
+      createWrapper();
+
+      expect(wrapper.findComponent(MenuSection).props('asyncCount')).toEqual({});
     });
   });
 
@@ -137,10 +261,28 @@ describe('PinnedSection component', () => {
     });
   });
 
+  describe('when a pinned item becomes active after mount', () => {
+    beforeEach(async () => {
+      sidebarMenuState.items = [{ id: 'files', title: 'Repository', is_active: false }];
+      createWrapper({ items: sidebarMenuState.items });
+
+      sidebarMenuState.items[0].is_active = true;
+      await nextTick();
+    });
+
+    afterEach(() => {
+      sidebarMenuState.items = [];
+    });
+
+    it('marks the rendered item as active', () => {
+      expect(wrapper.findComponent(NavItem).props('item').is_active).toBe(true);
+    });
+  });
+
   describe('supportsPins', () => {
     describe('when pins are supported', () => {
       beforeEach(() => {
-        createWrapper({ supportsPins: true, stubs: { Draggable: stubComponent(Draggable) } });
+        createWrapper({ supportsPins: true, stubs: { DraggableCompat: stubComponent(Draggable) } });
       });
 
       it('wraps the pinned items in a draggable list', () => {
@@ -173,7 +315,7 @@ describe('PinnedSection component', () => {
         createWrapper({
           items: pins,
           supportsPins: true,
-          stubs: { Draggable: stubComponent(Draggable) },
+          stubs: { DraggableCompat: stubComponent(Draggable) },
         });
         wrapper.findComponent(Draggable).vm.$emit('input', [pins[1], pins[0]]);
       });
@@ -215,6 +357,38 @@ describe('PinnedSection component', () => {
     });
   });
 
+  describe('when there are no pinned items', () => {
+    describe('by default', () => {
+      beforeEach(() => {
+        createWrapper({ items: [] });
+      });
+
+      it('shows the empty hint', () => {
+        expect(findEmptyHint().exists()).toBe(true);
+      });
+    });
+
+    describe('when headerless (unpinned items are hidden)', () => {
+      beforeEach(() => {
+        createWrapper({ items: [], headerless: true });
+      });
+
+      it('does not show the empty hint', () => {
+        expect(findEmptyHint().exists()).toBe(false);
+      });
+    });
+
+    describe('when the sidebar is collapsed to icons only', () => {
+      beforeEach(() => {
+        createWrapper({ items: [], provide: { isIconOnly: true } });
+      });
+
+      it('does not show the empty hint', () => {
+        expect(findEmptyHint().exists()).toBe(false);
+      });
+    });
+  });
+
   describe('click on a pinned nav item', () => {
     beforeEach(() => {
       createWrapper();
@@ -224,6 +398,63 @@ describe('PinnedSection component', () => {
       expect(window.sessionStorage.getItem(PINNED_NAV_STORAGE_KEY)).toBe(null);
       wrapper.findComponent(NavItem).vm.$emit('nav-link-click');
       expect(window.sessionStorage.getItem(PINNED_NAV_STORAGE_KEY)).toBe('true');
+    });
+
+    it('does not throw when sessionStorage access is denied', () => {
+      jest.spyOn(window, 'sessionStorage', 'get').mockImplementation(() => {
+        throw new DOMException('Access is denied for this document.', 'SecurityError');
+      });
+
+      expect(() => wrapper.findComponent(NavItem).vm.$emit('nav-link-click')).not.toThrow();
+    });
+  });
+
+  describe('when rendered as a category group', () => {
+    const groupItem = { id: 'code', title: 'Code', is_active: true };
+
+    beforeEach(() => {
+      createWrapper({ groupItem });
+    });
+
+    it('uses the category title as the section header', () => {
+      expect(wrapper.findComponent(MenuSection).props('item').title).toBe('Code');
+    });
+
+    it('renders the section header without an icon', () => {
+      expect(wrapper.findComponent(MenuSection).props('item').icon).toBe(null);
+    });
+
+    it('renders the category title in a heavier font weight', () => {
+      expect(wrapper.findComponent(MenuSection).props('boldTitle')).toBe(true);
+    });
+
+    it('reveals the chevron only on hover or focus', () => {
+      expect(wrapper.findComponent(MenuSection).props('revealChevronOnHover')).toBe(true);
+    });
+
+    it('labels the pinned list with the category title', () => {
+      expect(findList().attributes('aria-label')).toBe('Code');
+    });
+  });
+
+  describe('when not rendered as a category group', () => {
+    beforeEach(() => {
+      createWrapper();
+    });
+
+    it('uses the thumbtack icon and Pinned title', () => {
+      const item = wrapper.findComponent(MenuSection).props('item');
+
+      expect(item.title).toBe('Pinned');
+      expect(item.icon).toBe('thumbtack');
+    });
+
+    it('does not render the header in a heavier font weight', () => {
+      expect(wrapper.findComponent(MenuSection).props('boldTitle')).toBe(false);
+    });
+
+    it('always shows the chevron', () => {
+      expect(wrapper.findComponent(MenuSection).props('revealChevronOnHover')).toBe(false);
     });
   });
 });

@@ -11,6 +11,9 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
 
   let(:worker) { described_class.new }
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.04, feature_flag: :update_merge_requests_worker_concurrency_limit_scope
+
   describe '#perform' do
     subject { worker.perform(project.id, user.id, oldrev, newrev, ref) }
 
@@ -25,6 +28,19 @@ RSpec.describe UpdateMergeRequestsWorker, feature_category: :code_review_workflo
       end
 
       subject
+    end
+
+    it 'logs the refresh stats' do
+      stats = { merge_requests_considered: 2, source_branch_reloads: 1 }
+
+      allow_next_instance_of(MergeRequests::RefreshService) do |service|
+        allow(service).to receive(:execute)
+        allow(service).to receive(:refresh_stats).and_return(stats)
+      end
+
+      subject
+
+      expect(worker).to log_extra_metadata_on_done(stats)
     end
 
     context 'when push options are passed as Hash' do

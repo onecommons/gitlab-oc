@@ -2,7 +2,7 @@
 
 require "spec_helper"
 
-RSpec.describe Gitlab::Git::Blob do
+RSpec.describe Gitlab::Git::Blob, feature_category: :source_code_management do
   # `freeze: false` is required in this spec: one or more `let_it_be` subjects
   # cannot be frozen by default (deep_freeze traversal failure, a non-AR
   # subject, or an in-memory mutation that survives reload/refind). Do not
@@ -46,25 +46,25 @@ RSpec.describe Gitlab::Git::Blob do
   end
 
   shared_examples '.find' do
-    context 'nil path' do
+    context 'when nil path' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], nil) }
 
       it { expect(blob).to be_nil }
     end
 
-    context 'utf-8 branch' do
+    context 'when utf-8 branch' do
       let(:blob) { described_class.find(repository, 'Ääh-test-utf-8', "files/ruby/popen.rb") }
 
       it { expect(blob.id).to eq(SeedRepo::RubyBlob::ID) }
     end
 
-    context 'blank path' do
+    context 'when blank path' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], '') }
 
       it { expect(blob).to be_nil }
     end
 
-    context 'file in subdir' do
+    context 'when file in subdir' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "files/ruby/popen.rb") }
 
       it { expect(blob.id).to eq(SeedRepo::RubyBlob::ID) }
@@ -76,7 +76,7 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob.mode).to eq("100644") }
     end
 
-    context 'file in root' do
+    context 'when file in root' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], ".gitignore") }
 
       it { expect(blob.id).to eq("dfaa3f97ca337e20154a98ac9d0be76ddd1fcc82") }
@@ -89,7 +89,7 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob).not_to be_binary_in_repo }
     end
 
-    context 'file in root with leading slash' do
+    context 'when file in root with leading slash' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "/.gitignore") }
 
       it { expect(blob.id).to eq("dfaa3f97ca337e20154a98ac9d0be76ddd1fcc82") }
@@ -101,19 +101,19 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob.mode).to eq("100644") }
     end
 
-    context 'file with a trailing slash' do
+    context 'when file with a trailing slash' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], '.gitignore/') }
 
       it { expect(blob.id).to eq("dfaa3f97ca337e20154a98ac9d0be76ddd1fcc82") }
     end
 
-    context 'non-exist file' do
+    context 'when non-exist file' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "missing.rb") }
 
       it { expect(blob).to be_nil }
     end
 
-    context 'six submodule' do
+    context 'when six submodule' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], 'six') }
 
       it { expect(blob.id).to eq('409f37c4f05865e4fb208c771485f211a22c4c2d') }
@@ -129,7 +129,7 @@ RSpec.describe Gitlab::Git::Blob do
       end
     end
 
-    context 'large file' do
+    context 'when large file' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], 'files/images/6049019_460s.jpg') }
       let(:blob_size) { 111803 }
       let(:stub_limit) { 1000 }
@@ -188,7 +188,7 @@ RSpec.describe Gitlab::Git::Blob do
 
     it { expect(subject.size).to eq(blob_references.size) }
 
-    context 'first blob' do
+    context 'when first blob' do
       let(:blob) { subject[0] }
 
       it { expect(blob.id).to eq(SeedRepo::RubyBlob::ID) }
@@ -200,7 +200,7 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob.mode).to eq("100644") }
     end
 
-    context 'second blob' do
+    context 'when second blob' do
       let(:blob) { subject[1] }
 
       it { expect(blob.id).to eq('409f37c4f05865e4fb208c771485f211a22c4c2d') }
@@ -211,16 +211,16 @@ RSpec.describe Gitlab::Git::Blob do
       end
     end
 
-    context 'limiting' do
+    context 'when limiting' do
       subject { described_class.batch(repository, blob_references, blob_size_limit: blob_size_limit) }
 
-      context 'positive' do
+      context 'when positive' do
         let(:blob_size_limit) { 10 }
 
         it { expect(subject.first.data.size).to eq(10) }
       end
 
-      context 'zero' do
+      context 'when zero' do
         let(:blob_size_limit) { 0 }
 
         it 'only loads the metadata' do
@@ -229,7 +229,7 @@ RSpec.describe Gitlab::Git::Blob do
         end
       end
 
-      context 'negative' do
+      context 'when negative' do
         let(:blob_size_limit) { -1 }
 
         it 'ignores MAX_DATA_DISPLAY_SIZE' do
@@ -359,7 +359,7 @@ RSpec.describe Gitlab::Git::Blob do
   end
 
   describe 'encoding', :aggregate_failures do
-    context 'file with russian text' do
+    context 'when file with russian text' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "encoding/russian.rb") }
 
       it 'has the correct blob attributes' do
@@ -373,7 +373,7 @@ RSpec.describe Gitlab::Git::Blob do
       end
     end
 
-    context 'file with Japanese text' do
+    context 'when file with Japanese text' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "encoding/テスト.txt") }
 
       it 'has the correct blob attributes' do
@@ -385,7 +385,7 @@ RSpec.describe Gitlab::Git::Blob do
       end
     end
 
-    context 'file with ISO-8859 text' do
+    context 'when file with ISO-8859 text' do
       let(:blob) { described_class.find(repository, TestEnv::BRANCH_SHA['master'], "encoding/iso8859.txt") }
 
       it 'has the correct blob attributes' do
@@ -399,7 +399,7 @@ RSpec.describe Gitlab::Git::Blob do
   end
 
   describe 'mode' do
-    context 'file regular' do
+    context 'when file regular' do
       let(:blob) do
         described_class.find(
           repository,
@@ -414,7 +414,7 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob.mode).to eq("100644") }
     end
 
-    context 'file binary' do
+    context 'when file binary' do
       let(:blob) do
         described_class.find(
           repository,
@@ -429,7 +429,7 @@ RSpec.describe Gitlab::Git::Blob do
       it { expect(blob.mode).to eq("100755") }
     end
 
-    context 'file symlink to regular' do
+    context 'when file symlink to regular' do
       let(:blob) do
         described_class.find(
           repository,
@@ -446,7 +446,7 @@ RSpec.describe Gitlab::Git::Blob do
   end
 
   describe 'lfs_pointers' do
-    context 'file a valid lfs pointer' do
+    context 'when file is a valid lfs pointer' do
       let(:blob) do
         described_class.find(
           repository,
@@ -490,6 +490,84 @@ RSpec.describe Gitlab::Git::Blob do
         subject
 
         expect(blob.data).to eq(full_data)
+      end
+    end
+  end
+
+  describe '#streamed_sha256' do
+    using RSpec::Parameterized::TableSyntax
+
+    let(:blob) { described_class.new(id: 'abc123', name: 'test', size: chunks.sum(&:bytesize), data: '') }
+
+    subject { blob.streamed_sha256(repository) }
+
+    before do
+      allow(repository.gitaly_blob_client).to receive(:each_blob_chunk).with(oid: 'abc123') do |&block|
+        chunks.each(&block)
+      end
+    end
+
+    where(:case_name, :chunks, :streamable) do
+      'empty blob'                                   | []                             | true
+      'ASCII text'                                   | ['abc'.b, 'def'.b]             | true
+      '2-byte character split across two chunks'     | ["a\xC3".b, "\xA9".b]          | true
+      'character split across two chunks'            | ["a\xE2".b, "\x82\xACb".b]     | true
+      'character split across three chunks'          | ["\xE2".b, "\x82".b, "\xAC".b] | true
+      '4-byte character split after its third byte'  | ["\xF0\x9F\x98".b, "\x80".b]   | true
+      'incomplete character at the end'              | ["a\xE2\x82".b]                | false
+      'invalid UTF-8 text'                           | ['abc'.b, "caf\xE9".b]         | false
+      'continuation bytes without a lead byte'       | ["a\x80\x80\x80".b]            | false
+      'binary content'                               | ["\x00\xFF".b, "\xFE".b]       | true
+      'binary content found in a later chunk'        | ["\xFF".b, "\x00".b]           | true
+    end
+
+    with_them do
+      it 'returns the hash of #data only when it equals the hash of the raw bytes' do
+        full_blob = Blob.decorate(described_class.new(id: 'abc123', name: 'test', size: blob.size, data: chunks.join))
+        data_sha256 = Digest::SHA256.hexdigest(full_blob.data)
+
+        if streamable
+          expect(subject).to eq(data_sha256)
+        else
+          expect(subject).to be_nil
+          expect(data_sha256).not_to eq(Digest::SHA256.hexdigest(chunks.join))
+        end
+      end
+    end
+
+    context 'when Gitaly cannot find the blob' do
+      let(:blob) { described_class.new(id: 'abc123', name: 'test', size: 10, data: '') }
+      let(:chunks) { [''.b] }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'when the stream ends before the blob size' do
+      let(:blob) { described_class.new(id: 'abc123', name: 'test', size: 10, data: '') }
+      let(:chunks) { ['abc'.b] }
+
+      it { is_expected.to be_nil }
+    end
+
+    context 'with blobs longer than the binary scan length' do
+      let(:scan_length) { described_class::BINARY_SCAN_LENGTH }
+
+      context 'when the content is valid UTF-8 text' do
+        let(:chunks) { ['a'.b * scan_length, "\xE2\x82\xAC".b] }
+
+        it { is_expected.to eq(Digest::SHA256.hexdigest(chunks.join)) }
+      end
+
+      context 'when the content is binary' do
+        let(:chunks) { ["\x00".b * scan_length, "\xFF".b] }
+
+        it { is_expected.to eq(Digest::SHA256.hexdigest(chunks.join)) }
+      end
+
+      context 'when a NUL byte is beyond the binary scan length' do
+        let(:chunks) { ["\xFF".b * scan_length, "\x00".b] }
+
+        it { is_expected.to be_nil }
       end
     end
   end
@@ -556,7 +634,7 @@ RSpec.describe Gitlab::Git::Blob do
       it 'successfully splits the data' do
         data = "test\nblob"
         blob = described_class.new(name: 'test', size: data.bytesize, data: data)
-        expect(blob).to receive(:ruby_encoding) { nil }
+        expect(blob).to receive(:ruby_encoding).and_return(nil)
 
         expect(blob.lines).to eq(data.split("\n"))
       end

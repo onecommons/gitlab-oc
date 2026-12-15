@@ -1,22 +1,11 @@
 import ipaddr from 'ipaddr.js';
-import { getGlobalAlerts, setGlobalAlerts } from './global_alerts';
+import { idePath, ideProjectPath } from '~/lib/utils/path_helpers/routes';
 
 export const DASH_SCOPE = '-';
 
 export const PATH_SEPARATOR = '/';
 const PATH_SEPARATOR_LEADING_REGEX = new RegExp(`^${PATH_SEPARATOR}+`);
 const PATH_SEPARATOR_ENDING_REGEX = new RegExp(`${PATH_SEPARATOR}+$`);
-const SHA_REGEX = /[\da-f]{40}/gi;
-
-/**
- * Reset the cursor in a Regex so that multiple uses before a recompile don't fail
- * @param {RegExp} regex
- */
-function resetRegExp(regex) {
-  regex.lastIndex = 0; /* eslint-disable-line no-param-reassign */
-
-  return regex;
-}
 
 /**
  * Returns the absolute pathname for a relative or absolute URL string.
@@ -309,20 +298,6 @@ export function doesHashExistInUrl(hashName) {
   return hash && hash.includes(hashName);
 }
 
-export function urlContainsSha({ url = String(window.location) } = {}) {
-  return resetRegExp(SHA_REGEX).test(url);
-}
-
-export function getShaFromUrl({ url = String(window.location) } = {}) {
-  let sha = null;
-
-  if (urlContainsSha({ url })) {
-    [sha] = url.match(resetRegExp(SHA_REGEX));
-  }
-
-  return sha;
-}
-
 /**
  * Apply the fragment to the given url by returning a new url string that includes
  * the fragment. If the given url already contains a fragment, the original fragment
@@ -339,14 +314,24 @@ export const setUrlFragment = (url, fragment) => {
 
 export const escapeFileUrl = (fileUrl) => encodeURIComponent(fileUrl).replace(/%2F/g, '/');
 
-export function webIDEUrl(route = undefined) {
-  let returnUrl = `${gon.relative_url_root || ''}/-/ide/`;
+export function stripRelativeUrlRootFromPath(path) {
+  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- Low level util that removes the relative URL root from a path
+  const relativeUrlRoot = joinPaths(window.gon.relative_url_root, '/');
 
-  if (route) {
-    returnUrl += `project${route.replace(new RegExp(`^${gon.relative_url_root || ''}/`), '/')}`;
+  // If we have no relative url root or path doesn't start with it, just return the path
+  if (relativeUrlRoot === '/' || !path.startsWith(relativeUrlRoot)) {
+    return path;
   }
 
-  return escapeFileUrl(returnUrl);
+  return joinPaths('/', path.substring(relativeUrlRoot.length));
+}
+
+export function webIDEUrl(route = undefined) {
+  if (!route) {
+    return escapeFileUrl(idePath());
+  }
+
+  return escapeFileUrl(joinPaths(ideProjectPath(), stripRelativeUrlRootFromPath(route)));
 }
 
 /**
@@ -354,6 +339,7 @@ export function webIDEUrl(route = undefined) {
  */
 export function getBaseURL() {
   const { protocol, host } = window.location;
+  // eslint-disable-next-line @gitlab/no-hardcoded-urls -- Low level util that builds the current origin
   return `${protocol}//${host}`;
 }
 
@@ -389,24 +375,6 @@ export function isHostLike(value) {
  */
 export function isRootRelative(url) {
   return /^\/(?!\/)/.test(url);
-}
-
-/**
- * Returns true if url is a base64 data URL
- *
- * @param {String} url
- */
-export function isBase64DataUrl(url) {
-  return /^data:[.\w+-]+\/[.\w+-]+;base64,/.test(url);
-}
-
-/**
- * Returns true if url is a blob: type url
- *
- * @param {String} url
- */
-export function isBlobUrl(url) {
-  return /^blob:/.test(url);
 }
 
 /**
@@ -513,14 +481,6 @@ export const getNormalizedURL = (url, baseUrl) => {
     return '';
   }
 };
-
-export function getWebSocketProtocol() {
-  return window.location.protocol.replace('http', 'ws');
-}
-
-export function getWebSocketUrl(path) {
-  return `${getWebSocketProtocol()}//${joinPaths(window.location.host, path)}`;
-}
 
 const splitPath = (path = '') => path.replace(/^\?/, '').split('&');
 
@@ -698,10 +658,6 @@ export const setUrlParams = (
   return urlObj.toString();
 };
 
-export function urlIsDifferent(url, compare = String(window.location)) {
-  return url !== compare;
-}
-
 export function getHTTPProtocol(url) {
   if (!url) {
     return window.location.protocol.slice(0, -1);
@@ -717,18 +673,6 @@ export function getHTTPProtocol(url) {
  */
 export function stripPathTail(path = '') {
   return path.replace(/[^/]+$/, '');
-}
-
-export function getURLOrigin(url) {
-  if (!url) {
-    return window.location.origin;
-  }
-
-  try {
-    return new URL(url).origin;
-  } catch (e) {
-    return null;
-  }
 }
 
 /**
@@ -837,43 +781,14 @@ export function visitUrl(destination, openWindow = false) {
     window.open(url, target, 'noreferrer');
   } else if (openWindow) {
     // eslint-disable-next-line no-restricted-properties
-    window.open(url);
+    window.open(url, '_blank', 'noopener');
   } else {
     window.location.assign(url);
   }
 }
 
-/**
- * Navigates to a URL and display alerts.
- *
- * If destination is a querystring, it will be automatically transformed into a fully qualified URL.
- * If the URL is not valid (see isValidURL implementation), this function will log an exception into Sentry.
- *
- * @param {*} destination - url to navigate to. This can be a fully qualified URL or a querystring.
- * @param {{id: String, title?: String, message: String, variant: String, dismissible?: Boolean, persistOnPages?: String[]}[]} alerts - Alerts to display
- */
-export function visitUrlWithAlerts(destination, alerts) {
-  setGlobalAlerts([...getGlobalAlerts(), ...alerts]);
-  visitUrl(destination);
-}
-
 export function refreshCurrentPage() {
   window.location.reload();
-}
-
-/**
- * Reloads the current page and displays alerts once it has loaded.
- *
- * Use this instead of visitUrlWithAlerts when the destination is the page you are
- * already on. Assigning the current URL, or one that differs from it only by its
- * fragment, is a same-document navigation, which skips the reload that renders
- * the alerts.
- *
- * @param {{id: String, title?: String, message: String, variant: String, dismissible?: Boolean, persistOnPages?: String[]}[]} alerts - Alerts to display
- */
-export function refreshCurrentPageWithAlerts(alerts) {
-  setGlobalAlerts([...getGlobalAlerts(), ...alerts]);
-  refreshCurrentPage();
 }
 
 // Adds a ref_type param to the path if refType is available
@@ -887,17 +802,6 @@ export function buildURLwithRefType({ base = window.location.origin, path, refTy
     url.searchParams.delete('ref_type');
   }
   return url.pathname + url.search;
-}
-
-export function stripRelativeUrlRootFromPath(path) {
-  const relativeUrlRoot = joinPaths(window.gon.relative_url_root, '/');
-
-  // If we have no relative url root or path doesn't start with it, just return the path
-  if (relativeUrlRoot === '/' || !path.startsWith(relativeUrlRoot)) {
-    return path;
-  }
-
-  return joinPaths('/', path.substring(relativeUrlRoot.length));
 }
 
 const LINE_RANGE_HASH_REGEX = /^#L(\d+)(?:-(\d+))?$/;
@@ -943,6 +847,7 @@ export function appendLineRangeHashToUrl(url, hash = window.location.hash) {
  * - has no spaces
  * - has http, git or https protocol
  * - has a domain with at least one dot
+ * - can be parsed as a URL
  * - simple local IP checking
  *
  * Does not guarantee the URL is fully valid or reachable.
@@ -963,7 +868,15 @@ export function isReasonableGitUrl(url) {
   const pattern = /^(https?|git):\/\/[a-zA-Z0-9.-]+\.[a-zA-Z0-9.-]+/;
   if (!pattern.test(url)) return false;
 
-  const { hostname } = new URL(url);
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(url);
+  } catch {
+    // Some URLs pass the regex but are still invalid, like `http://256.1.1.1`.
+    return false;
+  }
+
+  const { hostname } = parsedUrl;
   // If this isn't a IP address, it's a reasonable git URL.
   if (!ipaddr.isValid(hostname)) return true;
   // Otherwise, filter out loopback IPs (127.0.0.0/8) and the Linux loopback (0.0.0.0).

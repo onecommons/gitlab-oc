@@ -16,24 +16,29 @@ module Gitlab
 
         delegate :close, :tell, :seek, :size, :url, :truncate, to: :stream, allow_nil: true
 
-        def initialize(metrics = Trace::Metrics.new)
+        def initialize(metrics = Trace::Metrics.new, archived: false)
           @stream = yield
           @stream&.binmode
           @metrics = metrics
+          @archived = archived
           @timestamped = nil
         end
 
+        def archived?
+          @archived
+        end
+
         def valid?
-          self.stream.present?
+          stream.present?
         end
         alias_method :present?, :valid?
 
         def file?
-          self.path.present?
+          path.present?
         end
 
         def path
-          self.stream.path if self.stream.respond_to?(:path)
+          stream.path if stream.respond_to?(:path)
         end
 
         def limit(last_bytes = LIMIT_SIZE)
@@ -106,7 +111,11 @@ module Gitlab
             next unless matches.is_a?(Array)
             next if matches.empty?
 
-            match = matches.flatten.last
+            # #scan returns one slot per capture group, holding nil for a group
+            # that did not participate, such as an unused alternation branch.
+            match = matches.flatten.compact.last
+            next unless match
+
             coverage = match.gsub(/\d+(\.\d+)?/).first
             return coverage if coverage.present? # rubocop:disable Cop/AvoidReturnFromBlocks
           end
@@ -209,13 +218,14 @@ module Gitlab
         def has_timestamps?
           return @timestamped unless @timestamped.nil?
 
+          # The header is exactly TIMESTAMP_HEADER_LENGTH bytes, so the prefix is enough.
+          # readline would scan forward to the first newline, which can be the whole trace.
           cur_offset = stream.tell
           stream.seek(0, IO::SEEK_SET)
-          line = stream.readline.chomp
+          header = stream.read(TIMESTAMP_HEADER_LENGTH)
           stream.seek(cur_offset, IO::SEEK_SET)
 
-          @timestamped = TIMESTAMP_HEADER_REGEX.match?(line)
-          @timestamped
+          @timestamped = TIMESTAMP_HEADER_REGEX.match?(header.to_s)
         end
       end
     end

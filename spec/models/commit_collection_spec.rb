@@ -65,8 +65,7 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
 
       before do
         allow(commit).to receive_message_chain(:signature, :verified_system?).and_return(true)
-        allow(commit).to receive(:author_email).and_return(author_email)
-        allow(commit).to receive(:committer_email).and_return(committer_email)
+        allow(commit).to receive_messages(author_email: author_email, committer_email: committer_email)
       end
 
       it 'users committer email to identify committers' do
@@ -94,8 +93,7 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
 
       before do
         allow(commit).to receive_message_chain(:signature, :verified_system?).and_return(true)
-        allow(commit).to receive(:author_email).and_return(author_email)
-        allow(commit).to receive(:committer_email).and_return(committer_email)
+        allow(commit).to receive_messages(author_email: author_email, committer_email: committer_email)
       end
 
       it 'returns the committer email' do
@@ -107,23 +105,6 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
           expect(collection.committer_emails(include_author_when_signed: true)).to contain_exactly(author_email)
         end
       end
-    end
-  end
-
-  describe '#author_and_committer_emails' do
-    subject(:collection) { described_class.new(project, [commit]) }
-
-    let(:author_email) { 'author@gitlab.com' }
-    let(:committer_email) { 'committer@gitlab.com' }
-
-    before do
-      allow(commit).to receive(:author_email).and_return(author_email)
-      allow(commit).to receive(:committer_email).and_return(committer_email)
-    end
-
-    it 'returns both author and committer emails' do
-      expect(collection.author_and_committer_emails)
-        .to contain_exactly(author_email, committer_email)
     end
   end
 
@@ -160,11 +141,11 @@ RSpec.describe CommitCollection, feature_category: :source_code_management do
     let(:another_commit) { project.commit("60ecb67744cb56576c30214ff52294f8ce2def98") }
 
     let!(:pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: commit.id, status: 'success', project: project)
     end
 
     let!(:another_pipeline) do
-      create(:ci_empty_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
+      create(:ci_pipeline, ref: 'master', sha: another_commit.id, status: 'success', project: project)
     end
 
     let(:collection) { described_class.new(project, [commit, another_commit]) }

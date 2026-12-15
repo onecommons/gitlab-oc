@@ -39,7 +39,7 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
       # will be an extra SELECT command to choose the right database. We
       # don't want to make the spec less precise, so we force that to
       # happen (if needed) first, then clear the counts.
-      redis_store_class.with { |redis| redis.info }
+      redis_store_class.with(&:info)
       RequestStore.clear!
 
       stub_rails_env('staging') # to avoid raising CrossSlotError
@@ -90,7 +90,7 @@ RSpec.describe Gitlab::Instrumentation::Redis, feature_category: :redis do
       expected_detail_stores = Gitlab::Redis::ALL_CLASSES.map(&:store_name)
                                  .map { |store_name| details_row.merge(storage: store_name) }
       expected_detail_stores << details_row.merge(storage: 'ActionCable')
-      expect(described_class.detail_store).to contain_exactly(*expected_detail_stores)
+      expect(described_class.detail_store).to match_array(expected_detail_stores)
     end
   end
 end

@@ -60,7 +60,7 @@ describe('noteable_discussion component', () => {
 
   const createComponent = ({ discussion = discussionMock } = {}) => {
     wrapper = mountExtended(NoteableDiscussion, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: { discussion },
     });
   };
@@ -185,7 +185,7 @@ describe('noteable_discussion component', () => {
         }
         window.gon.current_user_id = userDataMock.id;
         wrapper = mount(NoteableDiscussion, {
-          pinia,
+          global: { plugins: [pinia] },
           propsData: { discussion: discussionMock },
         });
         expect(wrapper.find('.note-edit-form').exists()).toBe(hasDraft);
@@ -214,6 +214,25 @@ describe('noteable_discussion component', () => {
       expect(noteFormProps.discussion).toBe(discussionMock);
       expect(noteFormProps.line).toBe(null);
       expect(noteFormProps.autosaveKey).toBe(`Note/Issue/${discussionMock.id}/Reply`);
+    });
+
+    it('passes the thread participants, most recent first, to the reply form', async () => {
+      createComponent({
+        discussion: {
+          ...discussionMock,
+          notes: [
+            { ...discussionMock.notes[0], author: { id: 1, username: 'arlie' } },
+            { ...discussionMock.notes[0], id: 'reply', author: { id: 2, username: 'deloras' } },
+          ],
+        },
+      });
+      wrapper.findComponent(DiscussionReplyPlaceholder).vm.$emit('focus');
+      await nextTick();
+
+      expect(wrapper.findComponent(NoteForm).props('threadParticipants')).toEqual([
+        'deloras',
+        'arlie',
+      ]);
     });
 
     it.each`
@@ -325,7 +344,7 @@ describe('noteable_discussion component', () => {
 
         wrapper
           .findComponent(NoteForm)
-          .vm.$emit('handleFormUpdate', 'test reply with /merge', null, () => {});
+          .vm.$emit('handle-form-update', 'test reply with /merge', null, () => {});
 
         await waitForPromises();
 
@@ -353,7 +372,9 @@ describe('noteable_discussion component', () => {
         wrapper.findComponent(DiscussionReplyPlaceholder).vm.$emit('focus');
         await nextTick();
 
-        wrapper.findComponent(NoteForm).vm.$emit('handleFormUpdate', 'test reply', null, () => {});
+        wrapper
+          .findComponent(NoteForm)
+          .vm.$emit('handle-form-update', 'test reply', null, () => {});
 
         await waitForPromises();
 
@@ -365,6 +386,40 @@ describe('noteable_discussion component', () => {
           }),
         );
       });
+    });
+
+    describe('when the reply changes the resolved state', () => {
+      it.each`
+        responseResolved                    | resolvedStateSaved
+        ${!discussionMock.resolved}         | ${true}
+        ${Boolean(discussionMock.resolved)} | ${false}
+      `(
+        'sends the resolved state and reports resolvedStateSaved=$resolvedStateSaved',
+        async ({ responseResolved, resolvedStateSaved }) => {
+          const callback = jest.fn();
+          useNotes().saveNote.mockResolvedValue({ discussion: { resolved: responseResolved } });
+          createComponent();
+
+          wrapper.findComponent(DiscussionReplyPlaceholder).vm.$emit('focus');
+          await nextTick();
+
+          wrapper
+            .findComponent(NoteForm)
+            .vm.$emit('handle-form-update', 'test reply', null, callback, !discussionMock.resolved);
+
+          await waitForPromises();
+
+          expect(useNotes().saveNote).toHaveBeenCalledWith(
+            expect.objectContaining({
+              data: expect.objectContaining({
+                resolve_discussion: !discussionMock.resolved,
+                return_discussion: true,
+              }),
+            }),
+          );
+          expect(callback).toHaveBeenCalledWith(undefined, { resolvedStateSaved });
+        },
+      );
     });
 
     describe('if response contains validation errors', () => {
@@ -383,7 +438,7 @@ describe('noteable_discussion component', () => {
 
         wrapper
           .findComponent(NoteForm)
-          .vm.$emit('handleFormUpdate', 'invalid note', null, () => {});
+          .vm.$emit('handle-form-update', 'invalid note', null, () => {});
 
         await waitForPromises();
       });
@@ -403,7 +458,7 @@ describe('noteable_discussion component', () => {
         window.gon.current_user_id = userDataMock.id;
 
         wrapper = mount(NoteableDiscussion, {
-          pinia,
+          global: { plugins: [pinia] },
           propsData: { discussion: discussionMock },
         });
       });
@@ -420,7 +475,7 @@ describe('noteable_discussion component', () => {
         useNotes().noteableData = loggedOutnoteableData;
 
         wrapper = mount(NoteableDiscussion, {
-          pinia,
+          global: { plugins: [pinia] },
           propsData: { discussion: discussionMock },
         });
       });
@@ -449,6 +504,7 @@ describe('noteable_discussion component', () => {
 
     beforeEach(() => {
       ({ pinia, diffsStore } = createPinia({ stubActions: false }));
+      diffsStore.projectPath = 'group/project';
 
       const file = getDiffFileMock();
       diffsStore.diffFiles = [file];
@@ -472,6 +528,17 @@ describe('noteable_discussion component', () => {
       };
 
       createComponent({ discussion });
+    });
+
+    it('passes a blob path for the diff file to the reply form', async () => {
+      wrapper.vm.showReplyForm();
+      await nextTick();
+
+      const { content_sha: sha, new_path: newPath } = discussion.diff_file;
+
+      expect(wrapper.findComponent(NoteForm).props('diffFile').view_path).toBe(
+        `/group/project/-/blob/${sha}/${newPath}`,
+      );
     });
 
     it('includes the original line range when replying to a multiline comment', async () => {

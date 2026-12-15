@@ -9,6 +9,7 @@ RSpec.describe ListboxHelper do
   end
 
   before do
+    allow(helper).to receive(:current_user).and_return(nil)
     allow(helper).to receive(:sprite_icon).with(
       'chevron-down',
       css_class: 'gl-button-icon gl-new-dropdown-chevron gl-icon'

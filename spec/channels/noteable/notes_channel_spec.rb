@@ -135,6 +135,35 @@ RSpec.describe Noteable::NotesChannel, :with_current_organization, feature_categ
           expect(subscription).to be_rejected
         end
       end
+
+      context 'when the noteable is on a public project' do
+        let_it_be(:public_project) { create(:project, :public, developers: user) }
+        let_it_be(:noteable) { create(:issue, project: public_project) }
+
+        context 'without the required permission' do
+          let(:access_token) { create(:granular_pat, user: user) }
+
+          it 'rejects the subscription' do
+            subscribe(subscribe_params)
+
+            expect(subscription).to be_rejected
+          end
+        end
+
+        context 'with the required permission' do
+          let(:access_token) do
+            create(:granular_pat, user: user, boundary: Authz::Boundary.for(public_project),
+              permissions: :read_work_item)
+          end
+
+          it 'subscribes to the given noteable' do
+            subscribe(subscribe_params)
+
+            expect(subscription).to be_confirmed
+            expect(subscription).to have_stream_for(noteable)
+          end
+        end
+      end
     end
 
     context 'with a parent-less noteable' do

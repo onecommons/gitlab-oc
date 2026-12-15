@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments
 description: タイムアウトの設定、機密情報の保護、タグと変数による動作の制御、およびGitLab Runnerのアーティファクトとキャッシュの設定を行います。
 title: Runnerの設定
 ---

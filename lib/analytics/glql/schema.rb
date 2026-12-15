@@ -43,9 +43,14 @@ module Analytics
         { 'name' => 'list', 'description' => 'A bulleted list of items.' },
         { 'name' => 'orderedList', 'description' => 'A numbered list of items.' },
         { 'name' => 'table', 'description' => 'One row per item, one column per display field.' },
-        { 'name' => 'stat', 'description' => 'A single aggregate value.',
+        { 'name' => 'stat',
+          'description' => 'A single aggregate value. The first metric listed is the value to ' \
+            'display, subsequent metrics are used to fill placeholders in the description. ' \
+            'With one time bucket dimension, the latest bucket is the value and the bucket ' \
+            'before it is the previous period, shown as a trend.',
           'selections' => [
-            { 'dimensions' => 0, 'metrics' => { 'min' => 1, 'max' => 1 } }
+            { 'dimensions' => 0, 'metrics' => { 'min' => 1 } },
+            { 'dimensions' => 1, 'metrics' => { 'min' => 1 } }
           ] },
         { 'name' => 'columnChart', 'description' => 'Vertical bars, one per dimension value.',
           'selections' => [
@@ -55,6 +60,16 @@ module Analytics
         { 'name' => 'barChart', 'description' => 'Horizontal bars, one per dimension value.',
           'selections' => [
             { 'dimensions' => 1, 'metrics' => { 'min' => 1 } },
+            { 'dimensions' => 2, 'metrics' => { 'min' => 1, 'max' => 1 } }
+          ] },
+        { 'name' => 'barList',
+          'description' => 'Horizontal bars, one per dimension value in descending order, or one ' \
+            'per metric in query order when there is no dimension. By default each bar is sized ' \
+            'and labeled as a share of the total. With two dimensions, each bar splits into ' \
+            'stacked segments, one per value of the second dimension.',
+          'selections' => [
+            { 'dimensions' => 0, 'metrics' => { 'min' => 1 } },
+            { 'dimensions' => 1, 'metrics' => { 'min' => 1, 'max' => 1 } },
             { 'dimensions' => 2, 'metrics' => { 'min' => 1, 'max' => 1 } }
           ] },
         { 'name' => 'lineChart',
@@ -67,6 +82,18 @@ module Analytics
           'selections' => [
             { 'dimensions' => 1, 'metrics' => { 'min' => 1 } },
             { 'dimensions' => 2, 'metrics' => { 'min' => 1, 'max' => 1 } }
+          ] },
+        { 'name' => 'heatMap',
+          'description' => 'A grid of shaded cells, one per pair of dimension values. ' \
+            'The first dimension runs along the columns, the second down the rows.',
+          'selections' => [
+            { 'dimensions' => 2, 'metrics' => { 'min' => 1, 'max' => 1 } }
+          ] },
+        { 'name' => 'divergingBarChart',
+          'description' => 'Two metrics mirrored around a shared category column, each scaled ' \
+            'to its own largest bar.',
+          'selections' => [
+            { 'dimensions' => 1, 'metrics' => { 'min' => 2, 'max' => 2 } }
           ] }
       ].map(&DEEP_FREEZE).freeze
 

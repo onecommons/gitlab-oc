@@ -5,10 +5,10 @@ info: Any user with at least the Maintainer role can merge updates to this conte
 title: Avoiding downtime in migrations
 ---
 
-When working with a database certain operations may require downtime. As we
-cannot have downtime in migrations we need to use a set of steps to get the
+When working with a database, certain operations might require downtime. As we
+cannot have downtime in migrations, we need to use a set of steps to get the
 same end result without downtime. This guide describes various operations that
-may appear to need downtime, their impact, and how to perform them without
+might appear to need downtime, their impact, and how to perform them without
 requiring downtime.
 
 ## Dropping columns
@@ -25,6 +25,9 @@ To work around this safely, you need three steps in three releases:
 1. [Ignoring the column](#ignoring-the-column-release-m) (release M)
 1. [Dropping the column](#dropping-the-column-release-m1) (release M+1)
 1. [Removing the ignore rule](#removing-the-ignore-rule-release-m2) (release M+2)
+
+If Siphon replicates the table to ClickHouse, also follow the steps in
+[removing a column from a replicated table](clickhouse/clickhouse_within_gitlab.md#remove-a-column-from-a-replicated-table).
 
 The reason we spread this out across three releases is that dropping a column is
 a destructive operation that can't be rolled back easily.
@@ -71,7 +74,7 @@ In this example, the change to ignore the column went into release `12.5`.
 
 > [!note]
 > Ignoring and dropping columns should not occur simultaneously in the same release. Dropping a column before properly ignoring it in the model can cause problems with zero-downtime migrations,
-> where the running instances can fail trying to look up the removed column until the Rails schema cache expires. This can be an issue for self-managed customers who attempt to follow zero-downtime upgrades,
+> where the running instances can fail trying to look up the removed column until the Rails schema cache expires. This can be an issue for GitLab Self-Managed customers who attempt to follow zero-downtime upgrades,
 > forcing them to explicitly restart all running GitLab instances to re-load the updated schema. To avoid this scenario, first, ignore the column (release M), then, drop it in the next release (release M+1).
 
 #### Ignoring columns referenced by database views
@@ -208,7 +211,7 @@ end
 ### Removing the ignore rule (release M+2)
 
 With the next release, in this example `12.7`, we set up another merge request to remove the ignore rule.
-This removes the `ignore_column` line and - if not needed anymore - also the inclusion of `IgnoreableColumns`.
+This removes the `ignore_column` line and, if not needed anymore, also the inclusion of `IgnoreableColumns`.
 
 This should only get merged with the release indicated with `remove_with` and once
 the `remove_after` date has passed.
@@ -217,12 +220,12 @@ the `remove_after` date has passed.
 
 > [!note]
 > The below procedure is only appropriate for small tables. The procedure copies
-> all the data from one column to the other in a regular migration which may take
+> all the data from one column to the other in a regular migration, which might take
 > too long for large tables. For large tables you should look at using
 > [Batched Background Migrations](batched_background_migrations.md) to copy
 > the data over and perform the rename over multiple milestones.
 
-Renaming columns the standard way requires downtime as an application may continue
+Renaming columns the standard way requires downtime, as an application might continue
 to use the old column names during or after a database migration. To rename a column
 without requiring downtime, we need two migrations: a regular migration and a
 post-deployment migration. Both these migrations can go in the same release.
@@ -491,7 +494,7 @@ Doing this requires steps in two minor releases:
 1. [Add the `SafelyChangeColumnDefault` concern to the model](#add-the-safelychangecolumndefault-concern-to-the-model-and-change-the-default-in-a-post-migration) and change the default in a post-migration.
 1. [Clean up the `SafelyChangeColumnDefault` concern](#clean-up-the-safelychangecolumndefault-concern-in-the-next-minor-release) in the next minor release.
 
-We must wait a minor release before cleaning up the `SafelyChangeColumnDefault` because self-managed
+We must wait a minor release before cleaning up the `SafelyChangeColumnDefault` because GitLab Self-Managed
 releases bundle an entire minor release into a single zero-downtime deployment.
 
 ### Add the `SafelyChangeColumnDefault` concern to the model and change the default in a post-migration
@@ -540,6 +543,31 @@ end
 Do not guard the assignment with `||=`.
 On a process with a stale schema cache, the attribute already holds the cached default, so `||=` skips the assignment and the concern writes the stale value instead of the computed one.
 The `came_from_user?` check is true only when the value was set explicitly, regardless of the schema cache.
+
+**Nullable column where `NULL` is unsafe: use an unconditional `before_create` callback.**
+
+A Rails `attribute` default does not override an explicit `nil`.
+If a caller runs `Model.new(col: nil).save!`, the column is written as `NULL` even when an attribute default is declared.
+When the column is nullable and `NULL` is unsafe (for example, a `NULL` row escapes a partial unique index), use an unconditional `before_create` callback instead:
+
+```ruby
+class ProjectAuthorization < ApplicationRecord
+  include SafelyChangeColumnDefault
+
+  columns_changing_default :is_unique
+
+  before_create :assign_is_unique
+
+  private
+
+  def assign_is_unique
+    self.is_unique = true
+  end
+end
+```
+
+Unlike an `attribute` default, the callback runs unconditionally at save time and overrides any in-memory `nil`.
+The column is never written as `NULL` through the model.
 
 Then create a **post-deployment migration** to change the default:
 
@@ -651,7 +679,7 @@ migration.
 
 ## Renaming tables
 
-Renaming tables requires downtime as an application may continue
+Renaming tables requires downtime, as an application might continue
 using the old table name during/after a database migration.
 
 If the table and the ActiveRecord model is not in use yet, removing the old
@@ -662,7 +690,8 @@ Renaming a table is possible without downtime by following our multi-release
 
 ## Adding foreign keys
 
-Adding foreign keys can potentially cause downtime, please refer [FK: Avoiding downtime and migration failures](foreign_keys.md#avoiding-downtime-and-migration-failures) docs for details.
+Adding foreign keys can potentially cause downtime. See the [FK: Avoiding downtime and migration failures](foreign_keys.md#avoiding-downtime-and-migration-failures)
+documentation for details.
 
 ## Migrating `integer` primary keys to `bigint`
 
@@ -730,7 +759,7 @@ end
 > [!note]
 >
 > - With [Issue#438124](https://gitlab.com/gitlab-org/gitlab/-/issues/438124) new instances have all ID columns in bigint.
->   The list of IDs yet to be converted to bigint in old instances (including GitLab.com) is maintained in `db/integer_ids_not_yet_initialized_to_bigint.yml`. **Do not edit this file manually** - it gets automatically updated during the [cleanup process](https://gitlab.com/gitlab-org/gitlab/-/blob/c6f4ea1bf1d693f1a0379964dd83a4bfec3e2f8d/lib/gitlab/database/migrations/conversions/bigint_converter.rb#L17-23).
+>   The list of IDs yet to be converted to bigint in old instances (including GitLab.com) is maintained in `db/integer_ids_not_yet_initialized_to_bigint.yml`. Do not edit this file manually. It gets automatically updated during the [cleanup process](https://gitlab.com/gitlab-org/gitlab/-/blob/c6f4ea1bf1d693f1a0379964dd83a4bfec3e2f8d/lib/gitlab/database/migrations/conversions/bigint_converter.rb#L17-23).
 > - Since the schema file already has all IDs in `bigint`, don't push any changes to `db/structure.sql`.
 
 ### Monitor the background migration
@@ -852,19 +881,169 @@ table being converted, but in general it's done in the following steps:
    1. Lock the tables involved. To reduce the chance of hitting a deadlock, we recommended to do this in parent to child order ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L47)).
    1. Rename the columns to swap names ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L49-54))
    1. Reset the trigger function ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L56-57)).
+      This only clears cached function plans. It does not change which columns a trigger
+      fires on, which is handled by `swap_columns` as described in
+      [Triggers that reference a swapped column](#triggers-that-reference-a-swapped-column).
    1. Swap the defaults ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L59-62)).
    1. Swap the PK constraint (if any) ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L64-68)).
    1. Remove old indexes and rename new ones ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L70-72)).
       - Names of the `bigint` indexes created using `add_bigint_column_indexes` helper can be retrieved by calling
         `bigint_index_name` from `Gitlab::Database::MigrationHelpers::ConvertToBigint` module.
    1. Remove old foreign keys (if still present) and rename new ones ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb#L74)).
+1. Remove the temporary foreign keys created against the conversion columns, using `tmp_foreign_key_name` from the
+   `Gitlab::Database::MigrationHelpers::ConvertToBigint` module to get their names.
+   Remove foreign keys before indexes, because a live foreign key with no supporting index
+   makes deletes from the referenced table time out. For more information, see
+   [Indexes](foreign_keys.md#indexes).
+   Put each foreign key removal in its own migration, so one removal failing to acquire its lock does
+   not block the others ([see an example](https://gitlab.com/gitlab-org/gitlab/-/blob/fb670dc88ce4175ca209aaaa27065031eda34a79/db/post_migrate/20260102015630_drop_tmp_bigint_indexes_and_fks_on_merge_requests_stage_two.rb)).
+1. Remove the temporary indexes created against the conversion columns, using `bigint_index_name` from the
+   `Gitlab::Database::MigrationHelpers::ConvertToBigint` module to get their names.
 
 See example [merge request](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/66088), and [migration](https://gitlab.com/gitlab-org/gitlab/-/blob/41fbe34a4725a4e357a83fda66afb382828767b2/db/post_migrate/20210707210916_finalize_ci_stages_bigint_conversion.rb).
+
+#### Triggers that reference a swapped column
+
+A trigger can reference specific columns in two ways: an `UPDATE OF column_name` list, which
+limits when it fires, and a `WHEN` condition. PostgreSQL stores both as attribute numbers
+rather than column names, so renaming the columns would leave the trigger pointing at the old
+column.
+
+A trigger with a stale `UPDATE OF` list stops firing for application writes, and because
+[changes made by `BEFORE` triggers are not considered](https://www.postgresql.org/docs/17/sql-createtrigger.html),
+the conversion's own sync trigger does not compensate. A stale `WHEN` condition keeps firing
+but evaluates the wrong column.
+
+`swap_columns` handles both: it captures the definition of any trigger that depends on the
+columns being swapped, and recreates it afterwards so the trigger refers to the same column
+names as before. No extra step is needed in the migration.
+
+Four cases are worth knowing about:
+
+- On a partitioned table, replacing the trigger on the parent recurses into the clones on the
+  partitions, so they are updated along with it.
+- Constraint triggers cannot be replaced by PostgreSQL. If one depends on a column being
+  swapped, `swap_columns` raises before renaming anything, and the trigger has to be dropped
+  and recreated around the swap.
+- Recreating a trigger resets its firing mode, and the mode is not part of the definition that
+  gets replayed. `swap_columns` therefore captures the mode before the swap and reapplies it
+  afterwards, including a mode set on an individual partition.
+- `swap_columns` must run inside a transaction, so that the renames, the recreated triggers and
+  the restored firing modes all become visible at once. Transactional migrations and
+  `with_lock_retries` both satisfy this, and `swap_columns` raises when neither applies.
+
+To list the triggers that depend on a given table's columns before writing the migration:
+
+```sql
+SELECT t.tgname, a.attname
+FROM pg_trigger t
+JOIN pg_depend d ON d.classid = 'pg_trigger'::regclass AND d.objid = t.oid
+JOIN pg_attribute a ON a.attrelid = d.refobjid AND a.attnum = d.refobjsubid
+WHERE t.tgrelid = 'your_table'::regclass
+  AND NOT t.tgisinternal
+  AND d.refobjsubid > 0;
+```
+
+#### Check constraints on a swapped column
+
+PostgreSQL keeps a check constraint on the physical column it was created for, not on the
+column name.
+After the swap, a constraint written for the `integer` column guards the
+`*_convert_to_bigint` column, which the cleanup migration drops.
+PostgreSQL drops the constraint along with the column and reports nothing, so the guarantee
+disappears without any error.
+
+To keep the guarantee, add an equivalent constraint that reads the `bigint` column, as
+`NOT VALID`, and validate it in a separate migration.
+For more information, see [`CHECK` constraints](check_constraints.md).
+The equivalent constraint must be validated before the swap.
+Pairing with a `NOT VALID` constraint would weaken the guarantee.
+
+Before it renames anything, `swap_columns` groups the check constraints by expression, reading
+every `*_convert_to_bigint` column under the name of the column it replaces.
+It raises when a group touched by the swap has no validated constraint that outlives the
+cleanup, and the error names the expression to add.
+
+The name of a constraint follows the physical column too, so without further work the name
+the table started with ends up on the column that cleanup drops.
+`swap_columns` therefore moves that name onto the constraint that reads the live columns
+after the swap, or, when no constraint does, onto the one that reads only `bigint` columns.
+A rollback moves it back, and the migration needs no step of its own for this.
+
+##### Constraints on more than one converting column
+
+A constraint such as `num_nonnulls(project_id, group_id) = 1` is swapped once per column, in
+the same migration or in different batches.
+Two ways of writing the equivalent constraint work:
+
+- One constraint that reads every `bigint` column, validated before the first swap:
+  `num_nonnulls(project_id_convert_to_bigint, group_id_convert_to_bigint) = 1`.
+- One constraint per batch that reads the `bigint` column of the columns swapped so far,
+  each validated before its batch.
+  For a first batch that swaps `project_id`, that is
+  `num_nonnulls(project_id_convert_to_bigint, group_id) = 1`, and for a second batch that
+  swaps `group_id`, `num_nonnulls(project_id, group_id_convert_to_bigint) = 1`.
+  The intermediate constraints are dropped at cleanup along with the columns they read, the
+  same way duplicate indexes are.
+
+In both cases the name the table started with ends up on the constraint that survives, and a
+rollback of any batch restores the names that batch changed.
+
+##### Constraints the comparison cannot pair
+
+The comparison relies on PostgreSQL rendering both constraints identically when both columns
+are read under the same name.
+Write the equivalent constraint with the same expression and the same column order, because
+the comparison is textual rather than logical.
+A constraint whose rendering depends on the column type never matches its equivalent, because
+PostgreSQL renders a literal with the type of the column it is compared against.
+`col IN (1, 2, 3)` and an explicit cast such as `col::bigint` both behave this way.
+For these constraints, confirm that the equivalent constraint exists, then pass the name of
+the constraint on the `integer` column to `skip_check_constraint_verification`:
+
+```ruby
+swap_columns(:my_table, :col, :col_convert_to_bigint,
+  skip_check_constraint_verification: %w[check_abc123])
+```
+
+Each name must belong to a check constraint on the table, so a name that matches nothing
+raises rather than being ignored.
+Excluding a constraint turns off the verification for its expression, not the renaming.
+A constraint the comparison cannot pair is in a group of its own, so its name is not moved.
+Exchange the names in the migration when the excluded constraint must keep its name.
+
+On a partitioned table, a constraint declared on a partition rather than on the parent cannot
+be handled, because the parent holds no record of it.
+`swap_columns` raises and names the partition.
+Recreate the constraint on the parent table before the swap, or drop and recreate it around
+the swap.
+
+A plain `NOT NULL` column needs no such handling, because PostgreSQL stores it as a column
+attribute rather than as a constraint.
+Only a named check constraint such as `CHECK (col IS NOT NULL)` is affected.
+
+To list the check constraints that depend on a given table's columns before writing the
+migration:
+
+```sql
+SELECT c.conname, a.attname, c.convalidated, pg_get_expr(c.conbin, c.conrelid)
+FROM pg_constraint c
+JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = ANY (c.conkey)
+WHERE c.conrelid = 'your_table'::regclass
+  AND c.contype = 'c';
+```
 
 ### Remove the trigger and old `integer` columns (release N + 2)
 
 Using post-deployment migration and the provided `cleanup_conversion_of_integer_to_bigint` helper,
 drop the database trigger and the old `integer` columns ([see an example](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/70351)).
+
+If a column-specific trigger is still attached to a `*_convert_to_bigint` column, this step fails
+with `cannot drop column ... because other objects depend on it`, because PostgreSQL records the
+dependency as a normal one rather than an automatic one. Do not resolve this with `CASCADE`, which
+drops the whole trigger instead of only its reference to the column. Recreate the trigger so it
+refers to the current column names, as described in
+[Triggers that reference a swapped column](#triggers-that-reference-a-swapped-column).
 
 ### Remove ignore rules (release N + 3)
 
@@ -873,7 +1052,7 @@ anymore ([see an example](https://gitlab.com/gitlab-org/gitlab/-/merge_requests/
 
 ## Database Views
 
-GitLab makes light usage of database views, as they may introduce additional complexity when handling
+GitLab makes light usage of database views, as they might introduce additional complexity when handling
 migrations.
 
 There are currently two situations where views are used:
@@ -904,6 +1083,33 @@ In case any of the columns needed by this view needs to change, follow those ste
   - Follow [Renaming Columns](#renaming-columns) including the view specific considerations
 - To change a column type
   - Follow [Changing column types](#changing-column-types) including the view specific considerations
+
+### Changing a view
+
+To change a database view in a migration:
+
+- Use `CREATE OR REPLACE VIEW` to change the query or add columns at the end of the view.
+- Use `ALTER VIEW ... RENAME COLUMN` to rename a column.
+- Use `DROP VIEW` and then `CREATE VIEW` to remove or reorder columns, or change their type.
+- Write the full `SELECT` statement in both `up` and `down`.
+
+If later migrations in the same run read the view's columns, reset the cached columns after the change.
+Call `reset_column_information` on a model backed by the view.
+For code that reads the schema cache directly, call `clear_data_source_cache!`:
+
+```ruby
+def up
+  execute(<<~SQL)
+    CREATE OR REPLACE VIEW postgres_partitions AS
+    SELECT ..., parent_namespace.nspname AS parent_schema, parent_class.relname AS parent_name
+    FROM ...
+  SQL
+
+  connection.schema_cache.clear_data_source_cache!('postgres_partitions')
+end
+```
+
+When you add or drop a view, also update the [database dictionary](database_dictionary.md).
 
 ## Data migrations
 
@@ -950,7 +1156,7 @@ validates :onboarding_status, json_schema: { filename: 'user_detail_onboarding_s
 The `filename` maps to a JSON schema file in `app/validators/json_schemas/` or
 `ee/app/validators/json_schemas/`.
 
-During zero-downtime deployments, different application instances may temporarily run
+During zero-downtime deployments, different application instances might temporarily run
 different code versions. If schema changes and code changes deploy together, instances
 running the older code version fail validation when processing data with unrecognized properties.
 

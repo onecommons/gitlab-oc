@@ -30,7 +30,7 @@ module Types
 
     field :ci_config, resolver: Resolvers::Ci::ConfigResolver, complexity: 126, # AUTHENTICATED_MAX_COMPLEXITY / 2 + 1
       deprecated: {
-        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/#mutationcilint>',
+        reason: 'Use CiLint mutation: <https://docs.gitlab.com/api/graphql/reference/mutations/#cilint>',
         milestone: '18.1'
       }
 
@@ -43,6 +43,7 @@ module Types
     field :ci_catalog_resources,
       ::Types::Ci::Catalog::ResourceType.connection_type,
       null: true,
+      max_page_size: 20,
       experiment: { milestone: '15.11' },
       description: 'All CI/CD Catalog resources under a common namespace, visible to an authorized user',
       resolver: ::Resolvers::Ci::Catalog::ResourcesResolver
@@ -60,6 +61,14 @@ module Types
       experiment: { milestone: '19.3' },
       description: 'GitLab-maintained bundled CI/CD Catalog resources available on the current cell.',
       resolver: ::Resolvers::Ci::Catalog::BundledResourcesResolver
+
+    field :ci_catalog_bundled_resource,
+      ::Types::Ci::Catalog::BundledResourceType,
+      null: true,
+      experiment: { milestone: '19.7' },
+      description: 'GitLab-maintained bundled CI/CD Catalog resource available on the current cell, ' \
+        'found by its server FQDN and full path.',
+      resolver: ::Resolvers::Ci::Catalog::BundledResourceResolver
 
     field :ci_variables,
       Types::Ci::InstanceVariableType.connection_type,
@@ -94,11 +103,13 @@ module Types
     field :group, Types::GroupType,
       null: true,
       resolver: Resolvers::GroupResolver,
-      description: "Find a group."
+      description: "Find a group.",
+      scopes: [:api, :read_api, :ai_workflows]
     field :groups, Types::GroupType.connection_type,
       null: true,
       resolver: Resolvers::GroupsResolver,
-      description: "Find groups."
+      description: "Find groups.",
+      scopes: [:api, :read_api, :ai_workflows]
     field :issue, Types::IssueType,
       null: true,
       description: 'Find an issue.' do
@@ -281,6 +292,13 @@ module Types
       null: true,
       description: 'Find a machine learning experiment.',
       resolver: Resolvers::Ml::ExperimentDetailResolver
+
+    field :ml_candidate, ::Types::Ml::CandidateType,
+      null: true,
+      experiment: { milestone: '19.7' },
+      description: 'Find a machine learning candidate. ' \
+        'Returns `null` if the `ml_candidate_metrics_pagination` feature flag is disabled.',
+      resolver: Resolvers::Ml::CandidateDetailResolver
 
     field :integration_exclusions, Types::Integrations::ExclusionType.connection_type,
       null: true,

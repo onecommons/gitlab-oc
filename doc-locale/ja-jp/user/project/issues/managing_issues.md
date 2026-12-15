@@ -1,7 +1,7 @@
 ---
 stage: Plan
 group: Project Management
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: 編集、移動、クローズ、一括操作、アサイン、ヘルスステータス、自動化などのさまざまなイシュー機能の使用など、GitLabのイシューを管理する方法について説明します。
 title: イシューを管理する
 ---

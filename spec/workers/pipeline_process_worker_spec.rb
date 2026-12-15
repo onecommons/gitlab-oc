@@ -13,6 +13,10 @@ RSpec.describe PipelineProcessWorker, feature_category: :continuous_integration 
     expect(described_class.get_deduplication_options).to include({ if_deduplicated: :reschedule_once, ttl: 1.minute })
   end
 
+  it_behaves_like 'a worker with a concurrency limit scope',
+    type: :root_namespace, max_percentage: 0.15,
+    feature_flag: :ci_pipeline_execution_concurrency_limit_scope_wave_three
+
   it_behaves_like 'an idempotent worker' do
     let(:pipeline) { create(:ci_pipeline, :created) }
     let(:job_args) { [pipeline.id] }

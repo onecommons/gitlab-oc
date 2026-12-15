@@ -19,7 +19,7 @@ unless Rails.env.production?
     end
 
     desc 'GitLab | Frontend | Run JavaScript tests'
-    task tests: ['yarn:check'] do
+    task tests: ['yarn:install'] do
       sh "yarn test" do |ok, res|
         abort('rake frontend:tests failed') unless ok
       end

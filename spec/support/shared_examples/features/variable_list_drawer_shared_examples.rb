@@ -8,13 +8,34 @@ RSpec.shared_examples 'variable list drawer' do
     visit page_path
   end
 
-  it 'renders the list drawer' do
+  it 'renders the drawer and validates the form', :aggregate_failures do
     open_drawer
 
     expect(page).to have_selector('[data-testid="ci-variable-drawer"]')
+
+    page.within('[data-testid="ci-variable-drawer"]') do
+      expect(find('[data-testid="ci-variable-protected-checkbox"]')).not_to be_checked
+    end
+
+    fill_variable('NEW_KEY')
+
+    page.within('[data-testid="ci-variable-drawer"]') do
+      expect(find_button('Add variable', disabled: false)).to be_present
+    end
+
+    set_masked
+    toggle_expanded
+    fill_variable('EMPTY_MASK_KEY', '???')
+
+    expect(page).to have_content('The value cannot contain the following characters: ?.')
+    expect(page).to have_content('The value must have 8 characters.')
+
+    page.within('[data-testid="ci-variable-drawer"]') do
+      expect(find_button('Add variable', disabled: true)).to be_present
+    end
   end
 
-  it 'adds a new CI variable' do
+  it 'adds a new CI variable and rejects a duplicate key', :aggregate_failures do
     open_drawer
 
     fill_variable('NEW_KEY', 'NEW_VALUE', 'NEW_DESCRIPTION')
@@ -32,12 +53,31 @@ RSpec.shared_examples 'variable list drawer' do
       expect(page).to have_field(s_('CiVariables|Value'), with: '')
     end
 
+    # changing the form removes the alert
+    fill_variable('NEW_KEY', 'NEW_VALUE')
+
+    page.within('[data-testid="ci-variable-drawer"]') do
+      expect(page).not_to have_selector('[data-testid="ci-variable-mutation-alert"]')
+    end
+
+    click_add_variable
+
+    page.within('[data-testid="ci-variable-drawer"]') do
+      expect(page).to have_css('.gl-alert-danger')
+      expect(find('[data-testid="ci-variable-mutation-alert"]').text).to have_content(
+        '(NEW_KEY) has already been taken')
+    end
+
     # new variable is added to the table
     close_drawer
 
     page.within('[data-testid="ci-variable-table"]') do
-      expect(first(".js-ci-variable-row td[data-label='#{s_('CiVariables|Key')}']")).to have_content('NEW_KEY')
-      expect(first(".js-ci-variable-row td[data-label='#{s_('CiVariables|Key')}']")).to have_content('NEW_DESCRIPTION')
+      key_column = first(".js-ci-variable-row:nth-child(1) td[data-label='#{s_('CiVariables|Key')}']")
+
+      expect(key_column).to have_content('NEW_KEY')
+      expect(key_column).to have_content('NEW_DESCRIPTION')
+      expect(key_column).to have_content(s_('CiVariables|Masked'))
+      expect(key_column).not_to have_content(s_('CiVariables|Expanded'))
 
       click_button('Reveal values')
 
@@ -45,52 +85,14 @@ RSpec.shared_examples 'variable list drawer' do
     end
   end
 
-  it 'allows variable with empty value to be created' do
-    open_drawer
+  context 'when application setting for protected attribute is true' do
+    let(:protected_ci_variables_setting) { true }
 
-    fill_variable('NEW_KEY')
+    it 'defaults to protected' do
+      open_drawer
 
-    page.within('[data-testid="ci-variable-drawer"]') do
-      expect(find_button('Add variable', disabled: false)).to be_present
-    end
-  end
-
-  it 'defaults to masked, not expanded' do
-    open_drawer
-
-    fill_variable('NEW_KEY', 'NEW_VALUE')
-    click_add_variable
-
-    page.within('[data-testid="ci-variable-table"]') do
-      key_column = first(".js-ci-variable-row:nth-child(1) td[data-label='#{s_('CiVariables|Key')}']")
-
-      expect(key_column).to have_content(s_('CiVariables|Masked'))
-      expect(key_column).not_to have_content(s_('CiVariables|Expanded'))
-    end
-  end
-
-  context 'with application setting for protected attribute' do
-    context 'when application setting is true' do
-      let(:protected_ci_variables_setting) { true }
-
-      it 'defaults to protected' do
-        open_drawer
-
-        page.within('[data-testid="ci-variable-drawer"]') do
-          expect(find('[data-testid="ci-variable-protected-checkbox"]')).to be_checked
-        end
-      end
-    end
-
-    context 'when application setting is false' do
-      let(:protected_ci_variables_setting) { false }
-
-      it 'defaults to unprotected' do
-        open_drawer
-
-        page.within('[data-testid="ci-variable-drawer"]') do
-          expect(find('[data-testid="ci-variable-protected-checkbox"]')).not_to be_checked
-        end
+      page.within('[data-testid="ci-variable-drawer"]') do
+        expect(find('[data-testid="ci-variable-protected-checkbox"]')).to be_checked
       end
     end
   end
@@ -141,62 +143,6 @@ RSpec.shared_examples 'variable list drawer' do
       click_button('Reveal values')
 
       expect(value_column).to have_content('EDITED_VALUE')
-    end
-  end
-
-  it 'removes alert on form change after a mutation' do
-    open_drawer
-
-    fill_variable('NEW_KEY', 'NEW_VALUE', 'NEW_DESCRIPTION')
-    click_add_variable
-
-    page.within('[data-testid="ci-variable-drawer"]') do
-      # alert is rendered
-      expect(page).to have_selector('[data-testid="ci-variable-mutation-alert"]')
-    end
-
-    # update form again
-    fill_variable('EDITED_KEY', 'EDITED_VALUE', 'EDITED_DESCRIPTION')
-
-    page.within('[data-testid="ci-variable-drawer"]') do
-      # alert has been removed
-      expect(page).not_to have_selector('[data-testid="ci-variable-mutation-alert"]')
-    end
-  end
-
-  it 'shows validation error for duplicate keys' do
-    open_drawer
-
-    fill_variable('NEW_KEY', 'NEW_VALUE')
-    click_add_variable
-
-    page.within('[data-testid="ci-variable-drawer"]') do
-      expect(page).to have_selector('[data-testid="ci-variable-mutation-alert"]')
-    end
-
-    # Re-enter same values in the form
-    fill_variable('NEW_KEY', 'NEW_VALUE')
-    click_add_variable
-
-    page.within('[data-testid="ci-variable-drawer"]') do
-      expect(page).to have_css('.gl-alert-danger')
-      expect(find('[data-testid="ci-variable-mutation-alert"]').text).to have_content(
-        '(NEW_KEY) has already been taken')
-    end
-  end
-
-  it 'shows validation error for unmaskable values' do
-    open_drawer
-
-    set_masked
-    toggle_expanded
-    fill_variable('EMPTY_MASK_KEY', '???')
-
-    expect(page).to have_content('The value cannot contain the following characters: ?.')
-    expect(page).to have_content('The value must have 8 characters.')
-
-    page.within('[data-testid="ci-variable-drawer"]') do
-      expect(find_button('Add variable', disabled: true)).to be_present
     end
   end
 

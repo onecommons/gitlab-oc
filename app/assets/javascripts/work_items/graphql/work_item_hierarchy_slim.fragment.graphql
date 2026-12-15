@@ -14,12 +14,8 @@ fragment WorkItemHierarchySlim on WorkItem {
     adminParentLink
     setWorkItemMetadata
   }
-  widgets(onlyTypes: [HIERARCHY]) @skip(if: $useWorkItemFeatures) {
-    ... on WorkItemWidgetHierarchy {
-      ...WorkItemHierarchyFields
-    }
-  }
-  features @include(if: $useWorkItemFeatures) {
+
+  features {
     hierarchy {
       ...WorkItemHierarchyFields
     }

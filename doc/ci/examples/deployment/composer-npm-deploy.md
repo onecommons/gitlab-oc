@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Running Composer and npm scripts with deployment through SCP in GitLab CI/CD
 ---
 
@@ -54,11 +54,11 @@ All these operations put all files into a `build` folder, which is ready to be d
 
 You have multiple options such as rsync, SCP, or SFTP. For now, use SCP.
 
-To make this work, you must add a GitLab CI/CD Variable (accessible on `gitlab.example/your-project-name/variables`). Name this variable `STAGING_PRIVATE_KEY` and set it to the **private** SSH key of your server.
+To make this work, you must add a GitLab CI/CD Variable (accessible on `gitlab.example/your-project-name/variables`). Name this variable `STAGING_PRIVATE_KEY` and set it to the private SSH key of your server.
 
 ### Security tip
 
-Create a user that has access **only** to the folder that needs to be updated.
+Create a user that has access only to the folder that needs to be updated.
 
 After you create that variable, make sure that key is added to the Docker container on run:
 

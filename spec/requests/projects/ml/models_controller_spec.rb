@@ -72,6 +72,12 @@ RSpec.describe Projects::Ml::ModelsController, feature_category: :mlops do
       it { is_expected.to have_gitlab_http_status(:not_found) }
     end
 
+    context 'when the model is marked for deletion' do
+      let(:model_id) { create(:ml_models, project: project, deleted_on: Time.current).id }
+
+      it { is_expected.to have_gitlab_http_status(:not_found) }
+    end
+
     context 'when model project does not match project id' do
       let_it_be(:request_project) { create(:project) }
 
@@ -148,39 +154,6 @@ RSpec.describe Projects::Ml::ModelsController, feature_category: :mlops do
     end
   end
 
-  describe 'destroy' do
-    let(:model_for_deletion) do
-      create(:ml_models, project: project)
-    end
-
-    let(:model_id) { model_for_deletion.id }
-
-    subject(:delete_request) do
-      delete_model
-      response
-    end
-
-    it 'deletes the model', :aggregate_failures do
-      is_expected.to have_gitlab_http_status(:found)
-
-      expect(flash[:notice]).to eq('Model removed')
-      expect(response).to redirect_to("/#{project.full_path}/-/ml/models")
-      expect { Ml::Model.find(id: model_id) }.to raise_error(ActiveRecord::RecordNotFound)
-    end
-
-    context 'when model does not exist' do
-      let(:model_id) { non_existing_record_id }
-
-      it { is_expected.to have_gitlab_http_status(:not_found) }
-    end
-
-    describe 'when user does not have write_model_registry rights' do
-      let(:write_model_registry) { false }
-
-      it { is_expected.to have_gitlab_http_status(:not_found) }
-    end
-  end
-
   private
 
   def list_models(new_params = nil)
@@ -189,10 +162,6 @@ RSpec.describe Projects::Ml::ModelsController, feature_category: :mlops do
 
   def show_model
     get project_ml_model_path(request_project, model_id)
-  end
-
-  def delete_model
-    delete project_ml_model_path(project, model_id)
   end
 
   def new_model

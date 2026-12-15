@@ -1,5 +1,7 @@
-import { GlIcon } from '@gitlab/ui';
+import { GlButton, GlIcon } from '@gitlab/ui';
+import { nextTick } from 'vue';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
+import { createMockDirective, getBinding } from 'helpers/vue_mock_directive';
 import ColumnHeader from '~/work_items/board/components/column_header.vue';
 import { getAdaptiveStatusColor } from '~/lib/utils/color_utils';
 import { mockStatus } from '../mock_data';
@@ -15,21 +17,35 @@ describe('ColumnHeader', () => {
   const findIconByName = (name) => findIcons().wrappers.find((icon) => icon.props('name') === name);
   const findHeading = () => wrapper.findByTestId('column-header-name');
   const findCount = () => wrapper.findByTestId('column-header-count');
+  const findWeight = () => wrapper.findByTestId('column-header-weight');
+  const findWeightOverLimit = () => wrapper.findByTestId('column-header-weight-over-limit');
   const findCollapseToggle = () => wrapper.findComponentByTestId('column-collapse-toggle');
   const findHeaderBar = () => wrapper.findByTestId('column-header');
   const findActionsMenu = () => wrapper.findComponentByTestId('column-actions-menu');
-  const findActionItem = (index) => findActionsMenu().props('items')[index];
+  const findActionItems = () => findActionsMenu().props('items');
+  const findActionItem = (text) => findActionItems().find((item) => item.text === text);
   const DRAG_HANDLE_CLASS = 'js-board-column-drag-handle';
   const findCreateButton = () => wrapper.findComponentByTestId('column-create-item');
 
-  const createComponent = ({ props = {} } = {}) => {
+  const createComponent = ({
+    props = {},
+    stubs = {},
+    attachTo,
+    directives,
+    workItemBoardTotalWeight = true,
+    hasIssueWeightsFeature = true,
+  } = {}) => {
     wrapper = shallowMountExtended(ColumnHeader, {
+      attachTo,
+      stubs,
+      provide: { glFeatures: { workItemBoardTotalWeight }, hasIssueWeightsFeature },
       propsData: {
         value: mockStatus,
         decoration: { type: 'icon', name: 'status-waiting', color: '#737278' },
         count: 5,
         ...props,
       },
+      directives,
     });
   };
 
@@ -41,12 +57,142 @@ describe('ColumnHeader', () => {
     });
   });
 
+  describe.each([false, true])('title tooltip with collapsed=%s', (collapsed) => {
+    beforeEach(() => {
+      createComponent({
+        props: {
+          collapsed,
+          value: {
+            ...mockStatus,
+            name: 'A long status name that is truncated in the board header',
+          },
+        },
+        directives: { GlTooltip: createMockDirective('gl-tooltip') },
+      });
+    });
+
+    it('shows the full title on hover', () => {
+      expect(findHeading().attributes('title')).toBe(
+        'A long status name that is truncated in the board header',
+      );
+      expect(getBinding(findHeading().element, 'gl-tooltip').modifiers).toEqual({
+        hover: true,
+      });
+    });
+  });
+
   describe('count', () => {
     it('renders the count alongside the work-items icon', () => {
       createComponent({ props: { count: 42 } });
 
       expect(findCount().text()).toBe('42');
       expect(findIconByName('work-items')).not.toBeUndefined();
+    });
+
+    it('renders the limit with a plus when the count exceeds it', () => {
+      createComponent({ props: { count: 1001 } });
+
+      expect(findCount().text()).toBe('1,000+');
+    });
+
+    it('renders the exact count at the limit', () => {
+      createComponent({ props: { count: 1000 } });
+
+      expect(findCount().text()).toBe('1,000');
+    });
+
+    it('hides the count when it is unknown', () => {
+      createComponent({ props: { count: null } });
+
+      expect(findCount().exists()).toBe(false);
+    });
+  });
+
+  describe('weight', () => {
+    it('renders the total weight alongside the weight icon', () => {
+      createComponent({ props: { weight: 1234 } });
+
+      expect(findWeight().find('[aria-hidden="true"]').text()).toBe('1,234');
+      expect(findIconByName('weight')).not.toBeUndefined();
+    });
+
+    it('labels the total weight for screen readers', () => {
+      createComponent({ props: { weight: 8 } });
+
+      expect(findWeight().find('.gl-sr-only').text()).toBe('Total weight: 8');
+    });
+
+    it('renders a total weight of zero', () => {
+      createComponent({ props: { weight: 0 } });
+
+      expect(findWeight().exists()).toBe(true);
+    });
+
+    it('hides the weight but keeps the count when the weight is unavailable', () => {
+      createComponent({ props: { count: 5, weight: null } });
+
+      expect(findWeight().exists()).toBe(false);
+      expect(findCount().exists()).toBe(true);
+    });
+
+    describe('when the column is over the count limit', () => {
+      const overLimit = { count: 1001, weight: null };
+      const tooltip =
+        "Total weight isn't calculated for more than 1,000 items. To see it, filter the board.";
+
+      it('renders a dash in place of the total weight, alongside the weight icon', () => {
+        createComponent({ props: overLimit });
+
+        expect(findWeight().exists()).toBe(false);
+        expect(findWeightOverLimit().find('[aria-hidden="true"]').text()).toBe('–');
+        expect(findIconByName('weight')).not.toBeUndefined();
+      });
+
+      it('explains the dash in a tooltip that keyboard users can reach', () => {
+        createComponent({
+          props: overLimit,
+          directives: { GlTooltip: createMockDirective('gl-tooltip') },
+        });
+
+        expect(getBinding(findWeightOverLimit().element, 'gl-tooltip')).toBeDefined();
+        expect(findWeightOverLimit().attributes()).toMatchObject({ title: tooltip, tabindex: '0' });
+      });
+
+      it('explains the dash to screen readers', () => {
+        createComponent({ props: overLimit });
+
+        expect(findWeightOverLimit().find('.gl-sr-only').text()).toBe(tooltip);
+      });
+
+      it('lays the dash out vertically when collapsed', () => {
+        createComponent({ props: { ...overLimit, collapsed: true } });
+
+        expect(findWeightOverLimit().attributes('style')).toContain('writing-mode: vertical-rl');
+      });
+
+      it('renders no dash when weights are not licensed', () => {
+        createComponent({ props: overLimit, hasIssueWeightsFeature: false });
+
+        expect(findWeightOverLimit().exists()).toBe(false);
+      });
+
+      it('renders no dash when the workItemBoardTotalWeight flag is off', () => {
+        createComponent({ props: overLimit, workItemBoardTotalWeight: false });
+
+        expect(findWeightOverLimit().exists()).toBe(false);
+      });
+    });
+
+    it('renders no dash when the totals timed out, so the count is unknown too', () => {
+      createComponent({ props: { count: null, weight: null } });
+
+      expect(findWeightOverLimit().exists()).toBe(false);
+    });
+
+    it('renders no dash when a column within the limit has no weight', () => {
+      createComponent({ props: { count: 1000, weight: null } });
+
+      expect(findWeightOverLimit().exists()).toBe(false);
     });
   });
 
@@ -80,6 +226,30 @@ describe('ColumnHeader', () => {
 
       expect(findCollapseToggle().attributes('aria-controls')).toBe('board-column-body-42');
     });
+
+    describe.each`
+      collapsed | label
+      ${false}  | ${'Collapse To do column'}
+      ${true}   | ${'Expand To do column'}
+    `('when collapsed is $collapsed', ({ collapsed, label }) => {
+      beforeEach(() => {
+        createComponent({ props: { collapsed } });
+      });
+
+      it(`names the toggle "${label}" so it says which column it controls`, () => {
+        expect(findCollapseToggle().attributes('aria-label')).toBe(label);
+      });
+    });
+
+    describe('when the column name has an apostrophe', () => {
+      beforeEach(() => {
+        createComponent({ props: { value: { ...mockStatus, name: "Won't do" } } });
+      });
+
+      it('keeps the apostrophe as typed in the toggle name', () => {
+        expect(findCollapseToggle().attributes('aria-label')).toBe("Collapse Won't do column");
+      });
+    });
   });
 
   describe('drag handle', () => {
@@ -105,41 +275,68 @@ describe('ColumnHeader', () => {
   });
 
   describe('actions menu', () => {
-    it('is not rendered when the column is not reorderable', () => {
+    it('is not rendered when the column can neither be hidden nor reordered', () => {
       createComponent();
 
       expect(findActionsMenu().exists()).toBe(false);
     });
 
     it('is not rendered while the column is collapsed', () => {
-      createComponent({ props: { reorderable: true, collapsed: true } });
+      createComponent({ props: { canHide: true, reorderable: true, collapsed: true } });
 
       expect(findActionsMenu().exists()).toBe(false);
     });
 
-    it('renders Move left and Move right items on a reorderable expanded column', () => {
-      createComponent({ props: { reorderable: true } });
+    it('renders Hide list above the move items when the column can be hidden and reordered', () => {
+      createComponent({
+        props: { canHide: true, reorderable: true, canMoveLeft: true, canMoveRight: true },
+      });
 
       expect(findActionsMenu().exists()).toBe(true);
-      expect(
-        findActionsMenu()
-          .props('items')
-          .map((item) => item.text),
-      ).toEqual(['Move left', 'Move right']);
+      expect(findActionItems().map((item) => item.text)).toEqual([
+        'Hide list',
+        'Move left',
+        'Move right',
+      ]);
     });
 
-    it('disables Move left on the first column and Move right on the last', () => {
+    it('renders only Hide list when the column cannot be reordered', () => {
+      createComponent({ props: { canHide: true } });
+
+      expect(findActionItems().map((item) => item.text)).toEqual(['Hide list']);
+    });
+
+    it('renders only the move items when the column cannot be hidden', () => {
+      createComponent({ props: { reorderable: true, canMoveLeft: true, canMoveRight: true } });
+
+      expect(findActionItems().map((item) => item.text)).toEqual(['Move left', 'Move right']);
+    });
+
+    it('emits hide-column when Hide list is actioned', () => {
+      createComponent({ props: { canHide: true, reorderable: true } });
+
+      findActionItem('Hide list').action();
+
+      expect(wrapper.emitted('hide-column')).toEqual([[]]);
+    });
+
+    it('hides Move left on the first column and Move right on the last', () => {
       createComponent({ props: { reorderable: true, canMoveLeft: false, canMoveRight: true } });
 
-      expect(findActionItem(0).extraAttrs.disabled).toBe(true);
-      expect(findActionItem(1).extraAttrs.disabled).toBe(false);
+      expect(findActionItems().map((item) => item.text)).toEqual(['Move right']);
+    });
+
+    it('hides Move right on the last column and Move left on the first', () => {
+      createComponent({ props: { reorderable: true, canMoveLeft: true, canMoveRight: false } });
+
+      expect(findActionItems().map((item) => item.text)).toEqual(['Move left']);
     });
 
     it('emits move-column with a -1/+1 delta when an item is actioned', () => {
       createComponent({ props: { reorderable: true, canMoveLeft: true, canMoveRight: true } });
 
-      findActionItem(0).action();
-      findActionItem(1).action();
+      findActionItem('Move left').action();
+      findActionItem('Move right').action();
 
       expect(wrapper.emitted('move-column')).toEqual([[-1], [1]]);
     });
@@ -166,21 +363,55 @@ describe('ColumnHeader', () => {
 
       expect(wrapper.emitted('create-item')).toHaveLength(1);
     });
+
+    describe('when focusCreateButton turns on', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { canCreateWorkItem: true },
+          stubs: { GlButton },
+          attachTo: document.body,
+        });
+        await wrapper.setProps({ focusCreateButton: true });
+        await nextTick();
+      });
+
+      it('focuses the create button', () => {
+        expect(document.activeElement).toBe(findCreateButton().element);
+      });
+    });
+
+    describe('when focusCreateButton turns off', () => {
+      beforeEach(async () => {
+        createComponent({
+          props: { canCreateWorkItem: true, focusCreateButton: true },
+          stubs: { GlButton },
+          attachTo: document.body,
+        });
+        await wrapper.setProps({ focusCreateButton: false });
+        await nextTick();
+      });
+
+      it('does not move focus', () => {
+        expect(document.activeElement).toBe(document.body);
+      });
+    });
   });
 
   describe('vertical layout when collapsed', () => {
     beforeEach(() => {
-      createComponent({ props: { collapsed: true } });
+      createComponent({ props: { collapsed: true, weight: 8 } });
     });
 
-    it('lays the title and count out vertically', () => {
+    it('lays the title, count and weight out vertically', () => {
       expect(findHeading().attributes('style')).toContain('writing-mode: vertical-rl');
       expect(findCount().attributes('style')).toContain('writing-mode: vertical-rl');
+      expect(findWeight().attributes('style')).toContain('writing-mode: vertical-rl');
     });
 
-    it('rotates the status and count icons to match the vertical text', () => {
+    it('rotates the status, count and weight icons to match the vertical text', () => {
       expect(findIconByName('status-waiting').classes()).toContain('gl-rotate-90');
       expect(findIconByName('work-items').classes()).toContain('gl-rotate-90');
+      expect(findIconByName('weight').classes()).toContain('gl-rotate-90');
     });
   });
 

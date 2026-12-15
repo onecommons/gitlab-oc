@@ -4,7 +4,7 @@ import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { shallowMountExtended } from 'helpers/vue_test_utils_helper';
 import waitForPromises from 'helpers/wait_for_promises';
-import { createAlert } from '~/alert';
+import { createAlert, VARIANT_DANGER, VARIANT_INFO } from '~/alert';
 import WorkItemBulkEditAssignee from '~/work_items/list/components/work_item_bulk_edit_assignee.vue';
 import WorkItemBulkEditLabels from '~/work_items/list/components/work_item_bulk_edit_labels.vue';
 import WorkItemBulkEditMilestone from '~/work_items/list/components/work_item_bulk_edit_milestone.vue';
@@ -118,7 +118,7 @@ describe('WorkItemBulkEditSidebar component', () => {
         provide: {
           hasIssuableHealthStatusFeature: true,
         },
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -167,7 +167,7 @@ describe('WorkItemBulkEditSidebar component', () => {
         provide: {
           hasIssuableHealthStatusFeature: true,
         },
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -199,7 +199,7 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('calls mutation with namespace fullPath', async () => {
       createComponent({
-        props: { isEpicsList: false, fullPath: 'group/subgroup/project' },
+        props: { fullPath: 'group/subgroup/project' },
       });
       await waitForPromises();
 
@@ -215,7 +215,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('renders error when there is a mutation error', async () => {
       createComponent({
-        props: { isEpicsList: true },
         mutationHandler: jest.fn().mockRejectedValue(new Error('oh no')),
       });
 
@@ -226,6 +225,7 @@ describe('WorkItemBulkEditSidebar component', () => {
         captureError: true,
         error: new Error('1 out of 1 chunk(s) failed to update'),
         message: 'Something went wrong while bulk editing.',
+        variant: VARIANT_DANGER,
       });
     });
   });
@@ -277,10 +277,10 @@ describe('WorkItemBulkEditSidebar component', () => {
   });
 
   describe('"State" component', () => {
-    it.each([true, false])('renders depending on isEpicsList prop', (isEpicsList) => {
-      createComponent({ props: { isEpicsList } });
+    it('renders', () => {
+      createComponent();
 
-      expect(findStateComponent().exists()).toBe(!isEpicsList);
+      expect(findStateComponent().exists()).toBe(true);
     });
 
     it('updates state when "State" component emits "input" event', async () => {
@@ -304,9 +304,7 @@ describe('WorkItemBulkEditSidebar component', () => {
     });
 
     it('enables "Assignee" component when "Assignees" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       await nextTick();
       await waitForPromises();
@@ -316,7 +314,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('disables "Assignee" component when "Assignees" widget is unavailable', async () => {
       createComponent({
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_ASSIGNEES)),
@@ -348,9 +345,7 @@ describe('WorkItemBulkEditSidebar component', () => {
     });
 
     it('enables "Add labels" component when "Labels" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       await nextTick();
       await waitForPromises();
@@ -360,7 +355,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('disables "Add labels" component when "Labels" widget is unavailable', async () => {
       createComponent({
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
@@ -392,9 +386,7 @@ describe('WorkItemBulkEditSidebar component', () => {
     });
 
     it('enables "Remove labels" component when "Labels" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       await nextTick();
       await waitForPromises();
@@ -404,7 +396,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('disables "Remove labels" component when "Labels" widget is unavailable', async () => {
       createComponent({
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_LABELS)),
@@ -445,7 +436,6 @@ describe('WorkItemBulkEditSidebar component', () => {
         provide: {
           hasIssuableHealthStatusFeature: true,
         },
-        props: { isEpicsList: false },
       });
 
       await nextTick();
@@ -459,7 +449,6 @@ describe('WorkItemBulkEditSidebar component', () => {
         provide: {
           hasIssuableHealthStatusFeature: true,
         },
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HEALTH_STATUS)),
@@ -496,9 +485,7 @@ describe('WorkItemBulkEditSidebar component', () => {
 
   describe('"Milestone" component', () => {
     it('updates milestone when "Milestone" component emits "input" event', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       findMilestoneComponent().vm.$emit('input', 'gid://gitlab/Milestone/30');
       await nextTick();
@@ -507,9 +494,7 @@ describe('WorkItemBulkEditSidebar component', () => {
     });
 
     it('enables "Milestone" component when "Milestone" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       await nextTick();
       await waitForPromises();
@@ -519,7 +504,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('disables "Milestone" component when "Milestone" widget is unavailable', async () => {
       createComponent({
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_MILESTONE)),
@@ -534,9 +518,7 @@ describe('WorkItemBulkEditSidebar component', () => {
 
   describe('"Parent" component', () => {
     it('updates parent when "Parent" component emits "input" event', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       findParentComponent().vm.$emit('input', 'gid://gitlab/WorkItem/30');
       await nextTick();
@@ -545,9 +527,7 @@ describe('WorkItemBulkEditSidebar component', () => {
     });
 
     it('enables "Parent" component when "Hierarchy" widget is available', async () => {
-      createComponent({
-        props: { isEpicsList: false },
-      });
+      createComponent();
 
       await nextTick();
       await waitForPromises();
@@ -557,7 +537,6 @@ describe('WorkItemBulkEditSidebar component', () => {
 
     it('disables "Parent" component when "Hierarchy" widget is unavailable', async () => {
       createComponent({
-        props: { isEpicsList: false },
         availableWidgetsHandler: jest
           .fn()
           .mockResolvedValue(availableWidgetsWithout(WIDGET_TYPE_HIERARCHY)),
@@ -574,7 +553,6 @@ describe('WorkItemBulkEditSidebar component', () => {
     const mountForBulkMove = (items = checkedItems) => {
       createComponent({
         items,
-        props: { isEpicsList: false },
       });
     };
 
@@ -638,7 +616,7 @@ describe('WorkItemBulkEditSidebar component', () => {
   });
 
   describe('chunked bulk edit', () => {
-    it('chunks 80 items into 3 groups of 25 and 1 group of 5', async () => {
+    it('chunks 80 items into 5 groups of 15 and 1 group of 5', async () => {
       const manyItems = Array.from({ length: 80 }, (_, i) => ({
         id: `gid://gitlab/WorkItem/${i + 1}`,
         title: `Work Item ${i + 1}`,
@@ -647,13 +625,13 @@ describe('WorkItemBulkEditSidebar component', () => {
 
       // Create a handler that works for multiple calls
       const chunkHandler = jest.fn().mockResolvedValue({
-        data: { workItemBulkUpdate: { updatedWorkItemCount: 25 } },
+        data: { workItemBulkUpdate: { updatedWorkItemCount: 15 } },
       });
 
       createComponent({
         items: manyItems,
         mutationHandler: chunkHandler,
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -661,43 +639,28 @@ describe('WorkItemBulkEditSidebar component', () => {
       findForm().vm.$emit('submit', { preventDefault: () => {} });
       await waitForPromises();
 
-      expect(chunkHandler).toHaveBeenCalledTimes(4);
+      expect(chunkHandler).toHaveBeenCalledTimes(6);
 
-      expect(chunkHandler).toHaveBeenNthCalledWith(1, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(0, 25).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(2, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(25, 50).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(3, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(50, 75).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
-      });
-
-      expect(chunkHandler).toHaveBeenNthCalledWith(4, {
-        input: {
-          fullPath: 'group/project',
-          ids: manyItems.slice(75, 80).map((item) => item.id),
-          stateEvent: 'REOPEN',
-        },
+      [
+        [0, 15],
+        [15, 30],
+        [30, 45],
+        [45, 60],
+        [60, 75],
+        [75, 80],
+      ].forEach(([from, to], index) => {
+        expect(chunkHandler).toHaveBeenNthCalledWith(index + 1, {
+          input: {
+            fullPath: 'group/project',
+            ids: manyItems.slice(from, to).map((item) => item.id),
+            stateEvent: 'REOPEN',
+          },
+        });
       });
     });
 
     it('shows error when some chunks fail during bulk edit', async () => {
-      const manyItems = Array.from({ length: 26 }, (_, i) => ({
+      const manyItems = Array.from({ length: 16 }, (_, i) => ({
         id: `gid://gitlab/WorkItem/${i + 1}`,
         title: `Work Item ${i + 1}`,
         workItemType: { id: 'gid://gitlab/WorkItems::Type/5' },
@@ -706,13 +669,13 @@ describe('WorkItemBulkEditSidebar component', () => {
       const networkError = new Error('Network error');
       const failingHandler = jest
         .fn()
-        .mockResolvedValueOnce({ data: { workItemBulkUpdate: { updatedWorkItemCount: 25 } } })
+        .mockResolvedValueOnce({ data: { workItemBulkUpdate: { updatedWorkItemCount: 15 } } })
         .mockRejectedValueOnce(networkError);
 
       createComponent({
         items: manyItems,
         mutationHandler: failingHandler,
-        props: { isEpicsList: false, fullPath: 'group/project' },
+        props: { fullPath: 'group/project' },
       });
       await waitForPromises();
 
@@ -728,7 +691,54 @@ describe('WorkItemBulkEditSidebar component', () => {
         captureError: true,
         error: expectedError,
         message: 'Something went wrong while bulk editing.',
+        variant: VARIANT_DANGER,
       });
+      expect(wrapper.emitted('success')).toBeUndefined();
+    });
+
+    it('shows a timeout-specific info alert when a chunk times out', async () => {
+      // A timed-out field comes back in the `errors` array of an otherwise successful
+      // response, so Apollo surfaces it as a GraphQL error rather than a network error.
+      const timeoutHandler = jest.fn().mockResolvedValue({
+        data: { workItemBulkUpdate: null },
+        errors: [{ message: 'Timeout on WorkItemBulkUpdate.updatedWorkItemCount' }],
+      });
+
+      createComponent({
+        mutationHandler: timeoutHandler,
+        props: { fullPath: 'group/project' },
+      });
+      await waitForPromises();
+
+      findStateComponent().vm.$emit('input', 'reopen');
+      findForm().vm.$emit('submit', { preventDefault: () => {} });
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith({
+        captureError: true,
+        error: new Error('1 out of 1 chunk(s) failed to update'),
+        message: 'Bulk edit took longer than expected. The list has been updated.',
+        variant: VARIANT_INFO,
+      });
+    });
+
+    it('refreshes the list when a chunk times out, since the update has been applied', async () => {
+      const timeoutHandler = jest.fn().mockResolvedValue({
+        data: { workItemBulkUpdate: null },
+        errors: [{ message: 'Timeout on WorkItemBulkUpdate.updatedWorkItemCount' }],
+      });
+
+      createComponent({
+        mutationHandler: timeoutHandler,
+        props: { fullPath: 'group/project' },
+      });
+      await waitForPromises();
+
+      findStateComponent().vm.$emit('input', 'reopen');
+      findForm().vm.$emit('submit', { preventDefault: () => {} });
+      await waitForPromises();
+
+      expect(wrapper.emitted('success')).toEqual([[{ refetchCounts: true }]]);
     });
   });
 });

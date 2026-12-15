@@ -9,10 +9,10 @@ import updateParentMutation from '~/work_items/graphql/update_parent.mutation.gr
 import { isValidURL } from '~/lib/utils/url_utility';
 import SafeHtml from '~/vue_shared/directives/safe_html';
 import { titleInLinkSafeHtmlConfig } from '~/lib/dompurify';
-import glFeatureFlagsMixin from '~/vue_shared/mixins/gl_feature_flags_mixin';
 
 import {
   findMilestoneWidget,
+  findHierarchyWidget,
   findHierarchyWidgetDefinition,
   isReference,
   newWorkItemId,
@@ -22,11 +22,7 @@ import groupWorkItemsQuery from '../graphql/group_work_items.query.graphql';
 import projectWorkItemsQuery from '../graphql/project_work_items.query.graphql';
 import workItemsByReferencesQuery from '../graphql/work_items_by_references.query.graphql';
 import workItemAllowedParentTypesQuery from '../graphql/work_item_allowed_parent_types.query.graphql';
-import {
-  I18N_WORK_ITEM_ERROR_UPDATING,
-  NO_WORK_ITEM_IID,
-  WIDGET_TYPE_HIERARCHY,
-} from '../constants';
+import { I18N_WORK_ITEM_ERROR_UPDATING, WIDGET_TYPE_HIERARCHY } from '../constants';
 
 export default {
   linkId: uniqueId('work-item-parent-link-'),
@@ -44,7 +40,6 @@ export default {
     SafeHtml,
   },
   titleInLinkSafeHtmlConfig,
-  mixins: [glFeatureFlagsMixin()],
   inject: ['getWorkItemTypeConfiguration', 'workItemTypesConfiguration'],
   props: {
     workItemId: {
@@ -137,11 +132,17 @@ export default {
         ? [this.parent, ...this.availableWorkItems]
         : this.availableWorkItems;
 
-      return (items || []).map(({ id, title, titleHtml }) => ({
-        text: title,
-        textHtml: titleHtml,
-        value: id,
-      }));
+      return (items || []).map(({ id, title, titleHtml, ...item }) => {
+        const parent = findHierarchyWidget(item)?.parent;
+
+        return {
+          text: title,
+          textHtml: titleHtml,
+          value: id,
+          ...(parent?.title ? { parentTitle: parent.title } : {}),
+          ...(parent?.titleHtml ? { parentTitleHtml: parent.titleHtml } : {}),
+        };
+      });
     },
     parentWebUrl() {
       return this.parent?.webUrl;
@@ -199,7 +200,7 @@ export default {
           : projectWorkItemsQuery;
       },
       variables() {
-        const baseVariables = {
+        return {
           fullPath: this.areAnyAllowedParentTypesGroupWorkItems ? this.groupPath : this.fullPath,
           searchTerm: this.searchTerm,
           workItemTypeIds: [
@@ -211,13 +212,6 @@ export default {
           isNumber: false,
           includeAncestors: true,
         };
-
-        // We don't consume any widgets in the project query
-        const conditionalVariables = this.areAnyAllowedParentTypesGroupWorkItems
-          ? { useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField) }
-          : {};
-
-        return { ...baseVariables, ...conditionalVariables };
       },
       skip() {
         return !this.searchStarted && !this.allowedChildTypes?.length;
@@ -303,11 +297,9 @@ export default {
             input: {
               id: this.workItemId,
               hierarchyWidget: {
-                parentId:
-                  this.localSelectedItem === NO_WORK_ITEM_IID ? null : this.localSelectedItem,
+                parentId: this.localSelectedItem,
               },
             },
-            useWorkItemFeatures: Boolean(this.glFeatures?.workItemFeaturesField),
           },
           update: (cache) =>
             updateParent({
@@ -320,7 +312,7 @@ export default {
 
         if (errors.length) {
           this.$emit('error', errors.join('\n'));
-          this.localSelectedItem = this.parent?.id || NO_WORK_ITEM_IID;
+          this.localSelectedItem = this.parent?.id;
         }
       } catch (error) {
         this.$emit(
@@ -339,10 +331,6 @@ export default {
       this.localSelectedItem = item;
       this.searchStarted = false;
       this.searchTerm = '';
-      this.updateParent();
-    },
-    unassignParent() {
-      this.localSelectedItem = NO_WORK_ITEM_IID;
       this.updateParent();
     },
     onListboxShown() {
@@ -377,8 +365,30 @@ export default {
     @dropdown-hidden="onListboxHide"
     @search-started="searchWorkItems"
     @update-value="handleItemClick"
-    @reset="unassignParent"
   >
+    <template #list-item="{ item }">
+      <span class="gl-flex gl-flex-col">
+        <span
+          v-if="item.textHtml"
+          v-safe-html:[$options.titleInLinkSafeHtmlConfig]="item.textHtml"
+        ></span>
+        <span v-else>{{ item.text }}</span>
+        <span
+          v-if="item.parentTitle || item.parentTitleHtml"
+          class="gl-mt-1 gl-flex gl-items-center gl-gap-1 gl-text-sm gl-text-subtle"
+          data-testid="work-item-parent-item-context"
+        >
+          <gl-icon name="work-item-parent" :size="12" class="gl-shrink-0" variant="subtle" />
+          <span class="gl-sr-only">{{ __('Parent') }}</span>
+          <span
+            v-if="item.parentTitleHtml"
+            v-safe-html:[$options.titleInLinkSafeHtmlConfig]="item.parentTitleHtml"
+            class="gl-truncate"
+          ></span>
+          <span v-else class="gl-truncate">{{ item.parentTitle }}</span>
+        </span>
+      </span>
+    </template>
     <template #readonly>
       <template v-if="localSelectedItem">
         <gl-link

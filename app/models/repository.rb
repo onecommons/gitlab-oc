@@ -33,6 +33,7 @@ class Repository
   FORMAT_SHA256 = 'sha256'
 
   include Gitlab::RepositoryCacheAdapter
+  include Gitlab::Utils::StrongMemoize
 
   attr_accessor :full_path, :shard, :disk_path, :container, :repo_type
 
@@ -52,7 +53,7 @@ class Repository
   #
   # For example, for entry `:commit_count` there's a method called `commit_count` which
   # stores its data in the `commit_count` cache key.
-  CACHED_METHODS = %i[size recent_objects_size commit_count readme_path contribution_guide
+  CACHED_METHODS = %i[size recent_objects_size commit_count readme_path contribution_guide citation_blob
     changelog license_blob license_gitaly gitignore
     branch_names tag_names branch_count
     tag_count avatar exists? root_ref merged_branch_names
@@ -68,6 +69,7 @@ class Repository
     changelog: :changelog,
     license: %i[license_blob license_gitaly],
     contributing: :contribution_guide,
+    citation: :citation_blob,
     gitignore: :gitignore,
     avatar: :avatar,
     issue_template: :issue_template_names_hash,
@@ -167,9 +169,9 @@ class Repository
       first_parent: !!opts[:first_parent],
       order: opts[:order],
       literal_pathspec: opts.fetch(:literal_pathspec, true),
-      trailers: opts[:trailers],
-      include_referenced_by: opts[:include_referenced_by]
+      trailers: opts[:trailers]
     }
+    options[:include_shortstat] = true if opts[:include_shortstat]
 
     commits = Gitlab::Git::Commit.where(options)
     commits = Commit.decorate(commits, container) if commits.present?
@@ -209,7 +211,9 @@ class Repository
     pagination_params: { page_token: nil, limit: 1000 },
     literal_pathspec: false,
     first_parent: false,
-    order: nil
+    order: nil,
+    follow: false,
+    trailers: false
   )
     return empty_commit_collection_with_next_cursor unless exists? && has_visible_content? && ref.present?
 
@@ -225,7 +229,9 @@ class Repository
       pagination_params: pagination_params,
       literal_pathspec: literal_pathspec,
       first_parent: first_parent,
-      order: order
+      order: order,
+      follow: follow,
+      trailers: trailers
     )
 
     Repositories::CommitCollectionWithNextCursor.new(
@@ -245,6 +251,20 @@ class Repository
       raw_repository.find_tag(name)
     else
       tags.find { |tag| tag.name == name }
+    end
+  end
+
+  def cached_tag_message(name)
+    return if name.blank?
+
+    cached = redis_hash_cache.read_members(:tag_messages, [name])[name]
+    return cached unless cached.nil?
+
+    tag = find_tag(name)
+    return unless tag
+
+    tag.message.to_s.tap do |message|
+      redis_hash_cache.write(:tag_messages, { name => message })
     end
   end
 
@@ -330,16 +350,33 @@ class Repository
     branch_names + tag_names
   end
 
-  def lazy_ref_exists?(ref_name)
+  # Queues a ref in the batch that existence checks read. The batch keeps ref targets,
+  # so {#batched_ref_target} shares its ListRefs call.
+  #
+  # @param ref_name [String] full ref name
+  # @return [BatchLoader] the lazy target sha, nil when the ref is missing
+  def lazy_ref(ref_name)
     BatchLoader.for(ref_name).batch(key: self) do |ref_names, loader, _args|
-      # Make a single Gitaly call to check all refs at once
-      existing_refs = list_refs(ref_names).to_h { |r| [Gitlab::Git.ref_name(r.name, types: nil), true] }
+      targets = list_refs(ref_names).to_h { |r| [Gitlab::Git.ref_name(r.name, types: nil), r.target] }
 
-      # Load results for each requested ref
       ref_names.each do |ref|
-        loader.call(ref, existing_refs.key?(ref))
+        loader.call(ref, targets[ref])
       end
     end
+  end
+
+  # Returns the object a ref points at, from the same ListRefs call as the other refs
+  # collected for this project in the request. Targets are not refreshed when a branch
+  # moves later in the request, so only call this where no refs are written.
+  #
+  # @param ref_name [String] full ref name, for example `refs/heads/main`
+  # @return [String, nil] nil when the ref is missing
+  def batched_ref_target(ref_name)
+    return unless exists?
+
+    Gitlab::Git::RefPreloader.preload_refs_for_project(project)
+
+    lazy_ref(ref_name).itself
   end
 
   def branch_exists?(branch_name)
@@ -354,7 +391,7 @@ class Repository
 
       Gitlab::Git::RefPreloader.preload_refs_for_project(project)
 
-      return lazy_ref_exists?(Gitlab::Git::BRANCH_REF_PREFIX + branch_name).itself
+      return lazy_ref(Gitlab::Git::BRANCH_REF_PREFIX + branch_name).itself.present?
     end
 
     branch_names_include?(branch_name)
@@ -367,7 +404,7 @@ class Repository
       return false unless exists?
       return false if tag_name.blank?
 
-      return lazy_ref_exists?(Gitlab::Git::TAG_REF_PREFIX + tag_name).itself
+      return lazy_ref(Gitlab::Git::TAG_REF_PREFIX + tag_name).itself.present?
     end
 
     tag_names_include?(tag_name)
@@ -397,11 +434,14 @@ class Repository
     raw_repository.languages(root_ref)
   end
 
-  def keep_around(*shas, source:, retry_failed_writes: nil)
-    Gitlab::Git::KeepAround.execute(self, shas, source: source, retry_failed_writes: retry_failed_writes)
+  def keep_around(*shas, source:)
+    Gitlab::Git::KeepAround.execute(self, shas, source: source)
   end
 
-  def archive_metadata(ref, storage_path, format = "tar.gz", append_sha:, path: nil, ref_type: nil)
+  def archive_metadata(
+    ref, storage_path, format = "tar.gz",
+    append_sha:, path: nil, ref_type: nil, include_lfs_blobs: true, exclude_paths: []
+  )
     raw_repository.archive_metadata(
       ref,
       storage_path,
@@ -409,7 +449,9 @@ class Repository
       format,
       append_sha: append_sha,
       path: path,
-      ref_type: ref_type
+      ref_type: ref_type,
+      include_lfs_blobs: include_lfs_blobs,
+      exclude_paths: exclude_paths
     )
   end
 
@@ -419,6 +461,8 @@ class Repository
 
   def expire_tags_cache
     expire_method_caches(%i[tag_names tag_count has_ambiguous_refs?])
+    redis_hash_cache.delete(:tag_messages)
+    request_store_cache.expire(:latest_tag_name)
     BatchLoader::Executor.clear_current if Feature.enabled?(:ref_existence_check_gitaly, project)
     @tags = nil
     @tag_names_include = nil
@@ -467,24 +511,28 @@ class Repository
   end
 
   def expire_branch_cache(branch_name = nil)
+    unless Feature.enabled?(:repository_expire_branch_cache_multi, project)
+      return legacy_expire_branch_cache(branch_name)
+    end
+
     # When we push to the root branch we have to flush the cache for all other
     # branches as their statistics are based on the commits relative to the
-    # root branch.
-    if !branch_name || branch_name == root_ref
-      branches.each do |branch|
-        cache.expire(:"diverging_commit_counts_#{branch.name}")
-        cache.expire(:"commit_count_#{branch.name}")
-      end
-    # In case a commit is pushed to a non-root branch we only have to flush the
-    # cache for said branch.
-    else
-      cache.expire(:"diverging_commit_counts_#{branch_name}")
-      cache.expire(:"commit_count_#{branch_name}")
-    end
+    # root branch. In case a commit is pushed to a non-root branch we only have
+    # to flush the cache for said branch.
+    names = if !branch_name || branch_name == root_ref
+              branches.map(&:name)
+            else
+              [branch_name]
+            end
+
+    cache.expire_multi(
+      names.flat_map { |name| [:"diverging_commit_counts_#{name}", :"commit_count_#{name}"] }
+    )
   end
 
   def expire_root_ref_cache
     expire_method_caches(%i[root_ref])
+    request_store_cache.expire(:root_ref_sha)
   end
 
   # Expires the cache(s) used to determine if a repository is empty or not.
@@ -513,6 +561,7 @@ class Repository
     expire_exists_cache
     expire_root_ref_cache
     expire_emptiness_caches
+    request_store_cache.expire(:latest_tag_name)
   end
 
   # Runs code after a repository has been created.
@@ -528,7 +577,7 @@ class Repository
   def before_delete
     expire_exists_cache
     expire_all_method_caches
-    expire_branch_cache if exists?
+    expire_branch_cache_if_exists
     expire_content_cache
 
     repository_event(:remove_repository)
@@ -572,12 +621,14 @@ class Repository
   # Runs code after the HEAD of a repository is changed.
   def after_change_head
     expire_all_method_caches
+    request_store_cache.expire(:root_ref_sha)
     container.after_repository_change_head
   end
 
   # Runs code after a new commit has been pushed.
   def after_push_commit(branch_name)
     expire_statistics_caches
+    request_store_cache.expire(:root_ref_sha)
     expire_branch_cache(branch_name)
 
     repository_event(:push_commit, branch: branch_name)
@@ -615,6 +666,21 @@ class Repository
     Blob.decorate(raw_repository.blob_at(sha, path, limit: limit), container)
   rescue Gitlab::Git::Repository::NoRepository
     nil
+  end
+
+  def attributes(path)
+    raw_repository.attributes(path)
+  rescue Gitlab::Git::Repository::NoRepository
+    {}
+  end
+
+  def gitattribute(path, name)
+    attributes(path)[name]
+  end
+
+  # Fetches metadata only: `limit: 0` skips the blob data
+  def blob_exists_at?(sha, path)
+    !blob_at(sha, path, limit: 0).nil?
   end
 
   # items is an Array like: [[oid, path], [oid1, path1]]
@@ -662,6 +728,12 @@ class Repository
   end
   cache_method :recent_objects_size, fallback: 0.0
 
+  def mvcc_reference_backend?
+    return false unless exists?
+
+    raw_repository.mvcc_reference_backend?
+  end
+
   def commit_count
     root_ref ? raw_repository.count_commits(revisions: root_ref) : 0
   end
@@ -674,10 +746,10 @@ class Repository
   end
 
   delegate :branch_names, to: :raw_repository
-  cache_method_as_redis_set :branch_names, fallback: [], avoid_cache: -> { Feature.enabled?(:avoid_branch_names_cache, project) }
+  cache_method_as_redis_set :branch_names, fallback: []
 
   delegate :tag_names, to: :raw_repository
-  cache_method_as_redis_set :tag_names, fallback: [], avoid_cache: -> { Feature.enabled?(:avoid_tag_names_cache, project) }
+  cache_method_as_redis_set :tag_names, fallback: []
 
   delegate :branch_count, :tag_count, :has_visible_content?, to: :raw_repository
   cache_method :branch_count, fallback: 0
@@ -726,6 +798,11 @@ class Repository
   end
   cache_method :contribution_guide
 
+  def citation_blob
+    file_on_head(:citation)
+  end
+  cache_method :citation_blob
+
   def changelog
     file_on_head(:changelog)
   end
@@ -766,7 +843,13 @@ class Repository
   cache_method :xcode_project?
 
   def head_commit
-    @head_commit ||= commit(self.root_ref)
+    @head_commit ||= commit(root_ref)
+  end
+
+  def latest_tag_name
+    request_store_cache.fetch(:latest_tag_name) do
+      tags_sorted_by('updated_desc', { limit: 1 }).first&.name
+    end
   end
 
   def head_tree(skip_flat_paths: true)
@@ -793,9 +876,7 @@ class Repository
   def blob_at_branch(branch_name, path)
     last_commit = commit(branch_name)
 
-    if last_commit
-      blob_at(last_commit.sha, path)
-    end
+    blob_at(last_commit.sha, path) if last_commit
   end
 
   def list_last_commits_for_tree(sha, path, offset: 0, limit: 25, literal_pathspec: false)
@@ -818,12 +899,12 @@ class Repository
   end
 
   def next_branch(name, opts = {})
-    branch_ids = self.branch_names.map do |n|
+    branch_ids = branch_names.filter_map do |n|
       next 1 if n == name
 
       result = n.match(/\A#{name}-([0-9]+)\z/)
       result[1].to_i if result
-    end.compact
+    end
 
     highest_branch_id = branch_ids.max || 0
 
@@ -852,9 +933,7 @@ class Repository
       contributor.email = email
 
       commits.each do |commit|
-        if contributor.name.blank?
-          contributor.name = commit.author_name
-        end
+        contributor.name = commit.author_name if contributor.name.blank?
 
         contributor.commits += 1
       end
@@ -962,17 +1041,13 @@ class Repository
 
   def commit_files(user, **options)
     start_project = options.delete(:start_project)
-    if start_project
-      options[:start_repository] = start_project.repository.raw_repository
-    end
+    options[:start_repository] = start_project.repository.raw_repository if start_project
 
     if Feature.enabled?(:commit_files_target_sha, project)
-      options[:target_sha] = self.commit(options[:branch_name])&.sha || blank_ref
+      options[:target_sha] ||= commit(options[:branch_name])&.sha || blank_ref
     else
       skip_target_sha = options.delete(:skip_target_sha)
-      unless skip_target_sha
-        options[:target_sha] = self.commit(options[:branch_name])&.sha
-      end
+      options[:target_sha] ||= commit(options[:branch_name])&.sha unless skip_target_sha
     end
 
     with_cache_hooks { raw.commit_files(user, **options.merge(sign: sign_commits?)) }
@@ -1092,7 +1167,7 @@ class Repository
   end
 
   def root_ref_sha
-    @root_ref_sha ||= head_commit.sha
+    request_store_cache.fetch_without_caching_false(:root_ref_sha) { commit&.sha }
   end
 
   # If this method is not provided a set of branch names to check merge status,
@@ -1101,7 +1176,9 @@ class Repository
     # Currently we should skip caching if requesting all branch names
     # This is only used in a few places, notably app/services/branches/delete_merged_service.rb,
     # and it could potentially result in a very large cache.
-    return raw_repository.merged_branch_names(branch_names, include_identical: include_identical) if branch_names.empty? || include_identical
+    if branch_names.empty? || include_identical
+      return raw_repository.merged_branch_names(branch_names, include_identical: include_identical)
+    end
 
     cache = redis_hash_cache
 
@@ -1146,8 +1223,8 @@ class Repository
     import_repository(url, http_authorization_header: http_authorization_header, mirror: true, resolved_address: resolved_address)
   end
 
-  def fetch_as_mirror(url, forced: false, refmap: :all_refs, prune: true, http_authorization_header: "", resolved_address: "")
-    fetch_remote(url, refmap: refmap, forced: forced, prune: prune, http_authorization_header: http_authorization_header, resolved_address: resolved_address)
+  def fetch_as_mirror(url, forced: false, refmap: :all_refs, prune: true, no_tags: false, http_authorization_header: "", resolved_address: "")
+    fetch_remote(url, refmap: refmap, forced: forced, prune: prune, no_tags: no_tags, http_authorization_header: http_authorization_header, resolved_address: resolved_address)
   end
 
   def fetch_source_branch!(source_repository, source_branch, local_ref)
@@ -1306,14 +1383,15 @@ class Repository
     @submodule_links ||= ::Gitlab::SubmoduleLinks.new(self)
   end
 
-  def update_submodule(user, submodule, commit_sha, message:, branch:)
+  def update_submodule(user, submodule, commit_sha, message:, branch:, expected_old_oid: '')
     with_cache_hooks do
       raw.update_submodule(
         user: user,
         submodule: submodule,
         commit_sha: commit_sha,
         branch: branch,
-        message: message
+        message: message,
+        expected_old_oid: expected_old_oid
       )
     end
   end
@@ -1326,10 +1404,10 @@ class Repository
     blob.data
   end
 
-  def create_if_not_exists(default_branch = nil)
+  def create_if_not_exists(default_branch = nil, object_format: nil)
     return if exists?
 
-    raw.create_repository(default_branch)
+    raw.create_repository(default_branch, object_format: object_format)
     after_create
 
     true
@@ -1393,8 +1471,12 @@ class Repository
     raw_repository.delete_refs(*prohibited_refs.map(&:name))
   end
 
-  def get_patch_id(old_revision, new_revision)
-    raw_repository.get_patch_id(old_revision, new_revision)
+  # @param old_revision [String]
+  # @param new_revision [String]
+  # @param context_free [Boolean] leave the context lines out, so an edit next to the change keeps its ID
+  # @return [String, nil] nil when the revisions do not differ or the patch ID cannot be computed
+  def get_patch_id(old_revision, new_revision, context_free: false, whole_diff_hash: true)
+    raw_repository.get_patch_id(old_revision, new_revision, context_free: context_free, whole_diff_hash: whole_diff_hash)
   rescue Gitlab::Git::CommandError, Gitlab::Git::Repository::NoRepository, Gitlab::Git::CommandTimedOut => e
     # This is expected when there are no differences between the old_revision and the new_revision.
     # It's not ideal, but is simpler to handle this here than making breaking changes to gitaly.
@@ -1463,16 +1545,21 @@ class Repository
     end
   end
 
-  def ignore_revs_file_blob
-    return unless project&.default_branch
+  def ignore_revs_file?
+    return false unless project&.default_branch
 
-    blob_at(project.default_branch, Gitlab::Blame::IGNORE_REVS_FILE_NAME, limit: 0)
+    blob_exists_at?(ignore_revs_file_ref, Gitlab::Blame::IGNORE_REVS_FILE_NAME)
   end
 
-  def diffs_by_changed_paths(diff_refs, offset = 0, batch_size = 30)
+  # Revision (`<ref>:<path>`) of the ignore revs file, as passed to Gitaly blame
+  def ignore_revs_file_revision
+    "#{ignore_revs_file_ref}:#{Gitlab::Blame::IGNORE_REVS_FILE_NAME}"
+  end
+
+  def diffs_by_changed_paths(diff_refs, offset = 0, batch_size = 30, sorted: false)
     Gitlab::Git::BlobPairsDiffs
       .new(self)
-      .diffs_by_changed_paths(diff_refs, offset, batch_size) do |diff_files|
+      .diffs_by_changed_paths(diff_refs, offset, batch_size, sorted: sorted) do |diff_files|
         yield diff_files
       end
   end
@@ -1485,6 +1572,7 @@ class Repository
 
     if Gitlab::Git.tag_ref?(ref)
       cache_key = 'tag_names'
+      redis_hash_cache.delete(:tag_messages)
     elsif Gitlab::Git.branch_ref?(ref)
       cache_key = 'branch_names'
     else
@@ -1495,7 +1583,45 @@ class Repository
     clear_memoization(cache_key)
   end
 
+  def sign_commits?
+    ::Repositories::WebBasedCommitSigningSetting.new(self).sign_commits?
+  end
+
   private
+
+  # @note The repository can disappear from Gitaly between `exists?` and listing its
+  #   branches (for example while it is still being created or already being
+  #   removed). A missing repository has no branch cache left to expire.
+  def expire_branch_cache_if_exists
+    return unless exists?
+
+    expire_branch_cache
+  rescue Gitlab::Git::Repository::NoRepository
+    nil
+  end
+
+  def legacy_expire_branch_cache(branch_name = nil)
+    # When we push to the root branch we have to flush the cache for all other
+    # branches as their statistics are based on the commits relative to the
+    # root branch.
+    if !branch_name || branch_name == root_ref
+      branches.each do |branch|
+        cache.expire(:"diverging_commit_counts_#{branch.name}")
+        cache.expire(:"commit_count_#{branch.name}")
+      end
+    # In case a commit is pushed to a non-root branch we only have to flush the
+    # cache for said branch.
+    else
+      cache.expire(:"diverging_commit_counts_#{branch_name}")
+      cache.expire(:"commit_count_#{branch_name}")
+    end
+  end
+
+  # Qualified so that branch names Gitaly's revision validation would reject
+  # (for example, names starting with a dash) resolve instead of raising.
+  def ignore_revs_file_ref
+    "refs/heads/#{project.default_branch}"
+  end
 
   def expand_author_with_user_emails(author)
     return author if author.blank?
@@ -1595,10 +1721,6 @@ class Repository
       container.full_path,
       container: container
     )
-  end
-
-  def sign_commits?
-    ::Repositories::WebBasedCommitSigningSetting.new(self).sign_commits?
   end
 end
 

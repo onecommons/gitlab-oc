@@ -2,9 +2,9 @@
 
 module QA
   RSpec.describe Service::Shellout do
-    let(:wait_thread) { instance_double('Thread') }
-    let(:errored_wait) { instance_double('Process::Status', exited?: true, exitstatus: 1) }
-    let(:non_errored_wait) { instance_double('Process::Status', exited?: true, exitstatus: 0) }
+    let(:wait_thread) { instance_double(Thread) }
+    let(:errored_wait) { instance_double(Process::Status, exited?: true, exitstatus: 1) }
+    let(:non_errored_wait) { instance_double(Process::Status, exited?: true, exitstatus: 0) }
     let(:stdin) { StringIO.new }
     let(:stdout) { [+'logged in as user with password secret'] }
 

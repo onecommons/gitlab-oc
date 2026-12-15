@@ -7,6 +7,8 @@ module Types
       class StageType < BaseObject
         graphql_name 'CiConfigStageV2'
 
+        authorize_granular_token parent_authorizes: :validate_ci_config
+
         field :groups, [Types::Ci::Config::GroupType], null: true,
           description: 'Groups of jobs for the stage.'
         field :name, GraphQL::Types::String, null: true,

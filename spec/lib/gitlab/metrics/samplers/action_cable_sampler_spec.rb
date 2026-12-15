@@ -4,8 +4,11 @@ require 'spec_helper'
 
 RSpec.describe Gitlab::Metrics::Samplers::ActionCableSampler do
   let(:action_cable) { instance_double(ActionCable::Server::Base) }
+  let(:subscriptions) do
+    instance_double(Gitlab::Graphql::Subscriptions::ActionCableWithLoadBalancing, coalescer_size: 7)
+  end
 
-  subject { described_class.new(action_cable: action_cable, logger: double) }
+  subject { described_class.new(action_cable: action_cable, subscriptions: -> { subscriptions }, logger: double) }
 
   it_behaves_like 'metrics sampler', 'ACTION_CABLE_SAMPLER'
 
@@ -15,12 +18,14 @@ RSpec.describe Gitlab::Metrics::Samplers::ActionCableSampler do
     before do
       allow(action_cable).to receive_message_chain(:worker_pool, :executor).and_return(pool)
       allow(action_cable).to receive(:connections).and_return([])
-      allow(pool).to receive(:min_length).and_return(1)
-      allow(pool).to receive(:max_length).and_return(2)
-      allow(pool).to receive(:length).and_return(3)
-      allow(pool).to receive(:largest_length).and_return(4)
-      allow(pool).to receive(:completed_task_count).and_return(5)
-      allow(pool).to receive(:queue_length).and_return(6)
+      allow(pool).to receive_messages(
+        min_length: 1,
+        max_length: 2,
+        length: 3,
+        largest_length: 4,
+        completed_task_count: 5,
+        queue_length: 6
+      )
     end
 
     it 'includes active connections' do
@@ -63,6 +68,37 @@ RSpec.describe Gitlab::Metrics::Samplers::ActionCableSampler do
       expect(subject.metrics[:pool_pending_tasks]).to receive(:set).with({}, 6)
 
       subject.sample
+    end
+
+    it 'includes the GraphQL subscription coalescer key count' do
+      expect(subject.metrics[:graphql_coalescer_keys]).to receive(:set).with({}, 7)
+
+      subject.sample
+    end
+
+    context 'when the application has not finished initializing' do
+      before do
+        allow(Rails.application).to receive(:initialized?).and_return(false)
+      end
+
+      it 'does not load the GraphQL schema' do
+        sampler = described_class.new(action_cable: action_cable, subscriptions: -> { raise 'schema loaded' },
+          logger: double)
+
+        expect { sampler.sample }.not_to raise_error
+      end
+
+      it 'does not set the GraphQL subscription coalescer key count' do
+        expect(subject.metrics[:graphql_coalescer_keys]).not_to receive(:set)
+
+        subject.sample
+      end
+
+      it 'still includes the other metrics' do
+        expect(subject.metrics[:active_connections]).to receive(:set).with({}, 0)
+
+        subject.sample
+      end
     end
   end
 end

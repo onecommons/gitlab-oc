@@ -4,7 +4,7 @@ module Groups
   module GroupLinks
     class DestroyService < ::Groups::GroupLinks::BaseService
       def execute(one_or_more_links, skip_authorization: false)
-        unless skip_authorization || (group && can?(current_user, :admin_group_member, group))
+        unless skip_authorization || (group && Ability.allowed?(current_user, :delete_group_link, group))
           return error('Not Found', 404)
         end
 
@@ -15,6 +15,7 @@ module Groups
             "GroupGroupLinks with ids: #{links.map(&:id)} have been deleted.")
 
           groups_to_refresh = links.map(&:shared_with_group)
+          groups_to_refresh = [] if Authz::ProjectAuthorizations::RefreshEvent.replaces_sidekiq?(:memberships)
           groups_to_refresh.uniq.each do |group|
             AuthorizedProjectUpdate::EnqueueGroupMembersRefreshAuthorizedProjectsWorker.perform_async(group.id,
               { 'priority' => priority_for_refresh.to_s, 'direct_members_only' => true })

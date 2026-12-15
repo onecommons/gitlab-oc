@@ -11,9 +11,16 @@ module API
         expose :id, documentation: { type: 'Integer', format: 'int64', example: 8 }
         expose :description, documentation: { type: 'String', example: 'test-1-20150125' }
         # TODO: remove in v5 https://gitlab.com/gitlab-org/gitlab/-/issues/415159
-        expose(:ip_address, documentation: { type: 'String', example: '127.0.0.1' }) { |_runner, _options| nil }
+        expose(:ip_address, documentation: {
+          type: 'String', example: '127.0.0.1',
+          desc: 'Always `null`. Deprecated. Use the runner manager fields in the GraphQL API instead.'
+        }) { |_runner, _options| nil }
         # TODO Remove in v5 in favor of `paused` for REST calls, see https://gitlab.com/gitlab-org/gitlab/-/issues/375709
-        expose :active, documentation: { type: 'Boolean', example: true }
+        expose :active,
+          documentation: {
+            type: 'Boolean', example: true,
+            desc: 'If `true`, the runner is allowed to receive jobs. Deprecated. Use `paused` instead.'
+          }
         expose :paused, documentation: { type: 'Boolean', example: false } do |runner|
           !runner.active
         end

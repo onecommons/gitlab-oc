@@ -1,7 +1,7 @@
 ---
 stage: Software Supply Chain Security
 group: Authentication
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Use SSH keys with GitLab
 description: Use SSH keys for secure authentication and communication with GitLab repositories.
 ---
@@ -22,8 +22,14 @@ To use SSH keys with GitLab, you must:
 1. Add your SSH key to your GitLab account.
 1. Verify your connection to GitLab.
 
+You can then [clone a repository with SSH](../topics/git/clone.md#clone-with-ssh).
+One SSH key authenticates you to every project and group your account can access.
+You do not need a separate key for each project.
+To use a different key for a specific repository, see
+[use different keys for different repositories](ssh_advanced.md#use-different-keys-for-different-repositories).
+
 > [!note]
-> For information on advanced SSH key configuration,
+> For less common setups, like hardware security keys, multiple accounts, or Microsoft Windows,
 > see [advanced SSH key configuration](ssh_advanced.md).
 
 ## What are SSH keys
@@ -59,6 +65,7 @@ To communicate with GitLab, you can use the following SSH key types:
 | ------------------- | ----- |
 | ED25519 (preferred) | More secure and performant than RSA keys. Introduced in OpenSSH 6.5 (2014) and available on most operating systems. Might not be fully supported by all FIPS systems. For more information, see [issue 367429](https://gitlab.com/gitlab-org/gitlab/-/issues/367429). |
 | ED25519_SK          | Requires OpenSSH 8.2 or later on both your local client and the GitLab server. |
+| MLDSA44_ED25519     | Post-quantum key that combines ML-DSA-44 with Ed25519. Requires OpenSSH 10.6 or later on your local client. The GitLab server must run OpenSSH 10.6 or later, or a `gitlab-sshd` with support for this key type. For more information, see [issue 895](https://gitlab.com/gitlab-org/gitlab-shell/-/work_items/895). Not available in FIPS mode. |
 | ECDSA_SK            | Requires OpenSSH 8.2 or later on both your local client and the GitLab server. |
 | RSA                 | Less secure than ED25519. If used, GitLab recommends a key size of at least 4096 bits. Maximum key length is 8192 bits due to Go limitations. Default key size depends on your `ssh-keygen` version. |
 | ECDSA               | [Security issues](https://leanpub.com/gocrypto/read#leanpub-auto-ecdsa) related to DSA also apply to ECDSA keys. |
@@ -78,6 +85,7 @@ Before you create a key pair, see if a key pair already exists.
    |  ED25519 (preferred)  | `id_ed25519.pub` | `id_ed25519` |
    |  ED25519_SK           | `id_ed25519_sk.pub` | `id_ed25519_sk` |
    |  ECDSA_SK             | `id_ecdsa_sk.pub` | `id_ecdsa_sk` |
+   |  MLDSA44_ED25519      | `id_mldsa44_ed25519.pub` | `id_mldsa44_ed25519` |
    |  RSA (at least 4096-bit key size) | `id_rsa.pub` | `id_rsa` |
    |  DSA (deprecated)     | `id_dsa.pub` | `id_dsa` |
    |  ECDSA                | `id_ecdsa.pub` | `id_ecdsa` |
@@ -186,7 +194,8 @@ To add an SSH key to your GitLab account:
 1. In the **Key** box, paste the contents of your public key.
    If you manually copied the key, make sure you copy the entire key,
    which starts with `ssh-rsa`, `ssh-dss`, `ecdsa-sha2-nistp256`, `ecdsa-sha2-nistp384`, `ecdsa-sha2-nistp521`,
-   `ssh-ed25519`, `sk-ecdsa-sha2-nistp256@openssh.com`, or `sk-ssh-ed25519@openssh.com`, and may end with a comment.
+   `ssh-ed25519`, `sk-ecdsa-sha2-nistp256@openssh.com`, `sk-ssh-ed25519@openssh.com`, or `ssh-mldsa44-ed25519`,
+   and might end with a comment.
 1. In the **Title** box, type a description, like `Work Laptop` or
    `Home Workstation`.
 1. Optional. Select the **Usage type** of the key. It can be used either for `Authentication` or `Signing` or both. `Authentication & Signing` is the default value.
@@ -240,6 +249,7 @@ Your existing SSH keys are listed at the bottom of the page. The information inc
 
 - The title for the key
 - Public fingerprint
+- Key type and size, for example `RSA 4096` or `ECDSA 384`. Fixed-size types such as `ED25519` do not show a size.
 - Permitted usage types
 - Creation date
 - Last used date
@@ -293,3 +303,9 @@ GitLab checks daily for expiring SSH keys and sends notifications:
 
 - At 01:00 AM UTC, seven days before expiration.
 - At 02:00 AM UTC on the expiration date.
+
+## Related topics
+
+- [Move an SSH key to another device](ssh_advanced.md#move-an-ssh-key-to-another-device)
+- [SSH keys for service accounts](profile/service_accounts.md)
+- [Troubleshooting SSH](ssh_troubleshooting.md)

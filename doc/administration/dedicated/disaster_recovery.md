@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Recovery objectives, failover process, and regional backup strategies for GitLab Dedicated instances.
 title: Disaster recovery for GitLab Dedicated and GitLab Dedicated for Government
 ---
@@ -73,8 +73,7 @@ your environment. Geo continuously replicates data between these regions, includ
 {{< tab title="GitLab Dedicated for Government" >}}
 
 GitLab Dedicated for Government does not support Geo. Your instance runs in a single
-AWS GovCloud region (US-West), with backups replicated to a separate AWS GovCloud region
-(US-East) for redundancy.
+AWS GovCloud region, with backups replicated to a separate AWS GovCloud region for redundancy.
 
 {{< /tab >}}
 

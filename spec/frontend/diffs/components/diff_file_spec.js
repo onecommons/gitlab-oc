@@ -58,11 +58,11 @@ const getUnreadableFile = () => JSON.parse(JSON.stringify(diffFileMockDataUnread
 
 // eslint-disable-next-line max-params
 const triggerSaveNote = (wrapper, note, parent, error) =>
-  findNoteForm(wrapper).vm.$emit('handleFormUpdate', note, parent, error);
+  findNoteForm(wrapper).vm.$emit('handle-form-update', note, parent, error);
 
 // eslint-disable-next-line max-params
 const triggerSaveDraftNote = (wrapper, note, parent, error) =>
-  findNoteForm(wrapper).vm.$emit('handleFormUpdateAddToReview', note, false, parent, error);
+  findNoteForm(wrapper).vm.$emit('handle-form-update-add-to-review', note, false, parent, error);
 
 describe('DiffFile', () => {
   let wrapper;
@@ -125,7 +125,7 @@ describe('DiffFile', () => {
 
   function createComponent({ first = false, last = false, options = {}, props = {} } = {}) {
     wrapper = shallowMountExtended(DiffFileComponent, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: {
         file: useLegacyDiffs().diffFiles[0],
         canCurrentUserFork: false,
@@ -798,7 +798,7 @@ describe('DiffFile', () => {
       expect(useLegacyDiffs().toggleFileDiscussion).toHaveBeenCalledTimes(1);
     });
 
-    describe('when note-form emits `handleFormUpdate`', () => {
+    describe('when note-form emits `handle-form-update`', () => {
       const file = {
         ...getReadableFile(),
         hasCommentForm: true,
@@ -810,9 +810,7 @@ describe('DiffFile', () => {
 
       beforeEach(() => {
         useLegacyDiffs().diffFiles = [file];
-        createComponent({
-          options: { provide: { glFeatures: { commentOnFiles: true } } },
-        });
+        createComponent();
       });
 
       it('calls saveDiffDiscussion', () => {
@@ -857,7 +855,7 @@ describe('DiffFile', () => {
       });
     });
 
-    describe('when note-form emits `handleFormUpdateAddToReview`', () => {
+    describe('when note-form emits `handle-form-update-add-to-review`', () => {
       const file = {
         ...getReadableFile(),
         hasCommentForm: true,
@@ -869,9 +867,7 @@ describe('DiffFile', () => {
 
       beforeEach(async () => {
         useLegacyDiffs().diffFiles = [file];
-        createComponent({
-          options: { provide: { glFeatures: { commentOnFiles: true } } },
-        });
+        createComponent();
 
         triggerSaveDraftNote(wrapper, note, parentElement, errorCallback);
 
@@ -901,16 +897,12 @@ describe('DiffFile', () => {
     });
 
     it('assigns an empty string as the autosave key to the note form', () => {
-      createComponent({
-        options: { provide: { glFeatures: { commentOnFiles: true } } },
-      });
+      createComponent();
       expect(findNoteForm(wrapper).props('autosaveKey')).toBe('');
     });
 
     it('clears the autosave value when the note-form emits `cancel-form`', async () => {
-      createComponent({
-        options: { provide: { glFeatures: { commentOnFiles: true } } },
-      });
+      createComponent();
       findNoteForm(wrapper).vm.$emit('cancel-form');
 
       await nextTick();
@@ -923,7 +915,6 @@ describe('DiffFile', () => {
         authenticate();
         createComponent({
           options: {
-            provide: { glFeatures: { commentOnFiles: true } },
             data: () => ({
               noteableData: {
                 id: '1',

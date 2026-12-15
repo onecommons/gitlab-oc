@@ -1,8 +1,9 @@
 # frozen_string_literal: true
 
-require 'spec_helper'
+require 'fast_spec_helper'
+require 'gitlab/safe_request_store'
 
-RSpec.describe Gitlab::Logger, feature_category: :observability do
+RSpec.describe Gitlab::Logger, feature_category: :scalability do
   describe '.build' do
     before do
       allow(described_class).to receive(:file_name_noext).and_return('log')

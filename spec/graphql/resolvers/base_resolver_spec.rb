@@ -93,7 +93,9 @@ RSpec.describe Resolvers::BaseResolver, feature_category: :api do
     end
 
     it 'returns the same subclass every time' do
-      expect(resolver.single.object_id).to eq(resolver.single.object_id)
+      first_single = resolver.single
+
+      expect(resolver.single).to be(first_single)
     end
 
     it 'returns a resolver that gives the first result from the original resolver' do
@@ -220,7 +222,9 @@ RSpec.describe Resolvers::BaseResolver, feature_category: :api do
     end
 
     it 'returns the same subclass every time' do
-      expect(last_resolver.last.object_id).to eq(last_resolver.last.object_id)
+      first_last = last_resolver.last
+
+      expect(last_resolver.last).to be(first_last)
     end
 
     it 'returns a resolver that gives the last result from the original resolver' do
@@ -360,6 +364,13 @@ RSpec.describe Resolvers::BaseResolver, feature_category: :api do
       it 'returns 0.01 (default multiplier) for hash' do
         expect(described_class.complexity_multiplier(iids: { foo: 'bar' })).to eq(0.01)
       end
+    end
+  end
+
+  describe '.authorization_scopes' do
+    it 'defaults to the same scopes ObjectAuthorization assumes', :aggregate_failures do
+      expect(described_class.authorization_scopes).to match_array([:api, :read_api])
+      expect(described_class.authorization.permitted_scopes).to match_array([:api, :read_api])
     end
   end
 end

@@ -142,7 +142,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
           let(:nodes) { Project.all.order(Gitlab::Pagination::Keyset::Order.build([column_order_id_desc])) }
 
           it 'returns the correct nodes' do
-            expect(subject.sliced_nodes).to contain_exactly(*projects[2..])
+            expect(subject.sliced_nodes).to match_array(projects[2..])
           end
         end
       end
@@ -151,7 +151,7 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
         let(:arguments) { { after: encoded_cursor(projects[1]) } }
 
         it 'only returns the project before the selected one' do
-          expect(subject.sliced_nodes).to contain_exactly(*projects[2..])
+          expect(subject.sliced_nodes).to match_array(projects[2..])
         end
 
         context 'when the sort order is descending' do
@@ -327,6 +327,32 @@ RSpec.describe Gitlab::Graphql::Pagination::Keyset::Connection do
 
         it 'raises an error' do
           expect { subject.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor is valid JSON but not an object' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('50', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor is JSON null' do
+        let(:arguments) { { after: Base64.urlsafe_encode64('null', padding: false) } }
+
+        it 'raises an error' do
+          expect { connection.sliced_nodes }.to raise_error(Gitlab::Graphql::Errors::ArgumentError)
+        end
+      end
+
+      context 'when the cursor does not match the sort order' do
+        let(:arguments) { { after: Base64.urlsafe_encode64({ foo: 1 }.to_json, padding: false) } }
+
+        it 'raises an error that names the mismatched keys' do
+          expect { connection.sliced_nodes }.to raise_error(
+            Gitlab::Graphql::Errors::ArgumentError, /Incorrect cursor values were given. Extra items: foo/
+          )
         end
       end
     end

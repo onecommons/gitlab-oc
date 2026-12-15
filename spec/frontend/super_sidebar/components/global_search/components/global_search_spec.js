@@ -1,4 +1,9 @@
-import { GlModal, GlSearchBoxByType } from '@gitlab/ui';
+import {
+  GlModal,
+  GlSearchBoxByType,
+  GlDisclosureDropdownGroup,
+  GlDisclosureDropdownItem,
+} from '@gitlab/ui';
 import Vue, { nextTick } from 'vue';
 // eslint-disable-next-line no-restricted-imports
 import Vuex from 'vuex';
@@ -13,7 +18,7 @@ import GlobalSearchScopedItems from '~/super_sidebar/components/global_search/co
 import FakeSearchInput from '~/super_sidebar/components/global_search/command_palette/fake_search_input.vue';
 import CommandPaletteItems from '~/super_sidebar/components/global_search/command_palette/command_palette_items.vue';
 import CommandsOverviewDropdown from '~/super_sidebar/components/global_search/command_palette/command_overview_dropdown.vue';
-import ScrollScrim from '~/super_sidebar/components/scroll_scrim.vue';
+import ScrollScrim from '~/vue_shared/components/scroll_scrim/scroll_scrim.vue';
 import { useMockInternalEventsTracking } from 'helpers/tracking_internal_events_helper';
 import { useMockLocationHelper } from 'helpers/mock_window_location_helper';
 import { stubComponent } from 'helpers/stub_component';
@@ -341,6 +346,53 @@ describe('GlobalSearchModal', () => {
 
         it('shows scoped search', () => {
           expect(findGlobalSearchScopedItems().exists()).toBe(true);
+        });
+      });
+
+      describe('when the first result item starts with a non-element node', () => {
+        let command;
+
+        beforeEach(() => {
+          createComponent({
+            initialState: { search: '>', commandChar: '>' },
+            mockGetters: {
+              ...defaultMockGetters,
+              isCommandMode: () => true,
+            },
+            stubs: {
+              GlDisclosureDropdownGroup,
+              GlDisclosureDropdownItem,
+              CommandPaletteItems: {
+                name: 'CommandPaletteItems',
+                components: { GlDisclosureDropdownGroup },
+                template: `
+                  <gl-disclosure-dropdown-group
+                    :group="{ name: 'group', items: [{ text: 'Command', href: '#' }] }"
+                    bordered
+                  />
+                `,
+              },
+            },
+          });
+
+          command = wrapper.findByTestId('disclosure-dropdown-item').element.firstElementChild;
+        });
+
+        it('highlights the first command element when items update', () => {
+          findCommandPaletteItems().vm.$emit('updated');
+
+          expect(command.classList.contains('!gl-bg-strong')).toBe(true);
+        });
+
+        it('clicks the first command element on submit', () => {
+          const clickSpy = jest.spyOn(command, 'click');
+
+          findGlobalSearchInput().vm.$emit(
+            'keydown',
+            new KeyboardEvent('keydown', { code: ENTER_KEY }),
+          );
+
+          expect(clickSpy).toHaveBeenCalled();
         });
       });
     });

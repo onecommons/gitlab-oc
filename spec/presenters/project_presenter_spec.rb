@@ -3,8 +3,8 @@
 require 'spec_helper'
 
 RSpec.describe ProjectPresenter do
-  let(:user) { create(:user) }
-  let(:project) { create(:project) }
+  let_it_be_with_reload(:user) { create(:user) }
+  let_it_be_with_reload(:project) { create(:project) }
   let(:presenter) { described_class.new(project, current_user: user) }
 
   describe '#license_short_name' do
@@ -38,7 +38,7 @@ RSpec.describe ProjectPresenter do
       let_it_be(:user) { nil }
 
       context 'when repository is empty' do
-        let_it_be(:project, freeze: false) { create(:project_empty_repo, :public) }
+        let_it_be_with_reload(:project) { create(:project_empty_repo, :public) }
 
         it 'returns wiki if user has repository access and can read wiki, which exists' do
           allow(project).to receive(:wiki_repository_exists?).and_return(true)
@@ -66,7 +66,7 @@ RSpec.describe ProjectPresenter do
       end
 
       context 'when repository is not empty' do
-        let_it_be(:project, freeze: false) { create(:project, :public, :repository) }
+        let_it_be_with_reload(:project) { create(:project, :public, :repository) }
 
         it 'returns files and readme if user has repository access' do
           allow(presenter).to receive(:can?).with(nil, :read_code, project).and_return(true)
@@ -118,46 +118,39 @@ RSpec.describe ProjectPresenter do
     end
 
     context 'user signed in' do
-      let(:user) { create(:user, :readme) }
-      let(:project) { create(:project, :public, :repository) }
+      using RSpec::Parameterized::TableSyntax
 
-      context 'when the user is allowed to see the code' do
-        it 'returns the project view' do
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(true)
+      let(:user) { build_stubbed(:user, project_view: project_view) }
+      let(:project) { build_stubbed(:project, :public) }
 
-          expect(presenter.default_view).to eq('readme')
-        end
+      where(:project_view, :read_code, :read_wiki, :create_wiki, :homepage, :wiki_repo, :expected) do
+        'readme'   | true  | false | false | false | true  | 'readme'
+        'wiki'     | true  | true  | false | true  | true  | 'wiki'
+        'wiki'     | true  | true  | true  | false | true  | 'wiki'
+        'wiki'     | true  | true  | false | false | true  | 'files'
+        'wiki'     | true  | false | false | false | true  | 'files'
+        'wiki'     | true  | true  | false | true  | false | 'files'
+        'files'    | false | true  | false | true  | true  | 'wiki'
+        'files'    | false | true  | true  | false | true  | 'wiki'
+        'files'    | false | true  | false | false | true  | 'activity'
+        'wiki'     | false | true  | false | false | true  | 'activity'
+        'files'    | false | false | false | false | true  | 'activity'
+        'files'    | false | true  | false | true  | false | 'activity'
+        'activity' | false | true  | false | true  | true  | 'activity'
       end
 
-      context 'with wikis enabled and the right policy for the user' do
+      with_them do
         before do
-          project.project_feature.update_attribute(:issues_access_level, 0)
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(false)
+          abilities = { read_code: read_code, read_wiki: read_wiki, create_wiki: create_wiki }
+          allow(presenter).to receive(:can?) { |_user, ability, _subject| abilities.fetch(ability, false) }
+          allow(project).to receive(:wiki_repository_exists?).and_return(wiki_repo)
+          allow(project.wiki).to receive(:find_page).with('home', load_content: false)
+            .and_return(homepage ? instance_double(WikiPage) : nil)
         end
 
-        it 'returns wiki if the user has the right policy and the wiki exists' do
-          allow(project).to receive(:wiki_repository_exists?).and_return(true)
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(true)
-
-          expect(presenter.default_view).to eq('wiki')
-        end
-
-        it 'returns activity if the user does not have the right policy' do
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_issue, project).and_return(false)
-
-          expect(presenter.default_view).to eq('activity')
-        end
-      end
-
-      context 'with no activity, no wikies and no issues' do
-        it 'returns activity as default' do
-          project.project_feature.update_attribute(:issues_access_level, 0)
-          allow(presenter).to receive(:can?).with(user, :read_code, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_wiki, project).and_return(false)
-          allow(presenter).to receive(:can?).with(user, :read_issue, project).and_return(false)
-
-          expect(presenter.default_view).to eq('activity')
+        it 'returns the expected view without creating a missing wiki repository' do
+          expect(presenter.default_view).to eq(expected)
+          expect(project.wiki).not_to have_received(:find_page) unless wiki_repo
         end
       end
     end
@@ -165,7 +158,7 @@ RSpec.describe ProjectPresenter do
 
   describe '#can_current_user_push_code?' do
     context 'empty repo' do
-      let_it_be(:project, freeze: false) { create(:project) }
+      let_it_be_with_reload(:project) { create(:project) }
 
       it 'returns true if user can push_code' do
         project.add_developer(user)
@@ -180,8 +173,8 @@ RSpec.describe ProjectPresenter do
       end
     end
 
-    context 'not empty repo' do
-      let(:project) { create(:project, :repository) }
+    context 'not empty repo', :clean_gitlab_redis_cache do
+      let_it_be_with_reload(:project) { create(:project, :repository) }
 
       context 'if no current user' do
         let(:user) { nil }
@@ -208,7 +201,7 @@ RSpec.describe ProjectPresenter do
   end
 
   context 'statistics anchors (empty repo)' do
-    let_it_be(:project, freeze: false) { create(:project, :empty_repo) }
+    let_it_be_with_reload(:project) { create(:project, :empty_repo) }
 
     describe '#storage_anchor_data' do
       it 'does not return storage data' do
@@ -260,8 +253,7 @@ RSpec.describe ProjectPresenter do
   end
 
   context 'statistics anchors' do
-    let_it_be(:user, freeze: false)    { create(:user) }
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
     let_it_be(:release) { create(:release, project: project, author: user) }
 
     let(:presenter) { described_class.new(project, current_user: user) }
@@ -282,7 +274,7 @@ RSpec.describe ProjectPresenter do
       end
 
       describe '#gitlab_ci_anchor_data' do
-        before do
+        before_all do
           project.update!(auto_devops_enabled: false)
         end
 
@@ -293,7 +285,7 @@ RSpec.describe ProjectPresenter do
         end
 
         context 'when user can collaborate' do
-          before do
+          before_all do
             project.add_developer(user)
           end
 
@@ -472,7 +464,7 @@ RSpec.describe ProjectPresenter do
       end
 
       context 'when the project is empty' do
-        let_it_be(:project, freeze: false) { create(:project, :empty_repo) }
+        let_it_be_with_reload(:project) { create(:project, :empty_repo) }
 
         # Since we protect the default branch for empty repos
         it 'is empty for a developer' do
@@ -603,6 +595,84 @@ RSpec.describe ProjectPresenter do
       end
     end
 
+    describe '#citation_anchor_data' do
+      context 'when user can push and CITATION.cff does not exist' do
+        it 'returns anchor data' do
+          project.add_developer(user)
+
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            label: a_string_including('Add CITATION.cff'),
+            link: presenter.add_citation_path
+          )
+        end
+      end
+
+      context 'when CITATION.cff exists' do
+        it 'returns anchor data' do
+          allow(project.repository).to receive(:citation_blob).and_return(double(name: 'CITATION.cff'))
+
+          # The lookbehind distinguishes the "view" label from the "Add CITATION.cff" label.
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            label: a_string_matching(/(?<!Add )CITATION\.cff\z/),
+            link: presenter.citation_path
+          )
+        end
+      end
+
+      context 'when the user cannot push and CITATION.cff does not exist' do
+        it 'returns nil' do
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_anchor_data).to be_nil
+        end
+      end
+
+      context 'when user can push, CITATION.cff does not exist, and the repo is empty' do
+        it 'returns an IDE path' do
+          project.add_developer(user)
+
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+          allow(presenter).to receive_messages(empty_repo?: true, ide_edit_path: 'ide/path')
+
+          expect(presenter.citation_anchor_data).to have_attributes(
+            is_link: false,
+            link: 'ide/path'
+          )
+        end
+      end
+    end
+
+    describe '#add_citation_ide_path' do
+      it 'returns the IDE edit path' do
+        allow(presenter).to receive(:ide_edit_path).and_return('ide/path')
+
+        expect(presenter.add_citation_ide_path).to eq('ide/path')
+      end
+    end
+
+    describe '#citation_path' do
+      context 'when a citation file exists' do
+        it 'returns the blob path' do
+          allow(project.repository).to receive(:citation_blob).and_return(double(name: 'CITATION.cff'))
+          allow(presenter).to receive(:filename_path).and_return('fake/path')
+
+          expect(presenter.citation_path).to eq('fake/path')
+        end
+      end
+
+      context 'when no citation file exists' do
+        it 'returns nil' do
+          allow(project.repository).to receive(:citation_blob).and_return(nil)
+
+          expect(presenter.citation_path).to be_nil
+        end
+      end
+    end
+
     describe '#autodevops_anchor_data' do
       it 'returns nil if builds feature is not available' do
         allow(project).to receive(:feature_available?).with(:builds, user).and_return(false)
@@ -641,8 +711,11 @@ RSpec.describe ProjectPresenter do
       end
 
       context 'when user can admin pipeline and CI yml does not exist' do
-        before do
+        before_all do
           project.add_maintainer(user)
+        end
+
+        before do
           allow(project).to receive(:has_ci_config_file?).and_return(false)
         end
 
@@ -699,9 +772,11 @@ RSpec.describe ProjectPresenter do
 
     describe '#kubernetes_cluster_anchor_data' do
       context 'when user can create Kubernetes cluster' do
-        it 'returns link to cluster if only one exists' do
+        before_all do
           project.add_maintainer(user)
+        end
 
+        it 'returns link to cluster if only one exists' do
           cluster = create(:cluster, projects: [project])
 
           expect(presenter.kubernetes_cluster_anchor_data).to have_attributes(
@@ -713,8 +788,6 @@ RSpec.describe ProjectPresenter do
         end
 
         it 'returns link to clusters page if more than one exists' do
-          project.add_maintainer(user)
-
           create(:cluster, :production_environment, projects: [project])
           create(:cluster, projects: [project])
 
@@ -727,8 +800,6 @@ RSpec.describe ProjectPresenter do
         end
 
         it 'returns link to create a cluster if no cluster exists' do
-          project.add_maintainer(user)
-
           expect(presenter.kubernetes_cluster_anchor_data).to have_attributes(
             is_link: false,
             label: a_string_including('Add Kubernetes cluster'),
@@ -747,7 +818,7 @@ RSpec.describe ProjectPresenter do
 
     describe '#upload_anchor_data' do
       context 'when a user can push to the default branch' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -942,11 +1013,14 @@ RSpec.describe ProjectPresenter do
         let_it_be(:personal_project) { create(:project, :in_user_namespace) }
         let(:presenter) { described_class.new(personal_project, current_user: user) }
         let(:expected_link) { presenter.project_observability_setup_path(personal_project) }
+        let(:can_enable_observability) { true }
 
         before do
           stub_feature_flags(observability_saas_features_user_namespace: personal_project.root_namespace)
           allow(presenter).to receive(:can?).with(user, :read_observability_portal,
             personal_project).and_return(can_read_observability)
+          allow(presenter).to receive(:can?).with(user, :create_observability_access_request,
+            personal_project).and_return(can_enable_observability)
 
           allow(Observability::GroupO11ySetting).to receive(:observability_setting_for)
             .with(personal_project)
@@ -954,6 +1028,23 @@ RSpec.describe ProjectPresenter do
         end
 
         it_behaves_like 'observability anchor data'
+
+        context 'when the user cannot enable observability' do
+          let(:can_enable_observability) { false }
+
+          it 'returns nil before observability is enabled' do
+            expect(presenter.observability_anchor_data).to be_nil
+          end
+
+          context 'when observability settings are present' do
+            let(:observability_setting) { instance_double(Observability::GroupO11ySetting) }
+
+            it 'returns anchor data with configuration label' do
+              expect(presenter.observability_anchor_data)
+                .to have_attributes(label: a_string_including('Observability configuration'))
+            end
+          end
+        end
       end
     end
   end
@@ -962,12 +1053,14 @@ RSpec.describe ProjectPresenter do
     let(:project) { build_stubbed(:project) }
 
     it 'orders the items correctly' do
-      allow(project.repository).to receive(:readme_path).and_return('readme')
-      allow(project.repository).to receive(:license_blob).and_return(nil)
-      allow(project.repository).to receive(:changelog).and_return(nil)
-      allow(project.repository).to receive(:contribution_guide).and_return(double(name: 'foo'))
-      allow(presenter).to receive(:filename_path).and_return('fake/path')
-      allow(presenter).to receive(:contribution_guide_path).and_return('fake_path')
+      allow(project.repository).to receive_messages(
+        readme_path: 'readme',
+        license_blob: nil,
+        changelog: nil,
+        contribution_guide: double(name: 'foo'),
+        citation_blob: nil
+      )
+      allow(presenter).to receive_messages(filename_path: 'fake/path', contribution_guide_path: 'fake_path')
 
       buttons = presenter.statistics_buttons
       expect(buttons.map(&:label)).to start_with(
@@ -985,7 +1078,7 @@ RSpec.describe ProjectPresenter do
     end
 
     context 'empty repo' do
-      let(:project) { create(:project, :stubbed_repository) }
+      let_it_be_with_reload(:project) { create(:project, :stubbed_repository) }
 
       it 'includes a button to configure integrations for maintainers' do
         project.add_maintainer(user)
@@ -1007,7 +1100,7 @@ RSpec.describe ProjectPresenter do
       end
 
       context 'for a developer' do
-        before do
+        before_all do
           project.add_developer(user)
         end
 
@@ -1019,6 +1112,7 @@ RSpec.describe ProjectPresenter do
             a_string_including('LICENSE'),
             a_string_including('CHANGELOG'),
             a_string_including('CONTRIBUTING'),
+            a_string_including('CITATION.cff'),
             a_string_including('CI/CD')
           )
         end
@@ -1026,7 +1120,7 @@ RSpec.describe ProjectPresenter do
     end
 
     context 'initialized repo' do
-      let_it_be(:project, freeze: false) { create(:project, :repository) }
+      let_it_be_with_reload(:project) { create(:project, :repository) }
 
       it 'orders the items correctly' do
         expect(empty_repo_statistics_buttons.map(&:label)).to start_with(
@@ -1062,13 +1156,12 @@ RSpec.describe ProjectPresenter do
         end
 
         context 'and there is no cluster associated to this project' do
-          let(:project) { create(:project, clusters: []) }
-
           it { is_expected.to be_truthy }
         end
 
         context 'and there is already a cluster associated to this project' do
-          let(:project) { create(:project, clusters: [create(:cluster)]) }
+          let_it_be_with_reload(:project) { create(:project) }
+          let_it_be(:cluster) { create(:cluster, projects: [project]) }
 
           it { is_expected.to be_falsey }
         end
@@ -1078,7 +1171,7 @@ RSpec.describe ProjectPresenter do
           let_it_be(:group) { cluster.group }
 
           context 'and the project belongs to this group' do
-            let!(:project) { create(:project, group: group) }
+            let_it_be_with_reload(:project) { create(:project, group: group) }
 
             it { is_expected.to be_falsey }
           end
@@ -1111,10 +1204,10 @@ RSpec.describe ProjectPresenter do
   describe '#has_review_app?' do
     subject { presenter.has_review_app? }
 
-    let_it_be(:project, freeze: false) { create(:project, :repository) }
+    let_it_be_with_reload(:project) { create(:project, :repository) }
 
     context 'when review apps exist' do
-      let!(:environment) do
+      let_it_be(:environment) do
         create(:environment, :with_review_app, project: project)
       end
 
@@ -1122,7 +1215,7 @@ RSpec.describe ProjectPresenter do
     end
 
     context 'when review apps do not exist' do
-      let!(:environment) do
+      let_it_be(:environment) do
         create(:environment, project: project)
       end
 

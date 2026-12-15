@@ -4,7 +4,6 @@ Style/SoleNestedConditional:
   Exclude:
     - 'app/controllers/ldap/omniauth_callbacks_controller.rb'
     - 'app/controllers/omniauth_callbacks_controller.rb'
-    - 'app/models/concerns/cache_markdown_field.rb'
     - 'app/models/issue.rb'
     - 'app/models/network/graph.rb'
     - 'app/services/concerns/update_visibility_level.rb'
@@ -26,7 +25,6 @@ Style/SoleNestedConditional:
     - 'lib/banzai/filter/ascii_doc_sanitization_filter.rb'
     - 'lib/gitlab/auth.rb'
     - 'lib/gitlab/config/entry/configurable.rb'
-    - 'lib/gitlab/config/entry/validators.rb'
     - 'lib/gitlab/database/each_database.rb'
     - 'lib/gitlab/email/handler/reply_processing.rb'
     - 'lib/gitlab/user_access.rb'

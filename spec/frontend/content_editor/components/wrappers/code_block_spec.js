@@ -1,6 +1,7 @@
 import { nextTick } from 'vue';
 import { NodeViewWrapper, NodeViewContent } from '@tiptap/vue-2';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import waitForPromises from 'helpers/wait_for_promises';
 import { stubComponent } from 'helpers/stub_component';
 import eventHubFactory from '~/helpers/event_hub_factory';
 import SandboxedMermaid from '~/behaviors/components/sandboxed_mermaid.vue';
@@ -45,7 +46,7 @@ describe('content/components/wrappers/code_block', () => {
     eventHub = eventHubFactory();
   };
 
-  const createWrapper = (nodeAttrs = { language }) => {
+  const createWrapper = (nodeAttrs = { language }, { content = '' } = {}) => {
     updateAttributesFn = jest.fn();
 
     wrapper = mountExtended(CodeBlockWrapper, {
@@ -57,7 +58,7 @@ describe('content/components/wrappers/code_block', () => {
         updateAttributes: updateAttributesFn,
       },
       stubs: {
-        NodeViewContent: stubComponent(NodeViewContent),
+        NodeViewContent: stubComponent(NodeViewContent, { template: `<code>${content}</code>` }),
         NodeViewWrapper: stubComponent(NodeViewWrapper),
       },
       provide: {
@@ -123,18 +124,26 @@ describe('content/components/wrappers/code_block', () => {
       expect(wrapper.findComponent({ ref: 'diagramContainer' }).exists()).toBe(false);
     });
 
+    it.each`
+      showPreview | hasClass
+      ${true}     | ${true}
+      ${false}    | ${false}
+    `(
+      'sets the content-editor-diagram class: $hasClass when showPreview: $showPreview',
+      ({ showPreview, hasClass }) => {
+        createWrapper({ language: 'plantuml', isDiagram: true, showPreview });
+
+        expect(
+          wrapper.findComponent(NodeViewWrapper).classes().includes('content-editor-diagram'),
+        ).toBe(hasClass);
+      },
+    );
+
     it('does not update preview when diagram is not active', async () => {
       createWrapper({ language: 'plantuml', isDiagram: true, showPreview: true });
 
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
-      // TODO: Vue 3 requires more ticks than Vue 2 to flush changes to the
-      // DOM. There's a nextTick in emitEditorEvent, so there are 4 total
-      // needed for Vue 3, and 2 total for Vue 2.
-      //
-      // See https://gitlab.com/gitlab-org/gitlab/-/issues/525422.
-      await nextTick();
-      await nextTick();
-      await nextTick();
+      await waitForPromises();
 
       expect(wrapper.find('img').element.src).toBe('url/to/some/diagram');
       expect(wrapper.findByTestId('sandbox-preview').attributes('contenteditable')).toBe(
@@ -148,6 +157,7 @@ describe('content/components/wrappers/code_block', () => {
       contentEditor.renderDiagram.mockResolvedValue(alternateUrl);
 
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
+      await waitForPromises();
 
       expect(wrapper.find('img').element.src).toBe('url/to/some/diagram');
     });
@@ -156,27 +166,56 @@ describe('content/components/wrappers/code_block', () => {
       createWrapper({ language: 'plantuml', isDiagram: true, showPreview: true });
 
       await emitEditorEvent({ event: 'transaction', tiptapEditor });
-      // TODO: Vue 3 requires more ticks than Vue 2 to flush changes to the
-      // DOM. There's a nextTick in emitEditorEvent, so there are 4 total
-      // needed for Vue 3, and 2 total for Vue 2.
-      //
-      // See https://gitlab.com/gitlab-org/gitlab/-/issues/525422.
-      await nextTick();
-      await nextTick();
-      await nextTick();
+      await waitForPromises();
 
       expect(wrapper.find('img').element.src).toBe('url/to/some/diagram');
       expect(wrapper.findComponent(SandboxedMermaid).exists()).toBe(false);
     });
 
-    it('renders an iframe with preview for a mermaid diagram', async () => {
-      createWrapper({ language: 'mermaid', isDiagram: true, showPreview: true });
+    describe('mermaid diagram', () => {
+      const createMermaidWrapper = () =>
+        createWrapper(
+          { language: 'mermaid', isDiagram: true, showPreview: true },
+          { content: 'graph LR' },
+        );
 
-      await emitEditorEvent({ event: 'transaction', tiptapEditor });
-      await nextTick();
+      const updatePreview = () => emitEditorEvent({ event: 'transaction', tiptapEditor });
 
-      expect(wrapper.findComponent(SandboxedMermaid).props('source')).toBe('');
-      expect(wrapper.find('img').exists()).toBe(false);
+      describe('when Kroki does not render Mermaid', () => {
+        beforeEach(async () => {
+          createMermaidWrapper();
+          await updatePreview();
+          await waitForPromises();
+        });
+
+        it('renders the diagram in a sandboxed iframe', () => {
+          expect(wrapper.findComponent(SandboxedMermaid).props('source')).toBe('graph LR');
+          expect(wrapper.find('img').exists()).toBe(false);
+        });
+
+        it('does not request a preview from the server', () => {
+          expect(contentEditor.renderDiagram).not.toHaveBeenCalled();
+        });
+      });
+
+      describe('when Kroki renders Mermaid', () => {
+        beforeEach(async () => {
+          window.gon.kroki_mermaid_enabled = true;
+
+          createMermaidWrapper();
+          await updatePreview();
+          await waitForPromises();
+        });
+
+        it('requests the preview from the server', () => {
+          expect(contentEditor.renderDiagram).toHaveBeenCalledWith('graph LR', 'mermaid');
+        });
+
+        it('renders the image instead of a sandboxed iframe', () => {
+          expect(wrapper.find('img').element.src).toBe('url/to/some/diagram');
+          expect(wrapper.findComponent(SandboxedMermaid).exists()).toBe(false);
+        });
+      });
     });
   });
 
@@ -297,7 +336,7 @@ describe('content/components/wrappers/code_block', () => {
       });
 
       it('is disabled if the start line is already 1', async () => {
-        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-disabled')).toBeUndefined();
 
         await clickButton({ button, expectedLangParams: '-1+0' });
         await clickButton({ button, expectedLangParams: '-2+0' });
@@ -322,7 +361,7 @@ describe('content/components/wrappers/code_block', () => {
 </code>
 `);
 
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
       });
     });
 
@@ -336,14 +375,14 @@ describe('content/components/wrappers/code_block', () => {
       });
 
       it('is disabled if the start line is already the current line', async () => {
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
 
         // decrement once, increment once
         await clickButton({ button: decrementButton, expectedLangParams: '-1+0' });
-        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-disabled')).toBeUndefined();
         await clickButton({ button, expectedLangParams: '-0+0' });
 
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
       });
 
       it('increments the start line number', async () => {
@@ -382,14 +421,14 @@ describe('content/components/wrappers/code_block', () => {
       });
 
       it('is disabled if the line end is already the current line', async () => {
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
 
         // increment once, decrement once
         await clickButton({ button: incrementButton, expectedLangParams: '-0+1' });
-        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-disabled')).toBeUndefined();
         await clickButton({ button, expectedLangParams: '-0+0' });
 
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
       });
 
       it('increments the end line number', async () => {
@@ -415,6 +454,23 @@ describe('content/components/wrappers/code_block', () => {
   </span>
 </code>
 `);
+      });
+    });
+
+    describe('when the file content fails to load', () => {
+      beforeEach(async () => {
+        contentEditorUtils.memoizedGet.mockRejectedValueOnce(new Error('Network Error'));
+
+        createWrapper(nodeAttrs);
+        await waitForPromises();
+      });
+
+      it('shows no deleted lines', () => {
+        expect(findCodeDeleted()).toBe('');
+      });
+
+      it('finishes setting up the code block', () => {
+        expect(updateAttributesFn).toHaveBeenCalledWith({ language: nodeAttrs.language });
       });
     });
 
@@ -479,7 +535,7 @@ describe('content/components/wrappers/code_block', () => {
       });
 
       it('is disabled if the end line is EOF', async () => {
-        expect(button.attributes('disabled')).toBeUndefined();
+        expect(button.attributes('aria-disabled')).toBeUndefined();
 
         await clickButton({ button, expectedLangParams: '-0+1' });
         await clickButton({ button, expectedLangParams: '-0+2' });
@@ -504,7 +560,7 @@ describe('content/components/wrappers/code_block', () => {
 </code>
 `);
 
-        expect(button.attributes('disabled')).toBe('disabled');
+        expect(button.attributes('aria-disabled')).toBe('true');
       });
     });
   });

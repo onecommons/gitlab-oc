@@ -14,9 +14,10 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
   describe "#enabled?" do
     before do
       stub_feature_flags(gitlab_experiment: true)
-      allow(experiment_instance).to receive(:feature_flag_defined?).and_return(true)
-      allow(experiment_instance)
-        .to receive(:feature_flag_instance).and_return(instance_double('Flipper::Feature', state: :on))
+      allow(experiment_instance).to receive_messages(
+        feature_flag_defined?: true,
+        feature_flag_instance: instance_double(Flipper::Feature, state: :on)
+      )
     end
 
     it { is_expected.not_to be_enabled }
@@ -131,7 +132,7 @@ RSpec.describe Gitlab::ExperimentFeatureRollout, :experiment, feature_category: 
 
   describe "#flipper_id" do
     it "returns the expected flipper id if the experiment doesn't provide one" do
-      experiment_instance.instance_variable_set(:@experiment, instance_double('Gitlab::Experiment', id: '__id__'))
+      experiment_instance.instance_variable_set(:@experiment, instance_double(Gitlab::Experiment, id: '__id__'))
       expect(experiment_instance.flipper_id).to eq('Experiment;__id__')
     end
 

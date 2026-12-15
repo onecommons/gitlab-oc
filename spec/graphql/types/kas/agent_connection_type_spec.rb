@@ -11,6 +11,13 @@ RSpec.describe Types::Kas::AgentConnectionType do
   it { expect(described_class.description).to eq('Connection details for an Agent') }
   it { expect(described_class).to have_graphql_fields(fields) }
 
+  it 'skips granular token authorization because the parent authorizes' do
+    directive = described_class.directives.find { |d| d.is_a?(::Directives::Authz::GranularScope) }
+
+    expect(directive.arguments[:skip_reason]).to eq('parent_authorizes')
+    expect(directive.arguments[:parent_authorizes]).to eq(%w[read_cluster_agent])
+  end
+
   describe '#connected_at' do
     let(:connected_at) { double(Google::Protobuf::Timestamp, seconds: 123456, nanos: 654321) }
     let(:object) { double(Gitlab::Agent::AgentTracker::Rpc::ConnectedAgentk, connected_at: connected_at) }

@@ -10,13 +10,6 @@ export const TYPES = {
 
 export default {
   name: 'EmptyResult',
-  i18n: {
-    titleSearch: __('No results found'),
-    descriptionSearch: __('Edit your search and try again.'),
-    descriptionSearchMinLength: __('Search must be at least %{searchMinimumLength} characters.'),
-    titleFilter: __('No results found'),
-    descriptionFilter: __('To widen your search, change or remove filters above.'),
-  },
   components: {
     GlEmptyState,
   },
@@ -37,23 +30,34 @@ export default {
       required: false,
       default: 0,
     },
+    searchHint: {
+      type: String,
+      required: false,
+      default: '',
+    },
+    svgHeight: {
+      type: Number,
+      required: false,
+      default: 144,
+    },
   },
   computed: {
     title() {
-      return this.type === TYPES.search
-        ? this.$options.i18n.titleSearch
-        : this.$options.i18n.titleFilter;
+      return this.type === TYPES.search ? __('No results found') : __('No results found');
     },
     description() {
       if (this.search.length < this.searchMinimumLength) {
-        return sprintf(this.$options.i18n.descriptionSearchMinLength, {
+        return sprintf(__('Search must be at least %{searchMinimumLength} characters.'), {
           searchMinimumLength: this.searchMinimumLength,
         });
       }
 
-      return this.type === TYPES.search
-        ? this.$options.i18n.descriptionSearch
-        : this.$options.i18n.descriptionFilter;
+      const description =
+        this.type === TYPES.search
+          ? __('Edit your search and try again.')
+          : __('To widen your search, change or remove filters above.');
+
+      return this.searchHint ? `${description} ${this.searchHint}` : description;
     },
   },
   emptyStateSvgPath,
@@ -63,6 +67,7 @@ export default {
 <template>
   <gl-empty-state
     :svg-path="$options.emptyStateSvgPath"
+    :svg-height="svgHeight"
     :title="title"
     :description="description"
   />

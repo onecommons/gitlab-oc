@@ -1,7 +1,7 @@
 ---
 stage: Create
 group: Source Code
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 title: Troubleshooting Git
 description: Troubleshoot and resolve common Git errors and connection issues.
 ---
@@ -130,8 +130,17 @@ RPC failed; curl 92 HTTP/2 stream 0 was not closed cleanly: INTERNAL_ERROR (err 
 
 If you use Git over HTTP instead of SSH, try one of these fixes:
 
-- Increase the POST buffer size in the Git configuration with `git config http.postBuffer 52428800`.
-- Switch to the `HTTP/1.1` protocol with `git config http.version HTTP/1.1`.
+- Increase the POST buffer size in the Git configuration:
+
+  ```shell
+  git config http.postBuffer 52428800
+  ```
+
+- Switch to the `HTTP/1.1` protocol:
+
+  ```shell
+  git config http.version HTTP/1.1
+  ```
 
 If neither approach fixes the error, you may need a different internet service provider.
 
@@ -252,11 +261,11 @@ If the configuration check runs without errors, it should be safe to restart the
 SSH daemon for the change to take effect.
 
 ```shell
-# Debian/Ubuntu
+# Debian or Ubuntu
 sudo systemctl restart ssh
 
-# CentOS/RHEL
-sudo service sshd restart
+# AlmaLinux, RHEL, Oracle Linux, Amazon Linux 2023, or SUSE
+sudo systemctl restart sshd
 ```
 
 ## Timeout during `git push` / `git pull`
@@ -317,7 +326,7 @@ To decrease the cloning depth to `1`, run:
 
   ```shell
   variables:
-    GIT_DEPTH: 1
+    GIT_DEPTH: "1"
   ```
 
 ## `Your password expired` error on Git fetch with SSH for LDAP user
@@ -395,6 +404,18 @@ To resolve this, specify a username string. Use one of the following methods, re
   git config --global url."https://<USERNAME>@gitlab.com/".insteadOf "https://gitlab.com/"
   ```
 
+This error can also occur if your Git credential helper stores an expired, revoked, or rotated token.
+
+To remove the stored credential, run the following command, replacing `gitlab.com` with
+the hostname of your GitLab instance:
+
+```shell
+printf "protocol=https\nhost=gitlab.com\n" | git credential reject
+```
+
+The next time you run a Git command over HTTPS, Git prompts you for credentials.
+Enter your GitLab username, and your new token as the password.
+
 ## `401` errors logged during successful `git clone`
 
 {{< details >}}
@@ -467,7 +488,7 @@ fatal: unable to access 'https://gitlab.com/group/project.git/': The requested U
 
 The failed authentication ban limits differ depending on whether you are using a
 [GitLab Self-Managed](../../rate_limits/abuse_bans.md#failed-authentication-ban-for-git-and-container-registry)
-or [GitLab.com](../../user/gitlab_com/_index.md#ip-blocks).
+or [GitLab.com](../../user/gitlab_com/rate_limits.md#ip-blocks).
 
 ### Check logs for failed authentications
 

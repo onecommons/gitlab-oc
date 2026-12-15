@@ -182,6 +182,32 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
     end
   end
 
+  describe '#rm_tag' do
+    let(:tag_name) { 'v1.0.0' }
+    let(:request) do
+      Gitaly::UserDeleteTagRequest.new(
+        repository: repository.gitaly_repository,
+        tag_name: tag_name,
+        user: gitaly_user
+      )
+    end
+
+    subject { client.rm_tag(tag_name, user) }
+
+    context 'when pre_receive_error is present' do
+      let(:response) { Gitaly::UserDeleteTagResponse.new(pre_receive_error: "GitLab: something failed") }
+
+      it 'raises a PreReceiveError' do
+        expect(Gitlab::GitalyClient).to receive(:call)
+          .with(repository.storage, :operation_service, :user_delete_tag, request,
+            timeout: Gitlab::GitalyClient.long_timeout)
+          .and_return(response)
+
+        expect { subject }.to raise_error(Gitlab::Git::PreReceiveError, "something failed")
+      end
+    end
+  end
+
   describe '#user_merge_to_ref' do
     let(:first_parent_ref) { 'refs/heads/my-branch' }
     let(:source_sha) { 'cfe32cf61b73a0d5e9f13e774abde7ff789b1660' }
@@ -213,6 +239,129 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
         end.and_return(instance_double(GRPC::ActiveCall::Operation, execute: response, trailing_metadata: {}))
 
         client.user_merge_to_ref(user, **payload)
+      end
+    end
+
+    context 'when the RPC fails' do
+      subject(:merge_to_ref) { client.user_merge_to_ref(user, **payload) }
+
+      let(:error_message) { 'merging commits: merge: there are conflicting files' }
+      let(:conflicting_files) { %w[files/ruby/popen.rb files/ruby/regex.rb] }
+      let(:raised_error) { GRPC::FailedPrecondition.new(error_message) }
+
+      before do
+        expect_any_instance_of(Gitaly::OperationService::Stub)
+          .to receive(:user_merge_to_ref).and_raise(raised_error)
+      end
+
+      context 'with a MergeConflictError' do
+        # Gitaly::UserMergeToRefError is not in the gitaly gem yet, so only the wrapper is stubbed.
+        # Replace this with new_detailed_error once a released gem provides the message:
+        # https://gitlab.com/gitlab-org/gitlab/-/work_items/622305
+        before do
+          detailed_error = Struct.new(:merge_conflict).new(
+            Gitaly::MergeConflictError.new(conflicting_files: conflicting_files)
+          )
+          allow(detailed_error).to receive(:try).with(:error).and_return(:merge_conflict)
+
+          allow(Gitlab::GitalyClient).to receive(:decode_detailed_error)
+            .with(raised_error).and_return(detailed_error)
+        end
+
+        it 'raises a CommandError naming the conflicting files' do
+          expect { merge_to_ref }.to raise_error(
+            Gitlab::Git::CommandError,
+            "9:#{error_message}. Conflicts in: `files/ruby/popen.rb`, `files/ruby/regex.rb`."
+          )
+        end
+
+        context 'when the error carries a debug error string' do
+          let(:raised_error) do
+            GRPC::FailedPrecondition.new("#{error_message}. debug_error_string:{\"created\":\"@1\"}")
+          end
+
+          it 'keeps the conflicting files that the debug error string strip would drop' do
+            expect { merge_to_ref }.to raise_error(
+              Gitlab::Git::CommandError,
+              "9:#{error_message}. Conflicts in: `files/ruby/popen.rb`, `files/ruby/regex.rb`."
+            )
+          end
+        end
+
+        context 'when a conflicting file name is not valid UTF-8' do
+          let(:conflicting_files) { ["invalid\xC3(.txt".b] }
+
+          it 'raises a CommandError with a message that is safe to persist', :aggregate_failures do
+            expect { merge_to_ref }.to raise_error(Gitlab::Git::CommandError) do |error|
+              expect(error.message).to eq("9:#{error_message}. Conflicts in: `invalid�(.txt`.")
+              expect(error.message.encoding).to eq(Encoding::UTF_8)
+              expect(error.message).to be_valid_encoding
+            end
+          end
+        end
+
+        context 'when more files conflict than the message lists' do
+          let(:conflicting_files) { Array.new(12) { |i| "file#{i}.txt" } }
+          let(:listed_files) do
+            conflicting_files.first(described_class::MAX_CONFLICTING_FILES).map { |file| "`#{file}`" }.join(', ')
+          end
+
+          it 'lists the first files and counts the rest' do
+            expect { merge_to_ref }.to raise_error(
+              Gitlab::Git::CommandError,
+              "9:#{error_message}. Conflicts in: #{listed_files}, and 2 more."
+            )
+          end
+        end
+
+        context 'when a conflicting file name contains markdown' do
+          let(:conflicting_files) { ['__init__.py', 'x](https://example.com)[y'] }
+
+          it 'wraps the file names so a system note renders them literally' do
+            expect { merge_to_ref }.to raise_error(
+              Gitlab::Git::CommandError,
+              "9:#{error_message}. Conflicts in: `__init__.py`, `x](https://example.com)[y`."
+            )
+          end
+        end
+
+        context 'when Gitaly does not report which files conflict' do
+          let(:conflicting_files) { [] }
+
+          it 'raises a CommandError with the message unchanged' do
+            expect { merge_to_ref }.to raise_error(Gitlab::Git::CommandError, "9:#{error_message}")
+          end
+        end
+      end
+
+      context 'without a detailed error' do
+        let(:raised_error) { GRPC::Internal.new('non-detailed error') }
+
+        it 'raises the original error' do
+          expect { merge_to_ref }.to raise_error(GRPC::Internal)
+        end
+      end
+
+      context 'when the gitaly gem cannot decode the detailed error type' do
+        let(:raised_error) do
+          status = Google::Rpc::Status.new(
+            code: GRPC::Core::StatusCodes::FAILED_PRECONDITION,
+            message: error_message,
+            details: [
+              Google::Protobuf::Any.new(type_url: 'type.googleapis.com/gitaly.UnknownToThisGemError')
+            ]
+          )
+
+          GRPC::BadStatus.new(
+            GRPC::Core::StatusCodes::FAILED_PRECONDITION,
+            error_message,
+            { 'grpc-status-details-bin' => Google::Rpc::Status.encode(status) }
+          )
+        end
+
+        it 'raises the original error' do
+          expect { merge_to_ref }.to raise_error(GRPC::BadStatus, "9:#{error_message}")
+        end
       end
     end
   end
@@ -513,6 +662,26 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
           .and_raise(reference_update_error)
 
         expect(subject).to be_nil
+      end
+    end
+
+    context 'with MergeConflictError' do
+      let(:merge_conflict_error) do
+        new_detailed_error(GRPC::Core::StatusCodes::FAILED_PRECONDITION,
+          "merging commits: merge: there are conflicting files.",
+          Gitaly::UserMergeBranchError.new(
+            merge_conflict: Gitaly::MergeConflictError.new(
+              conflicting_files: ["README.md"]
+            )))
+      end
+
+      it 'raises MergeConflictError' do
+        expect_any_instance_of(Gitaly::OperationService::Stub)
+          .to receive(:user_merge_branch).with(kind_of(Enumerator), kind_of(Hash))
+          .and_raise(merge_conflict_error)
+
+        expect { subject }.to raise_error(Gitlab::Git::MergeConflictError,
+          "9:merging commits: merge: there are conflicting files.")
       end
     end
   end
@@ -829,6 +998,22 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
 
       it_behaves_like '#user_cherry_pick with a gRPC error'
     end
+
+    context 'when the commit is not found' do
+      let(:raised_error) { GRPC::NotFound.new('cherry-pick: commit lookup: commit not found') }
+      let(:expected_error) { Gitlab::Git::Repository::CommitNotFound }
+      let(:expected_error_message) { nil }
+
+      it_behaves_like '#user_cherry_pick with a gRPC error'
+    end
+
+    context 'when a different NOT_FOUND error is raised' do
+      let(:raised_error) { GRPC::NotFound.new('repository not found') }
+      let(:expected_error) { GRPC::NotFound }
+      let(:expected_error_message) { nil }
+
+      it_behaves_like '#user_cherry_pick with a gRPC error'
+    end
   end
 
   shared_examples '#user_revert with a gRPC error' do
@@ -977,6 +1162,20 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
       it_behaves_like '#user_revert with a gRPC error'
     end
 
+    context 'when the commit is not found' do
+      let(:raised_error) { GRPC::NotFound.new('revert commit lookup: commit not found') }
+      let(:expected_error) { Gitlab::Git::Repository::CommitNotFound }
+
+      it_behaves_like '#user_revert with a gRPC error'
+    end
+
+    context 'when a different NOT_FOUND error is raised' do
+      let(:raised_error) { GRPC::NotFound.new('repository not found') }
+      let(:expected_error) { GRPC::NotFound }
+
+      it_behaves_like '#user_revert with a gRPC error'
+    end
+
     context 'with expected_old_oid' do
       let(:target_sha) { '6d394385cf567f80a8fd85055db1ab4c5295806f' }
       let(:request_with_expected_old_oid) do
@@ -1089,6 +1288,46 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
           }
 
         expect { subject }.to raise_error(RuntimeError, 'expected response stream to finish')
+      end
+
+      context 'when a composite identity service account is linked to the user', :request_store do
+        let_it_be(:service_account) { create(:user, :service_account, composite_identity_enforced: true) }
+
+        before do
+          ::Gitlab::Auth::Identity.link_from_scoped_user(service_account, user, context: link_context)
+        end
+
+        context 'with the authentication context' do
+          let(:link_context) { :authentication }
+
+          it 'runs as the service account but keeps the user as committer', :aggregate_failures do
+            expect(Gitaly::UserRebaseConfirmableRequest::Header).to receive(:new)
+              .with(hash_including(user: an_object_having_attributes(
+                gl_id: Gitlab::GlId.gl_id(service_account),
+                gl_username: service_account.username,
+                name: user.name,
+                email: user.commit_email_or_default
+              )))
+              .and_call_original
+
+            rebased_commit = Gitlab::Git::Commit.find(repository, subject)
+
+            expect(rebased_commit.committer_email).to eq(user.commit_email_or_default)
+            expect(rebased_commit.committer_name).to eq(user.name)
+          end
+        end
+
+        context 'with the permission check context' do
+          let(:link_context) { :permission_check }
+
+          it 'runs as the user' do
+            expect(Gitaly::UserRebaseConfirmableRequest::Header).to receive(:new)
+              .with(hash_including(user: gitaly_user))
+              .and_call_original
+
+            subject
+          end
+        end
       end
 
       shared_examples '#rebase with an error' do
@@ -1253,7 +1492,7 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
             )))
       end
 
-      let(:expected_error) { Gitlab::Git::Repository::GitError }
+      let(:expected_error) { Gitlab::Git::MergeConflictError }
 
       it_behaves_like '#user_squash with an error'
     end
@@ -1283,7 +1522,8 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
         branch: branch,
         submodule: submodule,
         commit_message: message,
-        timestamp: Google::Protobuf::Timestamp.new(seconds: Time.now.utc.to_i)
+        timestamp: Google::Protobuf::Timestamp.new(seconds: Time.now.utc.to_i),
+        expected_old_oid: 'expected-old-oid'
       )
     end
 
@@ -1293,7 +1533,8 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
         submodule: submodule,
         commit_sha: commit_sha,
         branch: branch,
-        message: message
+        message: message,
+        expected_old_oid: 'expected-old-oid'
       )
     end
 
@@ -1464,6 +1705,18 @@ RSpec.describe Gitlab::GitalyClient::OperationService, feature_category: :source
 
       context 'with non-detailed GRPC error' do
         let(:grpc_error) { GRPC::Internal.new('non-detailed error') }
+
+        it 're-raises the original error' do
+          expect_any_instance_of(Gitaly::OperationService::Stub)
+            .to receive(:user_update_submodule)
+                  .and_raise(grpc_error)
+
+          expect { subject }.to raise_error(grpc_error)
+        end
+      end
+
+      context 'when expected_old_oid is malformed' do
+        let(:grpc_error) { GRPC::InvalidArgument.new('invalid expected old object ID: reference not found') }
 
         it 're-raises the original error' do
           expect_any_instance_of(Gitaly::OperationService::Stub)

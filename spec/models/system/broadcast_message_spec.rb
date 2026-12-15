@@ -30,12 +30,12 @@ RSpec.describe System::BroadcastMessage, feature_category: :notifications do
     it { is_expected.not_to allow_value(nil).for(:target_access_levels) }
     it { is_expected.not_to allow_value(nil).for(:show_in_cli) }
 
-    it do
+    it 'restricts target_access_levels to the allowed access levels' do
       is_expected.to validate_inclusion_of(:target_access_levels)
                  .in_array(described_class::ALLOWED_TARGET_ACCESS_LEVELS)
     end
 
-    it do
+    it 'restricts show_in_cli to a boolean' do
       is_expected.to validate_inclusion_of(:show_in_cli)
                        .in_array([true, false])
     end
@@ -459,17 +459,17 @@ RSpec.describe System::BroadcastMessage, feature_category: :notifications do
         message.destroy!
 
         # 3rd non-cache hit due to flushing of cache on current Gitlab.revision
-        described_class.current
+        expect(described_class.current).to be_empty
         # validate seed and cache used
-        described_class.current
+        expect(described_class.current).to be_empty
 
         # other revision of GitLab does gets cache destroyed
         stub_const('Gitlab::Cache::JsonCaches::JsonKeyed::STRATEGY_KEY_COMPONENTS', new_strategy_value)
 
         # 4th non-cache hit on the simulated other revision
-        described_class.current
+        expect(described_class.current).to be_empty
         # validate seed and cache used
-        described_class.current
+        expect(described_class.current).to be_empty
 
         # switch back to original and validate cache still exists
         stub_const('Gitlab::Cache::JsonCaches::JsonKeyed::STRATEGY_KEY_COMPONENTS', original_strategy_value)

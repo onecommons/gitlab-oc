@@ -22,7 +22,7 @@ module Groups
 
       def show
         @entity = :group
-        @variable_limit = ::Plan.default.actual_limits.group_ci_variables
+        @variable_limit = ::Ci::GroupVariable.max_variable_count_for(@group)
 
         audit_group_cicd_settings_access
       end
@@ -74,10 +74,10 @@ module Groups
       end
 
       def authorize_show_cicd_settings!
-        return if can_any?(current_user, [
+        return if Ability.any_allowed?(current_user, [
           :admin_cicd_variables,
           :admin_protected_environments,
-          :admin_runners
+          :update_runners_setting
         ], group)
 
         access_denied!

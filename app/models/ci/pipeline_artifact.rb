@@ -11,6 +11,11 @@ module Ci
     include Lockable
     include Presentable
 
+    ignore_columns %i[
+      verification_state verification_started_at verification_retry_at verified_at
+      verification_retry_count verification_checksum verification_failure
+    ], remove_with: '19.9', remove_after: '2027-01-21'
+
     FILE_SIZE_LIMIT = 10.megabytes.freeze
     EXPIRATION_DATE = 1.week.freeze
 
@@ -28,14 +33,16 @@ module Ci
     }.freeze
 
     belongs_to :project, class_name: "Project", inverse_of: :pipeline_artifacts
-    belongs_to :pipeline, class_name: "Ci::Pipeline", inverse_of: :pipeline_artifacts
+    belongs_to :pipeline,
+      class_name: "Ci::Pipeline",
+      foreign_key: [:pipeline_id, :partition_id],
+      primary_key: [:id, :partition_id],
+      inverse_of: :pipeline_artifacts
 
     validates :pipeline, :project, :file_format, :file, presence: true
     validates :file_store, presence: true, inclusion: { in: ObjectStorage::SUPPORTED_STORES }
-    validates :size, presence: true, numericality: { less_than_or_equal_to: FILE_SIZE_LIMIT }
+    validates :size, presence: true, numericality: { less_than_or_equal_to: -> { FILE_SIZE_LIMIT } }
     validates :file_type, presence: true
-
-    partitionable scope: :pipeline
 
     mount_file_store_uploader Ci::PipelineArtifactUploader
 
@@ -82,7 +89,7 @@ module Ci
     end
 
     def present
-      super(presenter_class: "Ci::PipelineArtifacts::#{self.file_type.camelize}Presenter".constantize)
+      super(presenter_class: "Ci::PipelineArtifacts::#{file_type.camelize}Presenter".constantize)
     end
 
     # A report aggregate records the [accessibility, file_type] of its source
@@ -92,13 +99,15 @@ module Ci
     def source_access_readable_by?(user, source_access)
       return false unless source_access.is_a?(Array) && source_access.present?
 
-      # An unsaved artifact carries only the attributes Ci::JobArtifactPolicy reads.
       source_access.all? do |accessibility, file_type|
         ::Ci::JobArtifact.accessibilities.key?(accessibility) &&
-          ::Ci::JobArtifact.file_types.key?(file_type) &&
           Ability.allowed?(user, :read_job_artifacts,
-            ::Ci::JobArtifact.new(job: ::Ci::Build.new(project: project), accessibility: accessibility,
-              file_type: file_type))
+            ::Authz::JobArtifactAccess.new(
+              project: project,
+              accessibility: accessibility,
+              file_type: file_type,
+              duo_workflow: pipeline.duo_workflow?
+            ))
       end
     end
   end

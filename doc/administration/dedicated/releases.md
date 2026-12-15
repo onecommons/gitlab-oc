@@ -1,7 +1,7 @@
 ---
 stage: GitLab Dedicated
 group: Environment Automation
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/marketing/product-and-technical-marketing/technical-writing/#assignments>
 description: Release schedules, versioning model, and patch processes for GitLab Dedicated instances.
 title: GitLab Dedicated releases and versioning
 ---
@@ -40,6 +40,11 @@ To check your GitLab version:
 - In GitLab: In the left sidebar, at the bottom, select **Help** ({{< icon name="question" >}}) > **Help**,
   or visit `https://your-instance-url/help` directly.
 - In Switchboard: See [tenant overview](tenant_overview.md).
+
+Your instance does not show version check upgrade notices, such as the
+{{< ui text="VersionCheck|Update ASAP" >}} badge or the
+{{< ui text="VersionCheck|Important notice - Critical patch release" >}} dialog,
+because GitLab manages upgrades for your instance.
 
 ## Release rollout schedule
 

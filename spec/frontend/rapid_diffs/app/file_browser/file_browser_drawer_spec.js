@@ -17,7 +17,7 @@ describe('FileBrowserDrawer', () => {
 
   const createComponent = (props = {}) => {
     wrapper = shallowMount(FileBrowserDrawer, {
-      pinia,
+      global: { plugins: [pinia] },
       propsData: props,
     });
   };
@@ -65,6 +65,13 @@ describe('FileBrowserDrawer', () => {
     expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
   });
 
+  it('closes when a file is selected', async () => {
+    createComponent();
+    await wrapper.findComponent(DiffsFileTree).vm.$emit('select-file', { fileHash: 'foo' });
+    expect(wrapper.emitted('click-file')).toBeUndefined();
+    expect(useFileBrowser().setFileBrowserDrawerVisibility).toHaveBeenCalledWith(false);
+  });
+
   it('updates state on destroy', () => {
     createComponent();
     wrapper.destroy();
@@ -77,6 +84,25 @@ describe('FileBrowserDrawer', () => {
     await wrapper.findComponent(DiffsFileTree).vm.$emit('toggle-folder', path);
     expect(useFileBrowser().toggleTreeOpen).toHaveBeenCalledWith(path);
   });
+
+  it.each`
+    singleFileMode | highlighted
+    ${true}        | ${'second'}
+    ${false}       | ${null}
+  `(
+    'highlights $highlighted (single file mode: $singleFileMode)',
+    async ({ singleFileMode, highlighted }) => {
+      useFileBrowser().tree = [
+        { type: 'blob', fileHash: 'first' },
+        { type: 'blob', fileHash: 'second' },
+      ];
+      useDiffsView().singleFileMode = singleFileMode;
+      createComponent();
+      useDiffsView().currentFileIndex = 1;
+      await nextTick();
+      expect(wrapper.findComponent(DiffsFileTree).props('currentDiffFileId')).toBe(highlighted);
+    },
+  );
 
   describe('linkedFilePath prop', () => {
     it('passes linkedFilePath to DiffsFileTree', () => {

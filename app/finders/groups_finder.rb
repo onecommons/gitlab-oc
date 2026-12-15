@@ -66,6 +66,7 @@ class GroupsFinder < UnionFinder
     # Avoids the performance overhead from `authorized_groups` query. Additional filters applied by `by_visibility`.
     return [Group.public_and_internal_only] if public_or_internal_only?
     return [Group.all] if can_read_all_groups? && all_available?
+    return [Group.all] if skip_authorized_groups_for_parent_member?
 
     groups = [
       authorized_groups,
@@ -193,6 +194,16 @@ class GroupsFinder < UnionFinder
     params.fetch(:include_parent_descendants, false)
   end
 
+  def skip_authorized_groups_for_parent_member?
+    parent = params[:parent]
+
+    return false unless Feature.enabled?(:groups_finder_parent_member_fast_path, current_user)
+    return false unless current_user && parent.is_a?(Group)
+    return false if include_parent_shared_groups?
+
+    parent.member?(current_user, Gitlab::Access::GUEST, only_concrete_membership: true)
+  end
+
   def include_public_groups?
     current_user.nil? || all_available?
   end
@@ -203,17 +214,24 @@ class GroupsFinder < UnionFinder
     # Auditors can :read_all_resources while admins can :read_all_resources and
     # read_admin_groups. In EE, a regular user can read_admin_groups through
     # custom admin roles.
-    current_user.can_read_all_resources? || current_user.can?(:read_admin_groups)
+    current_user.can_read_all_resources? || Ability.allowed?(current_user, :read_admin_groups)
   end
 
   def all_available?
     params.fetch(:all_available, true)
   end
 
-  def public_or_internal_only?
-    return false unless visibility_levels.present?
+  def can_sort_by_similarity?
+    super && membership_bounded_scope?
+  end
 
-    (visibility_levels - [Gitlab::VisibilityLevel::PUBLIC, Gitlab::VisibilityLevel::INTERNAL]).empty?
+  # Mirrors the branch order in `all_groups`. `SIMILARITY()` cannot be
+  # index-assisted, so scoring an unbounded scope would touch every namespace.
+  def membership_bounded_scope?
+    return true if params[:owned] || min_access_level?
+    return false if public_or_internal_only?
+
+    !all_available?
   end
 
   def by_aimed_for_deletion(groups)

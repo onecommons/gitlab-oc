@@ -18,12 +18,14 @@ RSpec.describe Projects::GitGarbageCollectWorker, feature_category: :source_code
     subject { described_class.new }
 
     before do
-      allow(subject).to receive(:get_lease_uuid).and_return(false)
-      allow(subject).to receive(:find_resource).and_return(project)
-      allow(subject).to receive(:try_obtain_lease).and_return(SecureRandom.uuid)
+      allow(subject).to receive_messages(
+        get_lease_uuid: false,
+        find_resource: project,
+        try_obtain_lease: SecureRandom.uuid
+      )
     end
 
-    context 'when the repository has joined a pool' do
+    context 'when the repository has joined a pool', :skip_gitaly_mvcc do
       let_it_be_with_reload(:pool) { create(:pool_repository, :ready, source_project: project) }
 
       it 'ensures the repositories are linked' do
@@ -62,8 +64,7 @@ RSpec.describe Projects::GitGarbageCollectWorker, feature_category: :source_code
         allow(subject).to receive(:flush_ref_caches)
       end
 
-      it 'cleans up unreferenced LFS objects',
-        quarantine: 'https://gitlab.com/gitlab-org/quality/test-failure-issues/-/issues/37721' do
+      it 'cleans up unreferenced LFS objects' do
         expect_next_instance_of(Gitlab::Cleanup::OrphanLfsFileReferences) do |svc|
           expect(svc.project).to eq(project)
           expect(svc.dry_run).to be_falsy
@@ -102,7 +103,7 @@ RSpec.describe Projects::GitGarbageCollectWorker, feature_category: :source_code
       end
 
       it 'does nothing if the database is read-only' do
-        allow(Gitlab::Database).to receive(:read_only?) { true }
+        allow(Gitlab::Database).to receive(:read_only?).and_return(true)
         expect(Gitlab::Cleanup::OrphanLfsFileReferences).not_to receive(:new)
 
         subject.perform(*params)

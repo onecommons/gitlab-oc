@@ -32,7 +32,7 @@ FactoryBot.define do
       version.designs += specific_designs
 
       unless evaluator.designs_count == 0 || version.designs.present?
-        version.designs << create(:design, issue: version.issue)
+        version.designs << evaluator.association(:design, issue: version.issue)
       end
     end
 
@@ -87,7 +87,7 @@ FactoryBot.define do
 
       after :create do |version, evaluator|
         project = version.issue.project
-        repository = project.design_repository
+        repository = DesignManagement.repository_for(project)
         repository.create_if_not_exists
 
         designs = version.designs_by_event

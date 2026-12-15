@@ -86,7 +86,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
 
         context 'when repository is a design repository' do
           let(:file_path) { "/#{DesignManagement.designs_directory}/test_file.lfs" }
-          let(:repository) { project.design_repository }
+          let(:repository) { DesignManagement.repository_for(project) }
 
           it "creates an LfsObject with the file's content" do
             subject.new_file(file_path, file)
@@ -177,7 +177,7 @@ RSpec.describe Lfs::FileTransformer, feature_category: :source_code_management d
         end
 
         shared_examples 'a new LfsObject is not created' do
-          it do
+          it 'does not change the number of LfsObjects in the project' do
             expect do
               second_service.new_file(file_path, file_content)
             end.not_to change { project.lfs_objects.count }

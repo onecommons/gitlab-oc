@@ -6,23 +6,35 @@ RSpec.describe 'projects/_home_panel' do
   include ProjectForksHelper
 
   describe 'home panel' do
-    let(:project) { create(:project) }
+    let(:project) { build_stubbed(:project) }
 
     before do
       assign(:project, project)
     end
 
-    it 'renders Vue app root' do
+    it 'renders Vue app root in the panel header actions' do
       render
 
-      expect(rendered).to have_selector('#js-home-panel')
+      expect(view.content_for(:static_panel_actions)).to have_selector('#js-home-panel')
+    end
+
+    it 'renders the project name' do
+      render
+
+      expect(rendered).to have_selector('[data-testid="project-name-content"]', text: project.name)
+    end
+
+    it 'hides the project avatar from assistive technology' do
+      render
+
+      expect(rendered).to have_selector('.gl-avatar-identicon[aria-hidden="true"]')
     end
   end
 
   describe 'forks' do
-    let(:source_project) { create(:project, :repository) }
+    let(:source_project) { create(:project) }
     let(:project) { fork_project(source_project) }
-    let(:user) { create(:user) }
+    let(:user) { build_stubbed(:user) }
 
     before do
       assign(:project, project)

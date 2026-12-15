@@ -20,8 +20,8 @@ describe('Experimental new namespace creation app', () => {
     title: 'Create something',
     initialBreadcrumbs: [{ text: 'Something', href: '#' }],
     panels: [
-      { name: 'panel1', selector: '#some-selector1' },
-      { name: 'panel2', selector: '#some-selector2' },
+      { name: 'panel1', title: 'Panel 1', selector: '#some-selector1' },
+      { name: 'panel2', title: 'Panel 2', selector: '#some-selector2' },
     ],
     persistenceKey: 'DEMO-PERSISTENCE-KEY',
   };
@@ -93,7 +93,9 @@ describe('Experimental new namespace creation app', () => {
   });
 
   describe('contribute to built-in templates message', () => {
-    const TEMPLATE_PANELS = [{ name: 'template_panel', key: 'template', selector: '#template' }];
+    const TEMPLATE_PANELS = [
+      { name: 'template_panel', title: 'Template', key: 'template', selector: '#template' },
+    ];
 
     it.each`
       showBuiltInProjectTemplates | rendered | outcome
@@ -141,6 +143,19 @@ describe('Experimental new namespace creation app', () => {
     await nextTick();
     expect(findWelcomePage().exists()).toBe(false);
     expect(findLegacyContainer().exists()).toBe(true);
+  });
+
+  it('renders the welcome page when the hash changes to the welcome panel', async () => {
+    window.location.hash = `#${DEFAULT_PROPS.panels[0].name}`;
+    createComponent();
+    expect(findWelcomePage().exists()).toBe(false);
+
+    window.location.hash = '#index';
+    window.dispatchEvent(new Event('hashchange'));
+
+    await nextTick();
+    expect(findWelcomePage().exists()).toBe(true);
+    expect(localStorage.getItem(DEFAULT_PROPS.persistenceKey)).toBe(DEFAULT_PROPS.panels[0].name);
   });
 
   describe('account verification alert', () => {

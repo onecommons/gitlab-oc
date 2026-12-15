@@ -5,6 +5,7 @@ import { PiniaVuePlugin } from 'pinia';
 import VueApollo from 'vue-apollo';
 import createMockApollo from 'helpers/mock_apollo_helper';
 import { mountExtended } from 'helpers/vue_test_utils_helper';
+import { stubComponent } from 'helpers/stub_component';
 import waitForPromises from 'helpers/wait_for_promises';
 import { mockTracking } from 'helpers/tracking_helper';
 import ReviewDrawer from '~/batch_comments/components/review_drawer.vue';
@@ -18,10 +19,12 @@ import { useBatchComments } from '~/batch_comments/store';
 import markdownEditorEventHub from '~/vue_shared/components/markdown/eventhub';
 import MarkdownField from '~/vue_shared/components/markdown/field.vue';
 import { CLEAR_AUTOSAVE_ENTRY_EVENT } from '~/vue_shared/constants';
-import userCanApproveQuery from '~/batch_comments/queries/can_approve.query.graphql';
+import reviewDrawerQuery from '~/batch_comments/queries/review_drawer.query.graphql';
 import toast from '~/vue_shared/plugins/global_toast';
+import { createAlert } from '~/alert';
 
 jest.mock('~/vue_shared/plugins/global_toast');
+jest.mock('~/alert');
 
 jest.mock('~/autosave');
 jest.mock('~/vue_shared/components/markdown/eventhub');
@@ -46,6 +49,7 @@ describe('ReviewDrawer', () => {
       .findAllComponents(GlModal)
       .wrappers.find((modal) => modal.props('modalId') === 'discard-review-modal');
   const findMarkdownField = () => wrapper.findComponent(MarkdownField);
+  const findAssignReviewerHint = () => wrapper.findByTestId('assign-reviewer-hint');
 
   const submitForm = async () => {
     await findPlaceholderField().vm.$emit('focus');
@@ -55,10 +59,19 @@ describe('ReviewDrawer', () => {
     await findForm().vm.$emit('submit', { preventDefault: jest.fn() });
   };
 
-  const createComponent = ({ canApprove = true } = {}) => {
+  const submitDrawerForm = () => findForm().vm.$emit('submit', { preventDefault: jest.fn() });
+
+  const createComponent = ({
+    canApprove = true,
+    canUpdate = true,
+    reviewers = [],
+    approvedBy = [],
+    allowsMultipleReviewers = true,
+    author = { id: 'gid://gitlab/User/99' },
+  } = {}) => {
     const requestHandlers = [
       [
-        userCanApproveQuery,
+        reviewDrawerQuery,
         () =>
           Promise.resolve({
             data: {
@@ -66,8 +79,17 @@ describe('ReviewDrawer', () => {
                 id: 1,
                 mergeRequest: {
                   id: 1,
+                  allowsMultipleReviewers,
+                  author,
                   userPermissions: {
                     canApprove,
+                    updateMergeRequest: canUpdate,
+                  },
+                  reviewers: {
+                    nodes: reviewers,
+                  },
+                  approvedBy: {
+                    nodes: approvedBy,
                   },
                 },
               },
@@ -79,8 +101,9 @@ describe('ReviewDrawer', () => {
 
     trackingSpy = mockTracking(undefined, null, jest.spyOn);
     wrapper = mountExtended(ReviewDrawer, {
-      pinia,
+      global: { plugins: [pinia] },
       apolloProvider,
+      stubs: { PreviewItem: stubComponent(PreviewItem) },
     });
   };
 
@@ -121,6 +144,84 @@ describe('ReviewDrawer', () => {
       useBatchComments().drawerOpened = true;
       createComponent();
       expect(findDrawerHeading().text()).toBe(heading);
+    });
+  });
+
+  describe('assign reviewer hint', () => {
+    beforeEach(() => {
+      useNotes().userData = { id: 1 };
+      useBatchComments().drawerOpened = true;
+    });
+
+    it('shows the hint when the current user is not a reviewer', async () => {
+      createComponent({
+        reviewers: [{ id: 'gid://gitlab/User/2' }],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(true);
+      expect(findAssignReviewerHint().text()).toBe('You will be added as a reviewer.');
+    });
+
+    it('does not show the hint until the reviewers query resolves', async () => {
+      createComponent({
+        reviewers: [{ id: 'gid://gitlab/User/2' }],
+      });
+
+      expect(findAssignReviewerHint().exists()).toBe(false);
+
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(true);
+    });
+
+    it('hides the hint when the current user is already a reviewer', async () => {
+      createComponent({
+        reviewers: [{ id: 'gid://gitlab/User/1' }],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(false);
+    });
+
+    it('hides the hint when multiple reviewers are not allowed and one is already assigned', async () => {
+      createComponent({
+        allowsMultipleReviewers: false,
+        reviewers: [{ id: 'gid://gitlab/User/2' }],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(false);
+    });
+
+    it('shows the hint when multiple reviewers are not allowed but none is assigned yet', async () => {
+      createComponent({
+        allowsMultipleReviewers: false,
+        reviewers: [],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(true);
+    });
+
+    it('hides the hint when the current user is the merge request author', async () => {
+      createComponent({
+        author: { id: 'gid://gitlab/User/1' },
+        reviewers: [],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(false);
+    });
+
+    it('hides the hint when the user cannot update the merge request', async () => {
+      createComponent({
+        canUpdate: false,
+        reviewers: [],
+      });
+      await waitForPromises();
+
+      expect(findAssignReviewerHint().exists()).toBe(false);
     });
   });
 
@@ -339,6 +440,118 @@ describe('ReviewDrawer', () => {
     },
   );
 
+  it.each`
+    canApprove | canUpdate | approvedBy                         | disabled
+    ${true}    | ${false}  | ${[]}                              | ${undefined}
+    ${false}   | ${true}   | ${[]}                              | ${undefined}
+    ${false}   | ${false}  | ${[{ id: 'gid://gitlab/User/1' }]} | ${undefined}
+    ${false}   | ${false}  | ${[{ id: 'gid://gitlab/User/2' }]} | ${'disabled'}
+    ${false}   | ${false}  | ${[]}                              | ${'disabled'}
+  `(
+    'sets request changes disabled to $disabled when canApprove is $canApprove, canUpdate is $canUpdate, and approvedBy is $approvedBy',
+    async ({ canApprove, canUpdate, approvedBy, disabled }) => {
+      useNotes().userData = { id: 1 };
+      useBatchComments().drawerOpened = true;
+
+      createComponent({ canApprove, canUpdate, approvedBy });
+
+      await findPlaceholderField().vm.$emit('focus');
+
+      await waitForPromises();
+
+      expect(
+        wrapper.find('.custom-control-input[value="requested_changes"]').attributes('disabled'),
+      ).toBe(disabled);
+    },
+  );
+
+  it.each(['approved', 'requested_changes'])(
+    'disables the %s option when the merge request is merged',
+    async (value) => {
+      useNotes().noteableData = { ...useNotes().noteableData, state: 'merged' };
+      useBatchComments().drawerOpened = true;
+
+      createComponent({ canApprove: true });
+
+      await findPlaceholderField().vm.$emit('focus');
+
+      await waitForPromises();
+
+      expect(wrapper.find(`.custom-control-input[value="${value}"]`).attributes('disabled')).toBe(
+        'disabled',
+      );
+    },
+  );
+
+  describe('when the review was published but the approval was refused', () => {
+    beforeEach(async () => {
+      jest.spyOn(diffsEventHub, '$emit');
+      window.mrTabs = { tabShown: jest.fn() };
+      useBatchComments().drafts = [];
+      useBatchComments().drawerOpened = true;
+      useBatchComments().publishReview.mockResolvedValue({
+        review_id: 1,
+        reviewer_state_error: 'Merge request is already merged',
+      });
+
+      createComponent();
+
+      await waitForPromises();
+      await wrapper.find('.custom-control-input[value="approved"]').trigger('change');
+
+      submitDrawerForm();
+
+      await waitForPromises();
+    });
+
+    it('shows a warning', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message:
+          'Your review was submitted, but the merge request was not approved: Merge request is already merged',
+        variant: 'warning',
+      });
+    });
+
+    it('does not emit the approval event', () => {
+      expect(diffsEventHub.$emit).not.toHaveBeenCalledWith(
+        'mr:reviewDrawer:submit:approval',
+        expect.anything(),
+      );
+    });
+
+    it('does not switch to the overview tab', () => {
+      expect(window.mrTabs.tabShown).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('when the review was published but changes were not requested', () => {
+    beforeEach(async () => {
+      useBatchComments().drafts = [];
+      useBatchComments().drawerOpened = true;
+      useBatchComments().publishReview.mockResolvedValue({
+        review_id: 1,
+        reviewer_state_error: 'You must be able to approve this merge request to request changes.',
+      });
+
+      createComponent();
+
+      await waitForPromises();
+      await wrapper.find('.custom-control-input[value="requested_changes"]').trigger('change');
+
+      submitDrawerForm();
+
+      await waitForPromises();
+    });
+
+    it('shows a warning', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message:
+          'Your review was submitted, but changes were not requested: You must be able to approve this merge request to request changes.',
+        variant: 'warning',
+      });
+    });
+  });
+
   describe('when discarding a review', () => {
     beforeEach(() => {
       useBatchComments().drawerOpened = true;
@@ -424,6 +637,105 @@ describe('ReviewDrawer', () => {
     findForm().vm.$emit('submit', { preventDefault: jest.fn() });
 
     expect(useBatchComments().publishReviewInBatches).toHaveBeenCalled();
+  });
+
+  it('navigates to the summary note when the publish response has a summary note id', async () => {
+    useBatchComments().drafts = [];
+    useBatchComments().drawerOpened = true;
+    useBatchComments().publishReview.mockResolvedValue({ summary_note_id: 10 });
+    useNotes().userData = { id: 1 };
+
+    createComponent();
+
+    await submitForm();
+    await waitForPromises();
+
+    useDiscussions().discussions = [
+      { id: 'a', notes: [{ id: 10, author: { id: 1 } }] },
+      { id: 'b', notes: [{ id: 20, author: { id: 1 } }] },
+    ];
+    await waitForPromises();
+
+    expect(window.location.hash).toBe('#note_10');
+  });
+
+  describe('when some drafts fail to publish', () => {
+    beforeEach(async () => {
+      useBatchComments().drafts = [{ id: 1 }];
+      useBatchComments().drawerOpened = true;
+      useBatchComments().publishReviewInBatches.mockResolvedValue({
+        unpublished_drafts: [
+          { id: 1, errors: ['boom'] },
+          { id: 2, errors: ['bang'] },
+        ],
+      });
+
+      createComponent();
+      await waitForPromises();
+
+      submitDrawerForm();
+      await waitForPromises();
+    });
+
+    it('shows a warning with the number of pending comments', () => {
+      expect(createAlert).toHaveBeenCalledWith({
+        message: 'Your review was submitted, but 2 comments are still pending.',
+        variant: 'warning',
+      });
+    });
+
+    it('keeps the unpublished drafts', () => {
+      expect(useBatchComments().clearDrafts).not.toHaveBeenCalled();
+    });
+
+    it('keeps the drawer open', () => {
+      expect(useBatchComments().setDrawerOpened).not.toHaveBeenCalledWith(false);
+    });
+  });
+
+  describe('failed batch publish', () => {
+    beforeEach(() => {
+      useBatchComments().drafts = new Array(1).fill({});
+      useBatchComments().drawerOpened = true;
+    });
+
+    it('shows the server message if the body has one', async () => {
+      createComponent();
+
+      await waitForPromises();
+
+      useBatchComments().publishReviewInBatches.mockRejectedValue({
+        response: { data: { message: 'Unable to save Note: Note is too long' } },
+      });
+
+      submitDrawerForm();
+
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Unable to save Note: Note is too long' }),
+      );
+    });
+
+    it.each([
+      ['a body with no message', { response: { data: { status: 500, error: 'Server Error' } } }],
+      ['an HTML body', { response: { data: '<!DOCTYPE html><title>500</title>' } }],
+      ['no response', new Error('Network Error')],
+    ])('shows a generic alert given %s', async (_, rejection) => {
+      createComponent();
+
+      await waitForPromises();
+
+      useBatchComments().publishReviewInBatches.mockRejectedValue(rejection);
+
+      submitDrawerForm();
+
+      await waitForPromises();
+
+      expect(createAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ message: 'Something went wrong. Please try again.' }),
+      );
+    });
   });
 
   it('disables table of contents support in the markdown editor', async () => {

@@ -61,6 +61,30 @@ RSpec.describe 'Merge request > User scrolls to note on load', :js, feature_cate
 
         expect(page).to have_selector(".diff-content #{collapsed_fragment_id}")
       end
+
+      it 'scrolls to the note when the hash changes after load' do
+        notes_above = create_list(:discussion_note_on_merge_request, 8, noteable: merge_request, project: project)
+        resolved_note
+
+        visit project_merge_request_path(project, merge_request)
+
+        expect(page).to have_selector("#note_#{notes_above.last.id}")
+        expect(page).to have_no_selector(collapsed_fragment_id)
+
+        page.execute_script("window.location.hash = '#{collapsed_fragment_id}'")
+
+        expect(page).to have_selector(".diff-content #{collapsed_fragment_id}")
+
+        wait_for('note to be scrolled into view') do
+          page.evaluate_script(<<~JS)
+            (() => {
+              const scrollTop = document.querySelector('.js-static-panel-inner').scrollTop;
+              const noteTop = document.querySelector('#{collapsed_fragment_id}').getBoundingClientRect().top;
+              return scrollTop > 0 && noteTop >= 0 && noteTop <= window.innerHeight;
+            })()
+          JS
+        end
+      end
     end
 
     context 'when non-diff note' do

@@ -141,6 +141,35 @@ func TestRequestBodyUploadFailedErrorMessage(t *testing.T) {
 	}
 }
 
+func TestRequestBodyMaximumSizeResponse(t *testing.T) {
+	testhelper.ConfigureSecret()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	proxy := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		assert.Fail(t, "request should not be proxied when upload fails")
+	})
+
+	apiResponse := &api.Response{
+		MaximumSizeResponse: &api.MaximumSizeResponse{
+			StatusCode:  http.StatusBadRequest,
+			ContentType: "application/json",
+			Body:        `{"message":"400 Bad request - File is too large"}`,
+		},
+	}
+
+	resp := testUploadWithAPIResponse(ctx, &rails{}, &sizeErrorPreparer{}, proxy, strings.NewReader(fileContent), apiResponse)
+	defer resp.Body.Close()
+
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Equal(t, "application/json", resp.Header.Get("Content-Type"))
+
+	responseBody, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, apiResponse.MaximumSizeResponse.Body, string(responseBody))
+}
+
 func testNoProxyInvocation(t *testing.T, expectedStatus int, auth api.PreAuthorizer, preparer Preparer) {
 	proxy := http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		assert.Fail(t, "request proxied upstream")
