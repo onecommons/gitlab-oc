@@ -13,7 +13,8 @@ module OC
       # reloads the group inside its transaction, which clears
       # previous_changes before commit, and descendants' traversal_ids are
       # only settled once it commits.
-      after_update :note_cloudmap_move, if: :saved_change_to_path_or_parent?, unless: :project_namespace?
+      after_update :note_cloudmap_move,
+        if: -> { saved_change_to_path? || saved_change_to_parent_id? }, unless: :project_namespace?
       after_commit :record_cloudmap_move, if: -> { cloudmap_move.key?(:from) }
       after_rollback -> { cloudmap_move.clear }
     end
