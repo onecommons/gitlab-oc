@@ -11,7 +11,7 @@ module Gitlab
     ee? && Dir.exist?(File.expand_path('../../jh', __dir__)) && !%w[true 1].include?(ENV['EE_ONLY'].to_s) # rubocop:disable Rails/NegateInclude
   end
 
-  # OC Change
+  # @note OC Change
   def oc?
     Dir.exist?(File.expand_path('../../oc', __dir__)) && !%w[true 1].include?(ENV['GITLAB_ONLY'].to_s) # rubocop:disable Rails/NegateInclude
   end
