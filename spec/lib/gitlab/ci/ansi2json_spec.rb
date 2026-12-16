@@ -687,19 +687,21 @@ RSpec.shared_examples 'an ansi2json converter' do
         ])
       end
 
+      # OC Change: the fork keeps the line a \r would clear, so Unfurl metadata survives
       it 'keeps a timestamp printed after a carriage return' do
         output = '2026-11-16T18:54:43.000001Z progress complete'
 
         expect(convert_json("2024-05-14T11:19:19.899359Z 00O Starting\r#{output}")).to eq([
-          { offset: 0, timestamp: '2024-05-14T11:19:19.899359Z', content: [{ text: output }] }
+          { offset: 0, timestamp: '2024-05-14T11:19:19.899359Z', content: [{ text: "Starting#{output}" }] }
         ])
       end
 
+      # OC Change: the fork keeps the line a \r would clear, so Unfurl metadata survives
       it 'keeps multibyte output after a carriage return' do
         output = '2026-11-16T18:54:43.000001Z OK ✓ done'
 
         expect(convert_json("2024-05-14T11:19:19.899359Z 00O Starting\r#{output}")).to eq([
-          { offset: 0, timestamp: '2024-05-14T11:19:19.899359Z', content: [{ text: output }] }
+          { offset: 0, timestamp: '2024-05-14T11:19:19.899359Z', content: [{ text: "Starting#{output}" }] }
         ])
       end
 
