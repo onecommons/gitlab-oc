@@ -98,7 +98,8 @@
         radial-gradient(farthest-side at 50% 0%, var(--_shade-3), transparent 65vw),
         linear-gradient(-10deg, var(--_shade-5), transparent),
         var(--_shade-2);
-      background-color: var(--gl-application-chrome-background-color);
+      // the dark overrides' near-black, which won over upstream's rule in 19.3
+      background-color: var(--gl-background-color-default);
     }
   }
 }
