@@ -213,10 +213,11 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
       let(:serializer) { Onboarding::FeatureLibrary::ExplorePagesSerializer }
       let(:group) { build_stubbed(:group) }
 
-      it 'checks the group for the user' do
-        expect(serializer).to receive(:available?).with(user: user, resource: group).and_return(true)
+      # OC Change -- the fork hides the explore pages, which are upsells
+      it 'hides the pages the serializer offers for the group' do
+        allow(serializer).to receive(:available?).with(user: user, resource: group).and_return(true)
 
-        is_expected.to include(explore_pages_available: true)
+        is_expected.to include(explore_pages_available: false)
       end
 
       it 'returns false when the group is not available' do
@@ -228,10 +229,11 @@ RSpec.describe SidebarsHelper, feature_category: :navigation do
       context 'with a project' do
         let(:project) { build_stubbed(:project) }
 
-        it 'checks the project rather than its group' do
-          expect(serializer).to receive(:available?).with(user: user, resource: project).and_return(true)
+        # OC Change -- the fork hides the explore pages, which are upsells
+        it 'hides the pages the serializer offers for the project' do
+          allow(serializer).to receive(:available?).with(user: user, resource: project).and_return(true)
 
-          is_expected.to include(explore_pages_available: true)
+          is_expected.to include(explore_pages_available: false)
         end
       end
 

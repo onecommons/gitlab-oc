@@ -11,6 +11,13 @@ module OC
       super.merge(display_whats_new: false, show_version_check: false)
     end
 
+    # The feature catalog's Premium, Ultimate and Enterprise Edition pages are
+    # upsells. Without this the modal never fetches them.
+    override :feature_catalog_explore_pages_available?
+    def feature_catalog_explore_pages_available?(_user, **)
+      false
+    end
+
     # Upstream has no help panel, so /help fell through to the fallback -- Your
     # Work signed in, Explore signed out. 15.11 gave it its own sidebar.
     override :super_sidebar_nav_panel
