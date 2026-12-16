@@ -64,7 +64,7 @@ module OC
       # -- the branch is data, importing it is a privileged reading of that
       # data, and the two should not be confused.
       #
-      # destroy_issue because that is where GitLab draws this line: an import
+      # delete_issue because that is where GitLab draws this line: an import
       # destroys and rebuilds issues, and only the roles allowed to delete one
       # (owner, planner) may bring a peer's in.
       #
@@ -74,7 +74,7 @@ module OC
       # would have happened now waits for the nightly, which will only carry it
       # if the project already mirrors that peer.
       def allowed?(project, user)
-        return true if user && Ability.allowed?(user, :destroy_issue, project)
+        return true if user && Ability.allowed?(user, :delete_issue, project)
 
         ::Gitlab::AppLogger.info(
           message: 'work items import skipped: push not authorized by an owner',

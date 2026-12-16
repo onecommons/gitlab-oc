@@ -25,7 +25,7 @@ RSpec.describe 'OC::IssuablePolicy', feature_category: :source_code_management d
 
     let(:write_abilities) do
       %i[
-        update_issue admin_issue reopen_issue destroy_issue
+        update_issue admin_issue reopen_issue delete_issue
         set_issue_metadata set_confidentiality admin_issue_relation admin_issue_link create_timelog
         create_note admin_note award_emoji
       ]
@@ -56,7 +56,7 @@ RSpec.describe 'OC::IssuablePolicy', feature_category: :source_code_management d
         work_item = WorkItem.find(issue.id)
         abilities = %i[
           update_work_item admin_work_item delete_work_item set_work_item_metadata
-          admin_work_item_link admin_parent_link move_work_item clone_work_item create_note
+          admin_work_item_link update_work_item_hierarchy move_work_item clone_work_item create_note
         ]
 
         expect(abilities.select { |ability| Ability.allowed?(owner, ability, work_item) }).to be_empty
@@ -102,7 +102,7 @@ RSpec.describe 'OC::IssuablePolicy', feature_category: :source_code_management d
 
     let(:write_abilities) do
       %i[
-        update_merge_request admin_merge_request reopen_merge_request destroy_merge_request
+        update_merge_request admin_merge_request reopen_merge_request delete_merge_request
         set_merge_request_metadata approve_merge_request
         create_note admin_note award_emoji
       ]

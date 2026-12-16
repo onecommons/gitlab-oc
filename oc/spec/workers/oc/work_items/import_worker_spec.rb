@@ -35,7 +35,7 @@ RSpec.describe OC::WorkItems::ImportWorker, feature_category: :source_code_manag
       worker.perform(project.id, owner.id)
     end
 
-    # destroy_issue is where GitLab draws this line: an import destroys and
+    # delete_issue is where GitLab draws this line: an import destroys and
     # rebuilds issues, so only a role that may delete one may start it.
     # And it is the only entry point that may start a transfer, for the same
     # reason: there is somebody who authorized it.

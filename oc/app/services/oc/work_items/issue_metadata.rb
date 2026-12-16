@@ -19,7 +19,7 @@ module OC
 
       def milestone_problem(title)
         return unless title
-        return if existing_milestone(title) || can?(:admin_milestone, project)
+        return if existing_milestone(title) || can?(:create_milestone, project)
 
         "milestone #{title.inspect} does not exist, and you cannot create milestones"
       end

@@ -189,7 +189,7 @@ module OC
           'so nothing on this branch will be imported here.'
       end
 
-      return if user && ::Ability.allowed?(user, :destroy_issue, project)
+      return if user && ::Ability.allowed?(user, :delete_issue, project)
 
       'Only a push by an Owner or Planner of this project acts on it, so this push changed nothing here.'
     end

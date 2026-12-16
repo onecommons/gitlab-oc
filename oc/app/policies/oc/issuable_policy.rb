@@ -47,7 +47,7 @@ module OC
         prevent :update_issue
         prevent :admin_issue
         prevent :reopen_issue
-        prevent :destroy_issue
+        prevent :delete_issue
         prevent :set_issue_metadata
         prevent :set_issue_crm_contacts
         prevent :set_confidentiality
@@ -63,12 +63,12 @@ module OC
         prevent :delete_work_item
         prevent :set_work_item_metadata
         prevent :admin_work_item_link
-        prevent :admin_parent_link
+        prevent :update_work_item_hierarchy
 
         prevent :update_merge_request
         prevent :admin_merge_request
         prevent :reopen_merge_request
-        prevent :destroy_merge_request
+        prevent :delete_merge_request
         prevent :set_merge_request_metadata
 
         # A replica is a record of what the source instance decided. Accepting
