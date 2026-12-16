@@ -29,8 +29,8 @@ metrics:
   updated_at: '2026-01-02T03:04:05.000Z'
   target_project_id: %{project_id}  # e.g. 42
 award_emoji:
-- name: thumbsup
-  user_id: %{commenter_id}  # e.g. 34
+- user_id: %{commenter_id}  # e.g. 34
+  name: thumbsup
   awardable_type: MergeRequest
   created_at: '2026-01-02T03:04:05.000Z'
   updated_at: '2026-01-02T03:04:05.000Z'
@@ -49,11 +49,11 @@ notes:
     name: Snapshot Author
   events:
   - project_id: %{project_id}  # e.g. 42
+    target_type: Note
+    action: commented
     author_id: %{author_id}  # e.g. 12
     created_at: '2026-01-02T03:04:05.000Z'
     updated_at: '2026-01-02T03:04:05.000Z'
-    action: commented
-    target_type: Note
 - note: Does this cover the literal `%%` case from the issue description?
   noteable_type: MergeRequest
   author_id: %{commenter_id}  # e.g. 34
@@ -81,11 +81,11 @@ notes:
     name: Snapshot Commenter
   events:
   - project_id: %{project_id}  # e.g. 42
+    target_type: Note
+    action: commented
     author_id: %{commenter_id}  # e.g. 34
     created_at: '2026-01-02T03:04:05.000Z'
     updated_at: '2026-01-02T03:04:05.000Z'
-    action: commented
-    target_type: Note
 - note: Yes -- covered by the round-trip spec. Reply in the same thread as the question.
   noteable_type: MergeRequest
   author_id: %{author_id}  # e.g. 12
@@ -111,17 +111,17 @@ merge_request_diff:
   diff_type: regular
 events:
 - project_id: %{project_id}  # e.g. 42
+  target_type: MergeRequest
+  action: created
   author_id: %{author_id}  # e.g. 12
   created_at: '2026-01-02T02:58:00.000Z'
   updated_at: '2026-01-02T02:58:00.000Z'
-  action: created
-  target_type: MergeRequest
 - project_id: %{project_id}  # e.g. 42
+  target_type: MergeRequest
+  action: approved
   author_id: %{commenter_id}  # e.g. 34
   created_at: '2026-01-02T02:59:00.000Z'
   updated_at: '2026-01-02T02:59:00.000Z'
-  action: approved
-  target_type: MergeRequest
 label_links:
 - target_type: MergeRequest
   created_at: '2026-01-02T03:04:05.000Z'
@@ -136,35 +136,35 @@ label_links:
     description: It is broken
     type: ProjectLabel
 milestone:
+  iid: 1
   title: '15.11'
   project_id: %{project_id}  # e.g. 42
   description: Work items sync rollout
   due_date: '2026-02-01'
   created_at: '2026-01-02T03:04:05.000Z'
   updated_at: '2026-01-02T03:04:05.000Z'
-  state: active
-  iid: 1
   start_date: '2026-01-01'
+  state: active
   events:
   - project_id: %{project_id}  # e.g. 42
+    target_type: Milestone
+    action: created
     author_id: %{author_id}  # e.g. 12
     created_at: '2026-01-02T03:04:05.000Z'
     updated_at: '2026-01-02T03:04:05.000Z'
-    action: created
-    target_type: Milestone
 resource_milestone_events:
 - user_id: %{author_id}  # e.g. 12
   action: add
-  state: opened
   created_at: '2026-01-02T03:04:05.000Z'
+  state: opened
   milestone:
+    iid: 1
     title: '15.11'
     project_id: %{project_id}  # e.g. 42
     description: Work items sync rollout
     due_date: '2026-02-01'
     created_at: '2026-01-02T03:04:05.000Z'
     updated_at: '2026-01-02T03:04:05.000Z'
-    state: active
-    iid: 1
     start_date: '2026-01-01'
+    state: active
 web_url: %{web_url}  # e.g. https://unfurl.cloud/my-group/my-project/-/merge_requests/1
