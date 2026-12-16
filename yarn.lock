@@ -2237,13 +2237,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@formily/path@npm:2.3.7":
-  version: 2.3.7
-  resolution: "@formily/path@npm:2.3.7"
-  checksum: 10c0/5bd28664989b7568be4d58ccb7b9642b858560335127f5f53402eccb7ace6e83c07eec3c7971bb37ffc5d24c2715f2383375e4313291535106b03c6c70c6ef0a
-  languageName: node
-  linkType: hard
-
 "@formily/reactive-vue@npm:2.2.30":
   version: 2.2.30
   resolution: "@formily/reactive-vue@npm:2.2.30"
@@ -2290,7 +2283,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@formily/shared@npm:2.2.30":
+"@formily/shared@npm:2.2.30, @formily/shared@npm:~2.2.0":
   version: 2.2.30
   resolution: "@formily/shared@npm:2.2.30"
   dependencies:
@@ -2302,21 +2295,6 @@ __metadata:
     pascal-case: "npm:^3.1.1"
     upper-case: "npm:^2.0.1"
   checksum: 10c0/76877acc47ec094ea2c641b77f0570981dabe4775eea59ec5d424394a14a56fad28fd22ce3da242fae2e4d37ae52a39879613cae6ea109b328a5d55c30f1f0e2
-  languageName: node
-  linkType: hard
-
-"@formily/shared@npm:~2.3.0":
-  version: 2.3.7
-  resolution: "@formily/shared@npm:2.3.7"
-  dependencies:
-    "@formily/path": "npm:2.3.7"
-    camel-case: "npm:^4.1.1"
-    lower-case: "npm:^2.0.1"
-    no-case: "npm:^3.0.4"
-    param-case: "npm:^3.0.4"
-    pascal-case: "npm:^3.1.1"
-    upper-case: "npm:^2.0.1"
-  checksum: 10c0/f7245de3d1b03d40a732a671a492f1bd21671984f1c70ae97104bfc4cc3f0a4e7352c152786213d34da6f65ae5f9c84bc88ba60e5db8c07e48d1d7ecc8e84204
   languageName: node
   linkType: hard
 
@@ -11667,19 +11645,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"dompurify@npm:3.5.0":
-  version: 3.5.0
-  resolution: "dompurify@npm:3.5.0"
-  dependencies:
-    "@types/trusted-types": "npm:^2.0.7"
-  dependenciesMeta:
-    "@types/trusted-types":
-      optional: true
-  checksum: 10c0/e01e1ee94c70f30da9ba923f34d07aa1e4135e57d0f6c5da5b7e0de6a5ff9bed15bb3af0996cf112786768b7e9aea3408fb5b5c776c42739ad4871c5216b8df5
-  languageName: node
-  linkType: hard
-
-"dompurify@npm:^3.4.17, dompurify@npm:^3.5.1":
+"dompurify@npm:^3.4.17, dompurify@npm:^3.5.0, dompurify@npm:^3.5.1":
   version: 3.5.1
   resolution: "dompurify@npm:3.5.1"
   dependencies:
@@ -16015,15 +15981,6 @@ __metadata:
   languageName: node
   linkType: hard
 
-"marked@npm:^4.0.18":
-  version: 4.3.0
-  resolution: "marked@npm:4.3.0"
-  bin:
-    marked: bin/marked.js
-  checksum: 10c0/0013463855e31b9c88d8bb2891a611d10ef1dc79f2e3cbff1bf71ba389e04c5971298c886af0be799d7fa9aa4593b086a136062d59f1210b0480b026a8c5dc47
-  languageName: node
-  linkType: hard
-
 "math-intrinsics@npm:^1.1.0":
   version: 1.1.0
   resolution: "math-intrinsics@npm:1.1.0"
@@ -17053,16 +17010,16 @@ __metadata:
 
 "oc-pages@https://github.com/onecommons/unfurl-gui#head=main&workspace=oc-pages":
   version: 0.1.0
-  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=2f12e6d3029b3d1afeb92e194c1054f771cc268f"
+  resolution: "oc-pages@https://github.com/onecommons/unfurl-gui.git#workspace=oc-pages&commit=d76d6bc75e21a1df63fb0dab880a2a79d42da660"
   dependencies:
     "@formily/core": "npm:~2.2.0"
     "@formily/reactive-vue": "npm:~2.3.0"
-    "@formily/shared": "npm:~2.3.0"
+    "@formily/shared": "npm:~2.2.0"
     "@formily/vue": "npm:~2.2.0"
     d3: "npm:^7.6.1"
-    dompurify: "npm:3.5.0"
+    dompurify: "npm:^3.5.0"
     graphql-tag: "npm:^2.11.0"
-    marked: "npm:^4.0.18"
+    marked: "npm:^16.0.0"
     mime-types: "npm:^2.1.12"
     mitt: "npm:^3.0.1"
     semver: "npm:^7.3.4"
@@ -17081,7 +17038,7 @@ __metadata:
   peerDependenciesMeta:
     vue:
       optional: false
-  checksum: 10c0/13792f2b3af7ba959f4f4eef4876cac90de01d6378601132183630d2fc645cf4d9fcc79326d1c3e9a1c57414bd2efd5d168ed94a947160d527469dadda82ba6f
+  checksum: 10c0/f3e15873fb71f7013982a57b6befdadcf5f63125d4c63ee03837f6293333dbb7d36ba893131daf21aefac6cd579b098741cc7011c7d71a12215f877efccfa3ee
   languageName: node
   linkType: hard
 
