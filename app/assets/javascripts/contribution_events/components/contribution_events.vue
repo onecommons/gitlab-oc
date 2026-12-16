@@ -1,5 +1,8 @@
 <script>
 import EmptyComponent from '~/vue_shared/components/empty_component';
+// OC Change
+import { OC_TARGET_TYPE_BLUEPRINT_DEPLOYMENT } from 'oc/contribution_events/constants';
+import ContributionEventOcDeployed from 'oc/contribution_events/components/contribution_event_oc_deployed.vue';
 import {
   EVENT_TYPE_APPROVED,
   EVENT_TYPE_EXPIRED,
@@ -129,7 +132,11 @@ export default {
     },
   },
   methods: {
-    eventComponent(action) {
+    eventComponent(action, event) {
+      // OC Change: a blueprint deployment is a created event with its own wording
+      if (event?.target?.type === OC_TARGET_TYPE_BLUEPRINT_DEPLOYMENT)
+        return ContributionEventOcDeployed;
+
       switch (action) {
         case EVENT_TYPE_APPROVED:
           return ContributionEventApproved;
@@ -180,8 +187,9 @@ export default {
 
 <template>
   <ul class="contribution-events gl-flex gl-list-none gl-flex-col gl-p-0">
+    <!-- OC Change: eventComponent also takes the event -->
     <component
-      :is="eventComponent(event.action)"
+      :is="eventComponent(event.action, event)"
       v-for="(event, index) in events"
       :key="index"
       :event="event"

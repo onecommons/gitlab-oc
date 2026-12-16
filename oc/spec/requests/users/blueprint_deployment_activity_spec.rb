@@ -75,14 +75,43 @@ RSpec.describe 'Blueprint deployments in activity feeds', feature_category: :use
       expect(targets.pluck('web_url')).to contain_exactly(
         Gitlab::UrlBuilder.build(private_dashboard), Gitlab::UrlBuilder.build(public_dashboard))
     end
+
+    it 'names in the raw feed only the blueprints the viewer can read', :aggregate_failures do
+      sign_in(stranger)
+
+      get user_activity_path(deployer, format: :json, type: 'raw')
+
+      deployments = json_response.select { |e| e.dig('target', 'type') == 'OC::Environments::BlueprintDeployment' }
+      expect(deployments.pluck('resource_parent').pluck('full_name')).to contain_exactly(public_dashboard.full_name)
+      expect(deployments.first).not_to have_key('oc_blueprint')
+      expect(response.body).not_to include(private_blueprint.name, private_blueprint.full_path)
+    end
   end
 
-  it 'lists the deployment on its calendar day' do
-    sign_in(deployer)
+  # 19.7 serves the calendar day as JSON for the Vue event list.
+  describe 'calendar day' do
+    def day_deployments
+      get user_calendar_activities_path(deployer, date: Time.current.to_date.iso8601)
 
-    get user_calendar_activities_path(deployer, date: Time.current.to_date.iso8601)
+      json_response.select { |e| e.dig('target', 'type') == 'OC::Environments::BlueprintDeployment' }
+    end
 
-    expect(Capybara.string(response.body)).to have_deployed_labels(2)
+    it 'names both blueprints to the deployer' do
+      sign_in(deployer)
+
+      expect(day_deployments.pluck('oc_blueprint')).to contain_exactly(
+        { 'full_name' => blueprint.full_name, 'web_path' => project_path(blueprint) },
+        { 'full_name' => private_blueprint.full_name, 'web_path' => project_path(private_blueprint) })
+    end
+
+    it 'shows a stranger the public deployment without its private blueprint', :aggregate_failures do
+      sign_in(stranger)
+
+      deployments = day_deployments
+      expect(deployments.size).to eq(1)
+      expect(deployments.first).not_to have_key('oc_blueprint')
+      expect(response.body).not_to include(private_blueprint.name, private_blueprint.full_path)
+    end
   end
 
   it 'titles the Atom entry' do

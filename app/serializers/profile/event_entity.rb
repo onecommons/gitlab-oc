@@ -144,3 +144,5 @@ module Profile
     end
   end
 end
+
+Profile::EventEntity.prepend_mod # OC Change
