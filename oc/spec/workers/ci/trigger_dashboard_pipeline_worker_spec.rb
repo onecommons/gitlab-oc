@@ -8,7 +8,7 @@ RSpec.describe Ci::TriggerDashboardPipelineWorker, feature_category: :pipeline_c
 
   let(:event) do
     ::Ci::PipelineFinishedEvent.new(data: {
-      pipeline_id: pipeline.id, status: status, partition_id: pipeline.partition_id
+      pipeline_id: pipeline.id, status: status, source: 'push', partition_id: pipeline.partition_id
     })
   end
 

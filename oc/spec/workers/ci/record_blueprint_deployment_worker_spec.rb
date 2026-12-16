@@ -21,7 +21,11 @@ RSpec.describe Ci::RecordBlueprintDeploymentWorker, feature_category: :continuou
   end
 
   it_behaves_like 'subscribes to event' do
-    let(:event) { ::Ci::PipelineFinishedEvent.new(data: { pipeline_id: pipeline.id, status: 'success' }) }
+    let(:event) do
+      ::Ci::PipelineFinishedEvent.new(data: {
+        pipeline_id: pipeline.id, status: 'success', source: 'push', partition_id: pipeline.partition_id
+      })
+    end
   end
 
   it 'records the deployment against the blueprint' do
