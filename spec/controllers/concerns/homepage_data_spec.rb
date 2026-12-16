@@ -112,7 +112,7 @@ RSpec.describe HomepageData, feature_category: :notifications do
         expect(homepage_data).to eq(
           activity_path: '/activity',
           last_push_event: nil,
-          show_use_gitlab_locally_widget: 'true'
+          show_use_gitlab_locally_widget: 'false' # OC Change -- hidden even when the helper would show it
         )
       end
     end
