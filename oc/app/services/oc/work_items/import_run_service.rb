@@ -261,7 +261,7 @@ module OC
       def unsatisfied(pair, reason)
         ::Gitlab::AppLogger.info(
           message: 'work items import waiting: default_user cannot be used',
-          project_id: @project.id, peer: pair.peer_uuid,
+          ::Labkit::Fields::GL_PROJECT_ID => @project.id, peer: pair.peer_uuid,
           default_user: pair.default_user, wait_reason: reason)
 
         :unsatisfied
@@ -317,7 +317,7 @@ module OC
       rescue ::StandardError => error
         ::Gitlab::AppLogger.warn(
           message: 'work items import could not build a document',
-          project_id: @project.id, path: action.path,
+          ::Labkit::Fields::GL_PROJECT_ID => @project.id, path: action.path,
           error_class: error.class.name, ::Labkit::Fields::ERROR_MESSAGE => error.message)
 
         service.record_failure(action, document['web_url'], error.message)
@@ -423,7 +423,7 @@ module OC
       rescue ::Psych::Exception => error
         ::Gitlab::AppLogger.warn(
           message: 'work items import skipped an unreadable document',
-          project_id: @project.id, path: path, ::Labkit::Fields::ERROR_MESSAGE => error.message)
+          ::Labkit::Fields::GL_PROJECT_ID => @project.id, path: path, ::Labkit::Fields::ERROR_MESSAGE => error.message)
         nil
       end
 

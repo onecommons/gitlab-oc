@@ -78,7 +78,7 @@ module OC
       rescue ::Gitlab::Git::PreReceiveError => e
         ::Gitlab::AppLogger.warn(
           message: 'work items full sync rejected by pre-receive check',
-          project_id: project_id, ::Labkit::Fields::ERROR_MESSAGE => e.message)
+          ::Labkit::Fields::GL_PROJECT_ID => project_id, ::Labkit::Fields::ERROR_MESSAGE => e.message)
       end
 
       private

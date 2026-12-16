@@ -78,7 +78,7 @@ module OC
 
         ::Gitlab::AppLogger.info(
           message: 'work items import skipped: push not authorized by an owner',
-          project_id: project.id, ::Labkit::Fields::GL_USER_ID => user&.id)
+          ::Labkit::Fields::GL_PROJECT_ID => project.id, ::Labkit::Fields::GL_USER_ID => user&.id)
 
         false
       end

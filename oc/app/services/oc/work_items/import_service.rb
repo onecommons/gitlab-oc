@@ -394,7 +394,7 @@ module OC
         if action.replica&.state_matched?
           ::Gitlab::AppLogger.info(
             message: 'work items import kept its own copy of a matched item',
-            project_id: @project.id, path: action.path)
+            ::Labkit::Fields::GL_PROJECT_ID => @project.id, path: action.path)
         end
 
         upsert_replica(action, record, document['web_url'], state: :matched)

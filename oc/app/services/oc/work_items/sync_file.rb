@@ -163,7 +163,7 @@ module OC
         rescue Error => error
           ::Gitlab::AppLogger.warn(
             message: 'work items sync file could not be read; importing nothing',
-            project_id: project&.id, ::Labkit::Fields::ERROR_MESSAGE => error.message)
+            ::Labkit::Fields::GL_PROJECT_ID => project&.id, ::Labkit::Fields::ERROR_MESSAGE => error.message)
 
           new
         end

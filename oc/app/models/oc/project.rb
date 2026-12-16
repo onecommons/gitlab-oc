@@ -39,7 +39,7 @@ module OC
     # change it describes, and a rolled-back change leaves none.
     def record_cloudmap_metadata_change(changed, old_path: nil)
       run_after_commit_or_now do
-        ::OC::Projects::CloudmapEvent.quietly(:metadata_changed, project_id: id) do
+        ::OC::Projects::CloudmapEvent.quietly(:metadata_changed, ::Labkit::Fields::GL_PROJECT_ID => id) do
           ::OC::Projects::CloudmapEvent.record_for(self, kind: :metadata_changed,
             payload: { visibility: visibility, web_url: web_url, changed: changed, old_path: old_path }.compact)
         end

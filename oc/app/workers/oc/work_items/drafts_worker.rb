@@ -30,7 +30,7 @@ module OC
         # removed, so drafts wait for sync to be turned on.
         unless @project.work_items_sync_enabled?
           ::Gitlab::AppLogger.info(message: 'work item drafts skipped: work items sync is off',
-            project_id: project_id)
+            ::Labkit::Fields::GL_PROJECT_ID => project_id)
           return
         end
 

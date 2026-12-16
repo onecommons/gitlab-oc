@@ -299,14 +299,14 @@ module OC
 
             if DraftFile.parse(content, path: path).confidential?
               ::Gitlab::AppLogger.info(message: "work item drafts dropped by purge: #{DraftFile.key_for(path)}",
-                project_id: @project.id)
+                ::Labkit::Fields::GL_PROJECT_ID => @project.id)
               next
             end
 
             drafts[path] = content
           rescue DraftFile::Error
             ::Gitlab::AppLogger.info(message: "work item drafts dropped by purge: #{DraftFile.key_for(path)}",
-              project_id: @project.id)
+              ::Labkit::Fields::GL_PROJECT_ID => @project.id)
           end
       end
 

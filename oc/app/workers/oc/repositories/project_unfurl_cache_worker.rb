@@ -105,7 +105,7 @@ module OC
         return response.payload if response.success?
 
         ::Gitlab::AppLogger.warn(message: 'unfurl cache refresh has no read credential',
-          project_id: project.id, ::Labkit::Fields::ERROR_MESSAGE => response.message)
+          ::Labkit::Fields::GL_PROJECT_ID => project.id, ::Labkit::Fields::ERROR_MESSAGE => response.message)
         nil
       end
 

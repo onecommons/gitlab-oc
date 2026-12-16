@@ -152,7 +152,8 @@ module OC
       def refuse(decision, reason)
         ::Gitlab::AppLogger.info(
           message: 'work items transfer refused',
-          project_id: @project.id, path: decision.path, peer: decision.peer, refusal_reason: reason)
+          ::Labkit::Fields::GL_PROJECT_ID => @project.id,
+          path: decision.path, peer: decision.peer, refusal_reason: reason)
 
         nil
       end

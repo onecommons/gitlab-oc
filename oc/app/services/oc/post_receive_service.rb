@@ -63,7 +63,8 @@ module OC
     rescue ::StandardError => error
       ::Gitlab::AppLogger.warn(
         message: 'work items sync file could not be reported to the pusher',
-        project_id: project&.id, error_class: error.class.name, ::Labkit::Fields::ERROR_MESSAGE => error.message)
+        ::Labkit::Fields::GL_PROJECT_ID => project&.id, error_class: error.class.name,
+        ::Labkit::Fields::ERROR_MESSAGE => error.message)
     end
 
     # What the drafts waiting in our inbox will come to, after a push that
@@ -84,7 +85,8 @@ module OC
     rescue ::StandardError => error
       ::Gitlab::AppLogger.warn(
         message: 'work item drafts could not be reported to the pusher',
-        project_id: project&.id, error_class: error.class.name, ::Labkit::Fields::ERROR_MESSAGE => error.message)
+        ::Labkit::Fields::GL_PROJECT_ID => project&.id, error_class: error.class.name,
+        ::Labkit::Fields::ERROR_MESSAGE => error.message)
     end
 
     # The push check has already refused any edit that could not be applied,
@@ -104,7 +106,8 @@ module OC
     rescue ::StandardError => error
       ::Gitlab::AppLogger.warn(
         message: 'work item edits could not be reported to the pusher',
-        project_id: project&.id, error_class: error.class.name, ::Labkit::Fields::ERROR_MESSAGE => error.message)
+        ::Labkit::Fields::GL_PROJECT_ID => project&.id, error_class: error.class.name,
+        ::Labkit::Fields::ERROR_MESSAGE => error.message)
     end
 
     def edited_iids(oldrev, newrev)

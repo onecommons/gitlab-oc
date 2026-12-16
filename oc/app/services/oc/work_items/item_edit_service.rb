@@ -173,7 +173,7 @@ module OC
       def log(result)
         result.skipped.each do |iid, reason|
           ::Gitlab::AppLogger.info(message: "work item edits skipped: ##{iid}: #{reason}",
-            project_id: project.id, ::Labkit::Fields::GL_USER_ID => user.id)
+            ::Labkit::Fields::GL_PROJECT_ID => project.id, ::Labkit::Fields::GL_USER_ID => user.id)
         end
       end
 

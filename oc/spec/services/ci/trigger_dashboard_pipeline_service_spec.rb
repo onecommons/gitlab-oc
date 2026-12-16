@@ -84,7 +84,7 @@ RSpec.describe Ci::TriggerDashboardPipelineService, feature_category: :pipeline_
     botless = create(:project, :repository)
     OC::Ci::Subscriptions::Project.create!(upstream_project: upstream_project, downstream_project: botless)
 
-    expect(Gitlab::AppLogger).to receive(:info).with(hash_including(project_id: botless.id))
+    expect(Gitlab::AppLogger).to receive(:info).with(hash_including(::Labkit::Fields::GL_PROJECT_ID => botless.id))
 
     described_class.new(project: upstream_project, current_user: nil)
       .execute(nil, UPSTREAM_PROJECT: upstream_project.id)

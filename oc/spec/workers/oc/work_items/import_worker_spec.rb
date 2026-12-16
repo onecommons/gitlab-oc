@@ -55,7 +55,8 @@ RSpec.describe OC::WorkItems::ImportWorker, feature_category: :source_code_manag
 
     it 'says why it skipped, since nothing else will' do
       expect(::Gitlab::AppLogger).to receive(:info).with(
-        hash_including(message: a_string_including('not authorized by an owner'), project_id: project.id))
+        hash_including(message: a_string_including('not authorized by an owner'),
+          ::Labkit::Fields::GL_PROJECT_ID => project.id))
 
       worker.perform(project.id, developer.id)
     end
@@ -90,7 +91,7 @@ RSpec.describe OC::WorkItems::ImportWorker, feature_category: :source_code_manag
 
       it 'logs the skip with no user to blame' do
         expect(::Gitlab::AppLogger).to receive(:info).with(
-          hash_including(project_id: project.id, ::Labkit::Fields::GL_USER_ID => nil))
+          hash_including(::Labkit::Fields::GL_PROJECT_ID => project.id, ::Labkit::Fields::GL_USER_ID => nil))
 
         worker.perform(project.id, nil)
       end

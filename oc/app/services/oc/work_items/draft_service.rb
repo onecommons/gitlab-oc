@@ -222,7 +222,7 @@ module OC
         skipped.each do |key, reason|
           ::Gitlab::AppLogger.info(
             message: "work item drafts skipped: #{key}: #{reason}",
-            project_id: @project.id, ::Labkit::Fields::GL_USER_ID => @user&.id)
+            ::Labkit::Fields::GL_PROJECT_ID => @project.id, ::Labkit::Fields::GL_USER_ID => @user&.id)
         end
       end
     end

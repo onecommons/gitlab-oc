@@ -31,7 +31,7 @@ module Ci
       unless author
         ::Gitlab::AppLogger.info(
           message: 'Skipping dashboard redeploy: no bot member and no triggering user',
-          project_id: downstream.id, subscription_id: link.id
+          ::Labkit::Fields::GL_PROJECT_ID => downstream.id, subscription_id: link.id
         )
         return
       end
