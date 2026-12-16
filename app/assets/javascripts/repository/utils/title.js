@@ -1,4 +1,6 @@
-const DEFAULT_TITLE = '· GitLab';
+import { ocSiteName } from 'oc/lib/utils/site_name'; // OC Change
+
+const DEFAULT_TITLE = `· ${ocSiteName()}`; // OC Change
 
 export const setTitle = (pathMatch, ref, project) => {
   if (!pathMatch) {

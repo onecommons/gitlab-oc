@@ -1,5 +1,6 @@
 import { s__ } from '~/locale';
 import { WIKI_ICON } from '~/wikis/constants';
+import { ocSiteName } from 'oc/lib/utils/site_name'; // OC Change
 import {
   CONFIDENTAL_FILTER_PARAM,
   INCLUDE_ARCHIVED_FILTER_PARAM,
@@ -85,4 +86,4 @@ export const SEARCH_LEVEL_PROJECT = 'project';
 export const SEARCH_LEVEL_GROUP = 'group';
 
 export const LS_REGEX_HANDLE = `${REGEX_PARAM}_advanced_search`;
-export const SEARCH_WINDOW_TITLE = `${s__('GlobalSearch|Search')} · GitLab`;
+export const SEARCH_WINDOW_TITLE = `${s__('GlobalSearch|Search')} · ${ocSiteName()}`; // OC Change

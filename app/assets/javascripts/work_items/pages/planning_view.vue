@@ -156,6 +156,8 @@ import {
   saveSignedOutDisplaySettings,
 } from '~/work_items/list/display_settings_preferences';
 import { buildInitialViewState } from '~/work_items/list/saved_view_config';
+// OC Change: the titles below end in the fork's site name, not GitLab
+import { ocSiteName } from 'oc/lib/utils/site_name';
 
 import namespaceWorkItemChangesSubscription from '../list/graphql/namespace_work_item_changes.subscription.graphql';
 import workItemSavedViewUpdatedSubscription from '../list/graphql/work_item_saved_view_updated.subscription.graphql';
@@ -1675,7 +1677,7 @@ export default {
         const prefix = savedViewName
           ? `${savedViewName} · ${s__('WorkItem|Work items')}`
           : s__('WorkItem|Work items');
-        document.title = `${prefix} · ${middleCrumb} · GitLab`;
+        document.title = `${prefix} · ${middleCrumb} · ${ocSiteName()}`;
       }
     },
     async updateView() {
@@ -2215,16 +2217,16 @@ export default {
     calculateDocumentTitle(data) {
       const middleCrumb = data.namespace.name;
       if (this.isServiceDeskList) {
-        return `${__('Service Desk')} · ${middleCrumb} · GitLab`;
+        return `${__('Service Desk')} · ${middleCrumb} · ${ocSiteName()}`;
       }
       if (this.isTestCaseList) {
-        return `${__('Test cases')} · ${middleCrumb} · GitLab`;
+        return `${__('Test cases')} · ${middleCrumb} · ${ocSiteName()}`;
       }
       const savedViewName = this.isSavedView && this.savedView?.name?.trim();
       if (savedViewName) {
-        return `${savedViewName} · ${s__('WorkItem|Work items')} · ${middleCrumb} · GitLab`;
+        return `${savedViewName} · ${s__('WorkItem|Work items')} · ${middleCrumb} · ${ocSiteName()}`;
       }
-      return `${s__('WorkItem|Work items')} · ${middleCrumb} · GitLab`;
+      return `${s__('WorkItem|Work items')} · ${middleCrumb} · ${ocSiteName()}`;
     },
     handleRefetch(scope) {
       if (scope === 'counts') {
