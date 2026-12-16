@@ -17,12 +17,9 @@ module OC
       has_many :downstream_projects, class_name: 'Project', through: :downstream_project_subscriptions,
         source: :downstream_project, disable_joins: true
 
-      # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
       scope :with_unfurl_type, ->(types) do
         joins(:custom_attributes).where(project_custom_attributes: { key: 'unfurl_type', value: types })
       end
-      # rubocop: enable CodeReuse/ActiveRecord
-
       after_update -> { record_cloudmap_metadata_change(cloudmap_metadata_changes, old_path: cloudmap_old_path) },
         if: -> { cloudmap_metadata_changes.any? }
     end
@@ -70,7 +67,6 @@ module OC
     end
 
     # recalculate the project type custom attribute
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def refresh_unfurl_type!
       record_unfurl_type!(computed_unfurl_type)
     end
@@ -87,7 +83,6 @@ module OC
 
       record_cloudmap_metadata_change(%w[unfurl_type])
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def cloudmap_metadata_changes
       saved_changes.keys & CLOUDMAP_METADATA_ATTRIBUTES
@@ -116,11 +111,9 @@ module OC
     # What the classifier last stored, without classifying. unfurl_type falls
     # back to refresh_unfurl_type!, which writes, so anything rendering a GET
     # reads this instead.
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def recorded_unfurl_type
       custom_attributes.find_by(key: 'unfurl_type')&.value
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def unfurl_dashboard?
       unfurl_type == OC::UNFURL_DASHBOARD
@@ -132,11 +125,9 @@ module OC
 
     # The bot behind the dashboard's UNFURL_PROJECT_TOKEN, which its deployment
     # pipelines run as.
-    # rubocop: disable CodeReuse/ActiveRecord -- an extension of the Project model
     def oc_project_token_bot
       bots.active.where(name: ::OC::PROJECT_TOKEN_NAME).order(id: :desc).first
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     # OC Change -- how many times this blueprint has been deployed. Recorded as
     # deployments finish rather than counted from pipeline variables, which are
@@ -226,11 +217,9 @@ module OC
       private? && work_items_sync_confidential_included?
     end
 
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def work_items_sync_confidential_included?
       custom_attributes.find_by(key: 'work_items_sync_confidential')&.value == 'include'
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def include_work_items_sync_confidential!(included)
       write_work_items_sync_setting!('work_items_sync_confidential', included ? 'include' : 'exclude')
@@ -266,7 +255,6 @@ module OC
 
     private
 
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def read_work_items_timestamp(key)
       raw = custom_attributes.find_by(key: key)&.value
       return if raw.blank?
@@ -282,9 +270,7 @@ module OC
     def write_work_items_timestamp!(key, time)
       custom_attributes.find_or_create_by(key: key).update!(value: time.utc.iso8601)
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def work_items_sync_setting
       custom_attributes.find_by(key: 'work_items_sync')&.value
     end
@@ -297,9 +283,7 @@ module OC
       custom_attributes.find_or_create_by(key: key).update!(value: value)
       touch
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
-    # rubocop: disable CodeReuse/ActiveRecord -- custom attributes are the project's own key/value store
     def unfurl_type
       type = custom_attributes.find_by(key: 'unfurl_type')
 
@@ -311,6 +295,5 @@ module OC
 
       type&.value
     end
-    # rubocop: enable CodeReuse/ActiveRecord
   end
 end

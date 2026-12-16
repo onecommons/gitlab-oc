@@ -25,11 +25,9 @@ module OC
 
     # The signup flow creates the user's own dashboard, so the oldest one they
     # own is it.
-    # rubocop: disable CodeReuse/ActiveRecord -- reordering the finder's own relation
     def own_dashboard
       @own_dashboard ||= dashboards.reorder(:created_at).find { |project| project.owner == self }
     end
-    # rubocop: enable CodeReuse/ActiveRecord
 
     def active_dashboard
       @active_dashboard ||= own_dashboard
