@@ -83,7 +83,7 @@ An upgrade to a new GitLab version has to redo the following:
 - **`# OC Change` markers**: Review every marker against the new upstream code.
 - **Overrides**: The `static` stage of the spec workflow runs `rake lint:static_verification`. It catches an `override` whose upstream method is gone, which is usually the first thing an upgrade breaks. The `upstream` stage runs the upstream specs that cover files the fork edits.
 - **CNG**: Create an `oc-X-Y` branch from upstream CNG's matching tag plus our CNG commits, and point the `CNG_REF` repository variable at it. CNG's `master` targets newer GitLab and breaks components such as kas on 19.3, so each GitLab minor version needs its own branch. The 19.3 branch is `oc-19-3`, which is upstream CNG's `v19.3.7` tag plus our commits.
-- **GDK CI image**: Rebuild it with `gh workflow run gdk-image.yml`. It also rebuilds weekly on Sundays from the default branch. Use `-f ref=` to pick another fork ref.
+- **GDK CI image**: Rebuild it with `gh workflow run gdk-image.yml`. It also rebuilds weekly on Sundays from the default branch. Use `-f ref=` to pick another fork ref. To test an upgrade branch before it reaches `main`, build it under its own tag, `gh workflow run gdk-image.yml --ref <branch> -f tag=X.Y`, and run the specs on it with `gh workflow run spec.yml --ref <branch> -f gdk_image=ghcr.io/onecommons/gitlab-oc/gdk:X.Y`.
 - **`.ai/oc.md`**: Update it. It describes the specifics of the current version.
 
 ## Planned: stable branches

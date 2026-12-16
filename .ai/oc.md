@@ -949,7 +949,9 @@ CI is GitHub Actions on [`onecommons/gitlab-oc`](https://github.com/onecommons/g
   stubs apply.
 - **`gdk-image.yml`** builds `ghcr.io/onecommons/gitlab-oc/gdk` weekly
   (Sundays) and on demand, from the branch it runs on (or `-f ref=`).
-  `-f rebuild_base=false` reuses `gdk:base`. The base is GDK's own
+  `-f rebuild_base=false` reuses `gdk:base`; the weekly build always does.
+  `-f tag=X` pushes `gdk:X` on its own `gdk:base-X`, leaving `latest` and
+  `base` to the default branch. The base is GDK's own
   GDK-in-a-Box recipe with its install script swapped for
   `oc/support/ci/install-config-gdk.sh`, so no layer holds GitLab EE code (the
   repo is public). `oc/support/ci/Dockerfile` then layers on:

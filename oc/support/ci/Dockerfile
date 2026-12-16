@@ -43,7 +43,8 @@ RUN eval "$(~/.local/bin/mise activate bash)" \
 RUN eval "$(~/.local/bin/mise activate bash)" \
     && cd gitlab \
     && git fetch --depth=1 origin "${OC_REF}" \
-    && git checkout -B "${OC_REF}" FETCH_HEAD
+    && git checkout -B "${OC_REF}" FETCH_HEAD \
+    && mise install
 
 # The base installed the gems, so bundle install mostly no-ops; it skipped the
 # Node modules (see install-config-gdk.sh), and with them the JS translations
