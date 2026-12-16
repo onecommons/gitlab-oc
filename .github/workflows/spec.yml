@@ -167,7 +167,7 @@ jobs:
       # The list is derived from the `# OC Change` markers, so it follows the
       # edits. Quarantined examples are skipped as in upstream CI.
       #
-      # heavy: four files that are most of half an hour, because the fork edits
+      # heavy: three files that are most of half an hour, because the fork edits
       # big upstream classes. Nightly rather than per-push, so a regression in
       # them surfaces within a day instead of holding up every merge.
       - name: Run ${{ matrix.stage }}

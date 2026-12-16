@@ -6,7 +6,7 @@
 #
 #   ruby oc/scripts/upstream_specs.rb            # the spec_helper ones
 #   ruby oc/scripts/upstream_specs.rb --fast     # the fast_spec_helper ones
-#   ruby oc/scripts/upstream_specs.rb --heavy    # the four that dominate the clock
+#   ruby oc/scripts/upstream_specs.rb --heavy    # the three that dominate the clock
 #   ruby oc/scripts/upstream_specs.rb --unmapped # edited files with no spec
 #
 # The two groups run separately: a fast_spec_helper spec boots no Rails and
@@ -33,7 +33,7 @@ ALSO = {
   'spec/mailers/emails/projects_spec.rb' => 'notify/inactive_project_deletion_* copy'
 }.freeze
 
-# Four files are ~70% of the wall clock, because the fork edits big upstream
+# Three files are most of the wall clock, because the fork edits big upstream
 # classes and their specs are sized to match: the whole list is 8,000 examples
 # and half an hour, without them it is a few minutes. They run on a schedule
 # rather than on every push. notify_spec is deliberately not here -- it is
@@ -43,7 +43,6 @@ HEAVY = %w[
   spec/models/project_spec.rb
   spec/models/repository_spec.rb
   spec/policies/project_policy_spec.rb
-  spec/requests/api/projects_spec.rb
 ].freeze
 
 MARKED_DIRS = %w[app lib config db spec].freeze
