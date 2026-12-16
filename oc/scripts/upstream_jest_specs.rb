@@ -16,6 +16,7 @@ EXTENSIONS = %w[js vue].freeze
 # them too, so the spec's own test imports are followed.
 FIXTURE_IMPORT = %r{from 'test_fixtures/}
 TEST_IMPORT = %r{from '(jest|ee_jest|helpers)/([^']+)'}
+RELATIVE_IMPORT = %r{from '(\.\.?/[^']+)'}
 TEST_ROOTS = {
   'jest' => 'spec/frontend',
   'ee_jest' => 'ee/spec/frontend',
@@ -29,8 +30,10 @@ def needs_fixtures?(path, seen = {})
   source = File.read(path)
   return true if source.match?(FIXTURE_IMPORT)
 
-  source.scan(TEST_IMPORT).any? do |root, rest|
-    base = File.join(TEST_ROOTS.fetch(root), rest)
+  aliased = source.scan(TEST_IMPORT).map { |root, rest| File.join(TEST_ROOTS.fetch(root), rest) }
+  relative = source.scan(RELATIVE_IMPORT).map { |(rest)| File.join(File.dirname(path), rest) }
+
+  (aliased + relative).any? do |base|
     imported = ["#{base}.js", File.join(base, 'index.js'), base].find { |p| File.file?(p) }
     imported && needs_fixtures?(imported, seen)
   end
