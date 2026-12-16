@@ -39,6 +39,9 @@ name: e2e
           cypress/e2e/blueprints/aws__minecraft__minecraft.cy.js,cypress/e2e/00_visitor/route_smoke.cy.js,cypress/e2e/00_visitor/light_mode.cy.js,cypress/e2e/00_visitor/visit_cloudchart.cy.js,cypress/e2e/deployments/smorgasbord.cy.js
   workflow_dispatch:
     inputs:
+      gdk_image:
+        required: false
+        default: ghcr.io/onecommons/gitlab-oc/gdk:latest
       unfurl_gui_ref:
         required: true
       ref:
