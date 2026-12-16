@@ -34,13 +34,14 @@ module OC
       safe_format(message, brand: brand_title, link_to: generate_link(url, url))
     end
 
+    # As upstream since 19.5: safe_format would escape the name in the text email.
     def instance_access_request_text(user, format: nil)
-      safe_format(
-        _('%{username} has asked for a %{brand} account on your instance %{host}:'),
-        username: sanitize_name(user.name),
-        brand: brand_title,
-        host: gitlab_host_link(format)
-      )
+      message = _('%{username} has asked for a %{brand} account on your instance %{host}:')
+      values = { username: sanitize_name(user.name), brand: brand_title, host: gitlab_host_link(format) }
+
+      return Kernel.format(message, values) unless format == :html
+
+      safe_format(message, values)
     end
   end
 end
