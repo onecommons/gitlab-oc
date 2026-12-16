@@ -49,23 +49,58 @@
 }
 
 // 15.11 restyled the default navigation theme (theme_indigo.scss) with the
-// brand teal; 19.3's default theme is ui-neutral and reads these neutrals.
-:root.ui-neutral,
-:root.aura-tinted-themes.ui-neutral {
+// brand teal; the default theme is ui-neutral and reads these neutrals.
+:root.ui-neutral {
   --gl-color-neutral-10: #f6fdfc;
   --gl-color-neutral-50: #{$uf-bg-light};
   --gl-color-neutral-100: #d6efec;
 }
 
-// The chrome's colour does not come from those neutrals. 19.3 leaves the
-// topbar and sidebar transparent and paints the body with a gradient built in
-// `page_theme_background.scss` from `--super-sidebar-theme-color`, which
-// `framework/super_sidebar.scss` defaults to `--gl-color-neutral-500` -- grey.
-// The gradient takes the hue and forces its own saturation and lightness
-// (`hsla(from … h 25 93)`), so handing it the brand teal yields the pale mint
-// the fork has always had rather than a saturated bar.
-:root {
-  --super-sidebar-theme-color: #{$uf-primary-teal};
+// The mint chrome is 19.3's body gradient (page_theme_background.scss, gone in
+// 19.7) fed the brand teal: it keeps the hue but forces its own saturation and
+// lightness, so the teal comes out pale mint under the transparent bars.
+.page-with-panels {
+  --oc-theme-color: #{$uf-primary-teal};
+
+  &:not(.gl-dark) {
+    --_shade-1: hsla(from var(--oc-theme-color) h 25 93 / 95%);
+    --_shade-2: hsl(from var(--oc-theme-color) calc(h + 10) calc(s + 20) l);
+    --_shade-3: hsl(from var(--oc-theme-color) h calc(s + 10) l);
+    --_shade-4: hsla(from var(--oc-theme-color) calc(h + 20) calc(s + 20) l / 40%);
+
+    body {
+      background:
+        radial-gradient(circle at top, rgba(255, 255, 255, 0.6), transparent 40vw),
+        linear-gradient(var(--_shade-1), var(--_shade-1)),
+        radial-gradient(farthest-side at 50% 0%, var(--_shade-3), transparent 50vw),
+        radial-gradient(farthest-side at 50% 0%, var(--_shade-2), transparent 70vw),
+        linear-gradient(-10deg, var(--_shade-4), transparent 70%),
+        var(--gl-background-color-default);
+      background-color: var(--gl-application-chrome-background-color);
+    }
+
+    body.\!gl-bg-default {
+      background: var(--gl-background-color-default);
+    }
+  }
+
+  &.gl-dark {
+    --_shade-1: hsla(from var(--gl-background-color-default) h s l / 75%);
+    --_shade-2: hsl(from var(--oc-theme-color) h 15 20);
+    --_shade-3: hsla(from var(--oc-theme-color) calc(h + 30) s l / 70%);
+    --_shade-4: hsla(from var(--oc-theme-color) h s l / 100%);
+    --_shade-5: hsla(from var(--oc-theme-color) h s l / 55%);
+
+    body {
+      background:
+        linear-gradient(var(--_shade-1), var(--_shade-1)),
+        radial-gradient(farthest-side at 50% 0%, var(--_shade-4), transparent 50vw),
+        radial-gradient(farthest-side at 50% 0%, var(--_shade-3), transparent 65vw),
+        linear-gradient(-10deg, var(--_shade-5), transparent),
+        var(--_shade-2);
+      background-color: var(--gl-application-chrome-background-color);
+    }
+  }
 }
 
 // #665 global font increase
@@ -672,7 +707,7 @@ release. */
 
   .super-sidebar {
     margin-left: 0;
-    background-color: var(--body-background-color);
+    background-color: var(--gl-application-chrome-background-color);
   }
 
   &:not(.super-sidebar-has-css-transitions-blocked) .super-sidebar {
