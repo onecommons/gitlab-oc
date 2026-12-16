@@ -58,6 +58,11 @@ module Lint
       return if linter.fixup? || linter.merge? || linter.revert? || linter.suggestion?
 
       linter.lint
+      # OC Change: gitlab-dangerfiles 4.16 accepts a lowercase description after `type(scope):`
+      if commit.message.match?(/\A[a-z]+(\([^)]*\))?!?: [a-z]/)
+        linter.add_problem(:subject_starts_with_lowercase, linter.class.subject_description)
+      end
+
       linter if linter.failed?
     end
 
