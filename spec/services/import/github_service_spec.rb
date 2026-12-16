@@ -44,6 +44,9 @@ RSpec.describe Import::GithubService, feature_category: :importers do
     allow(client).to receive_message_chain(:octokit, :repo).and_return({})
     allow(client).to receive_message_chain(:octokit, :hooks).and_return([])
     allow(client).to receive_message_chain(:octokit, :create_hook)
+    # The webhook looks the repository up through the client's rate check,
+    # which since 19.5 compares the limit; upstream's stub leaves it nil.
+    allow(client).to receive(:requests_limit).and_return(5000)
 
     allow(client).to receive_message_chain(:octokit, :rate_limit, :limit)
     allow(client).to receive_message_chain(:octokit, :rate_limit, :remaining).and_return(100)
@@ -325,7 +328,8 @@ RSpec.describe Import::GithubService, feature_category: :importers do
     it 'stores only the access token for a personal access token' do
       result = github_importer.execute(access_params, :github)
 
-      expect(result[:project].import_data.credentials.keys).to contain_exactly(:user, :password)
+      # OC Change -- the fork's mirroring stores its webhook secret alongside
+      expect(result[:project].import_data.credentials.keys).to contain_exactly(:user, :password, :webhook_token)
     end
 
     context 'with a stored user credential' do

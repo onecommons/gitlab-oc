@@ -1174,7 +1174,7 @@ RSpec.describe Projects::CreateService, '#execute', feature_category: :groups_an
     end
 
     context 'when creating from a built-in template' do
-      let(:opts) { super().merge(template_name: 'rails') }
+      let(:opts) { super().merge(template_name: Gitlab::ProjectTemplate.all.first.name) } # OC Change
 
       it_behaves_like 'rejects the object format'
 
