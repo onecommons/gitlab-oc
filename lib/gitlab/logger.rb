@@ -37,9 +37,10 @@ module Gitlab
     end
 
     # @note OC Change: rotate at Rails' log_file_size, as development.log does.
-    #   Set in development and test only, so production logs are unchanged.
+    #   Set in development and test only, so production logs are unchanged. Outside
+    #   the app (fast specs, scripts) Rails is a stub with no application.
     def self.rotation
-      size = Rails.application.config.log_file_size
+      size = Rails.application.config.log_file_size if Rails.respond_to?(:application)
       size ? [1, size] : []
     end
 
