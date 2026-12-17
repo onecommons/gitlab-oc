@@ -38,7 +38,6 @@ jobs:
       pipeline_id: ${{ steps.trigger.outputs.pipeline_id }}
     env:
       RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
-      CNG_REF: ${{ vars.CNG_REF || 'master' }}
       CNG_RUNNER_TAG: cng-github
       MIRROR_URL: https://gitlab.com/onecommons/gitlab-foss.git
 
@@ -126,9 +125,18 @@ jobs:
         run: |
           set -euo pipefail
 
+          # Each GitLab minor version builds on its own CNG branch.
+          version=$(tr -d '\r\n' < VERSION)
+          if [[ ! "$version" =~ ^([0-9]+)\.([0-9]+)\. ]]; then
+            echo "::error::VERSION is $version, not MAJOR.MINOR.PATCH"
+            exit 1
+          fi
+          cng_ref="oc-${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
+          echo "CNG branch: $cng_ref"
+
           args=(
             --form-string "token=$CNG_TRIGGER_TOKEN"
-            --form-string "ref=$CNG_REF"
+            --form-string "ref=$cng_ref"
             --form-string 'variables[PIPELINE_TYPE]=CE_TAG_BUILD_PIPELINE'
             --form-string 'variables[CE_PIPELINE]=true'
             --form-string 'variables[EE_PIPELINE]='

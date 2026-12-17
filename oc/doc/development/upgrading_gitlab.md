@@ -82,7 +82,7 @@ An upgrade to a new GitLab version has to redo the following:
 
 - **`# OC Change` markers**: Review every marker against the new upstream code.
 - **Overrides**: The `static` stage of the spec workflow runs `rake lint:static_verification`. It catches an `override` whose upstream method is gone, which is usually the first thing an upgrade breaks. The `upstream` stage runs the upstream specs that cover files the fork edits.
-- **CNG**: Create an `oc-X-Y` branch from upstream CNG's matching tag plus our CNG commits, and point the `CNG_REF` repository variable at it. CNG's `master` targets newer GitLab and breaks components such as kas on 19.3, so each GitLab minor version needs its own branch. The 19.3 branch is `oc-19-3`, which is upstream CNG's `v19.3.7` tag plus our commits.
+- **CNG**: Create an `oc-X-Y` branch from upstream CNG's matching tag plus our CNG commits. `cng-release.yml` builds each release on the branch for the minor version in its `VERSION` file. CNG's `master` targets newer GitLab and breaks components such as kas on older versions, so each GitLab minor version needs its own branch. The 19.7 branch is `oc-19-7`, which is upstream CNG's `v19.7.0` tag plus our commits. Releases from 19.3 run their own copy of the workflow, which uses the branch the `CNG_REF` repository variable names, `oc-19-3`. Delete the variable once 19.3 is no longer released.
 - **GDK CI image**: Rebuild it with `gh workflow run gdk-image.yml`. It also rebuilds weekly on Sundays from the default branch. Use `-f ref=` to pick another fork ref. To test an upgrade branch before it reaches `main`, build it under its own tag, `gh workflow run gdk-image.yml --ref <branch> -f tag=X.Y`, and run the specs on it with `gh workflow run spec.yml --ref <branch> -f gdk_image=ghcr.io/onecommons/gitlab-oc/gdk:X.Y`.
 - **`.ai/oc.md`**: Update it. It describes the specifics of the current version.
 
@@ -149,14 +149,14 @@ The commit must already be on GitHub's `main`. `--force` releases a commit that 
 
 The script creates an annotated tag and pushes it to the mirror first, then to GitHub. The mirror goes first because the GitHub workflow checks that the mirror has the tag before it starts anything.
 
-The tag push to GitHub starts `.github/workflows/cng-release.yml`. The workflow triggers a pipeline on `onecommons/CNG` at `CNG_REF` and hosts runner jobs for it. The images are tagged with the release tag, and also with `latest` unless you used `--no-latest`.
+The tag push to GitHub starts `.github/workflows/cng-release.yml`. The workflow triggers a pipeline on the `onecommons/CNG` branch for the release's version, such as `oc-19-7` for 19.7.0, and hosts runner jobs for it. The images are tagged with the release tag, and also with `latest` unless you used `--no-latest`.
 
 `--no-latest` is recorded as `Latest: false` in the tag message. Use it for a release that isn't the newest, such as a backport.
 
-To rerun the workflow by hand for an existing tag:
+To rerun the workflow by hand for an existing tag, run the tag's own copy of it. Without `--ref`, `main`'s copy runs, which may belong to another version:
 
 ```shell
-gh workflow run cng-release.yml -f tag=<tag>
+gh workflow run cng-release.yml --ref <tag> -f tag=<tag>
 ```
 
 Add `-f latest=true` or `-f latest=false` to override the tag's setting. By default the workflow follows the tag.
