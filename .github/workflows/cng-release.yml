@@ -159,13 +159,15 @@ jobs:
             --form-string "variables[HIGH_CAPACITY_RUNNER_TAG]=$CNG_RUNNER_TAG"
           )
 
+          # Not OpenBao: CNG pins its own, which can be ahead of GitLab's file
+          # (19.7.0: v2.7.3-gitlab1 against v2.6.2-gitlab2), and CNG's build
+          # needs its pin.
           for name in \
             GITALY_SERVER_VERSION \
             GITLAB_SHELL_VERSION \
             GITLAB_PAGES_VERSION \
             GITLAB_KAS_VERSION \
-            GITLAB_ELASTICSEARCH_INDEXER_VERSION \
-            GITLAB_OPENBAO_VERSION
+            GITLAB_ELASTICSEARCH_INDEXER_VERSION
           do
             version=$(tr -d '\r\n' < "$name")
             test -n "$version"
