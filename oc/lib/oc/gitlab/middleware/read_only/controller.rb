@@ -12,12 +12,21 @@ module OC
             'oauth/tokens' => %w[create]
           }.freeze
 
+          # gitlab-shell commands that write. Upstream lets the whole internal API through.
+          OC_SHELL_WRITE_ROUTES = %w[internal/personal_access_token internal/two_factor_recovery_codes].freeze
+
           private
 
           # Signing in stays open in maintenance mode, by password, OAuth token or SSO.
           override :allowlisted_routes
           def allowlisted_routes
+            return false if oc_shell_write_route?
+
             super || oc_sign_in_route?
+          end
+
+          def oc_shell_write_route?
+            internal_route? && request_path.end_with?(*OC_SHELL_WRITE_ROUTES)
           end
 
           def oc_sign_in_route?

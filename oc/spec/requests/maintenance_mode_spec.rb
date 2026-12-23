@@ -90,5 +90,41 @@ RSpec.describe 'Maintenance mode', :with_current_organization, feature_category:
 
       expect(response.body).to include('You are on a read-only GitLab instance.')
     end
+
+    context 'with GitLab Shell' do
+      include APIInternalBaseHelpers
+
+      let_it_be(:key) { create(:key, user: user) }
+      let_it_be(:project) { create(:project, :small_repo, developers: user) }
+
+      def shell_post(path, params)
+        post api("/internal/#{path}"), params: { key_id: key.id, **params },
+          headers: gitlab_shell_internal_api_request_header, as: :json
+      end
+
+      it 'lets a user fetch but not push' do
+        pull(key, project)
+        expect(json_response['status']).to be(true)
+
+        push(key, project)
+        expect(json_response['status']).to be(false)
+        expect(json_response['message']).to eq("You can't push code to a read-only GitLab instance.")
+      end
+
+      it 'refuses the gitlab-shell commands that write' do
+        expect { shell_post('personal_access_token', name: 'blocked', scopes: ['read_api']) }
+          .not_to change { PersonalAccessToken.count }
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to match(/read-only instance/)
+
+        shell_post('two_factor_recovery_codes', {})
+        expect(response).to have_gitlab_http_status(:forbidden)
+        expect(json_response['message']).to match(/read-only instance/)
+
+        stub_application_setting(maintenance_mode: false)
+        expect { shell_post('personal_access_token', name: 'allowed', scopes: ['read_api']) }
+          .to change { PersonalAccessToken.count }.by(1)
+      end
+    end
   end
 end
