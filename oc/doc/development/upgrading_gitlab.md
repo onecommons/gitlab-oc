@@ -115,6 +115,42 @@ Production's database still has to pass through upstream's required upgrade stop
 
 Both checks are under "Migrations and new tables" in [`.ai/oc.md`](https://github.com/onecommons/gitlab-oc/blob/main/.ai/oc.md#migrations-and-new-tables). The upgrade from 19.3 to 19.7 is the first to work this way.
 
+## Maintenance mode
+
+Maintenance mode makes the instance read-only. Pages, clones and fetches keep working, and users can still sign in, but these are refused:
+
+- Web, REST and GraphQL writes.
+- Pushes over HTTPS and SSH.
+- The GitLab Shell `personal_access_token` and `2fa_recovery_codes` commands.
+
+Every page shows a read-only banner, and SSO sign-in creates no new accounts. Migrations and batched background migrations still run. A few Sidekiq jobs, such as Git garbage collection, skip their work.
+
+It is the `maintenance_mode` application setting, which only EE shows in the **Admin** area. Set it from the toolbox pod, and set it to `false` to end it:
+
+```shell
+gitlab-rails runner 'ApplicationSetting.current.update!(maintenance_mode: true)'
+```
+
+Running pods notice within a minute (`application_settings_cache_seconds`). The setting is stored in the database, so pods that start later are read-only from their first request, in any fork release since `19.3.10-26-12-11a`. Upstream's own images ignore it.
+
+### Keeping the site up during an upgrade
+
+> [!note]
+> This procedure has not been rehearsed yet.
+
+To leave the site up for browsing during an upgrade, instead of closing it:
+
+1. Turn maintenance mode on while the old release is running.
+1. Deploy the new release. The old pods serve read-only until the new ones are ready, and the new ones start read-only.
+1. Check the new release, then turn maintenance mode off.
+
+Upstream's images for a [required stop](#skipping-minor-versions) ignore the setting, so close the site while they run. After the stop, the old release can be deployed again, still read-only, until the new one is ready. Upstream doesn't support old code on a newer schema, so check its pages on staging first, and run neither its Sidekiq nor its migrations job.
+
+Two safeguards:
+
+- `PGOPTIONS=-c default_transaction_read_only=on` in the old release's webservice and toolbox `extraEnv` makes PostgreSQL refuse their writes too, from the first connection. It needs a direct connection, because PgBouncer rejects the option. Turn maintenance mode off from a toolbox that doesn't have it.
+- The chart's upgrade check compares the new chart with the previous deploy. Chart 10.7.0 requires chart 10.5 and GitLab 19.5. If an older chart was deployed in between, set `upgradeCheck.enabled: false` for the next deploy.
+
 ## Releases
 
 Run the release script from the repository root:
