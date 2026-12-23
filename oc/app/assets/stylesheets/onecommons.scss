@@ -140,8 +140,9 @@ body {
   border: 1px solid #acacac !important;
 }
 
-// #49 spacing for the fork, deployments and star buttons and the project image
-.project-repo-buttons {
+// #49 spacing for the deployments and star buttons and the project image in
+// oc-pages' header; upstream's own buttons share the class but not the layout
+.project-home-panel .project-repo-buttons {
   @media (max-width: map-get($grid-breakpoints, md)) {
     margin-top: 1.5rem !important;
   }
@@ -597,11 +598,13 @@ body {
   }
 }
 
-// The brand bar above the sign-in and sign-up pages. Upstream sizes the page
-// body's content wrapper at the full viewport height, so the bar has to come
-// off that or the footer it pins to the bottom falls past the fold.
-.login-page > .gl-h-full {
-  height: calc(100% - 64px);
+// 19.7 always shows upstream's bloom artwork on the sign-in pages
+:root.html-devise-layout body {
+  background-color: var(--gl-background-color-default);
+
+  &::before {
+    content: none;
+  }
 }
 
 .navbar-empty {
