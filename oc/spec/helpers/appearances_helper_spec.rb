@@ -9,6 +9,25 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
     end
   end
 
+  describe 'the PWA manifest' do
+    it 'names the fork' do
+      allow(helper).to receive(:current_appearance).and_return(nil)
+
+      expect(helper.appearance_pwa_name).to eq('Unfurl Cloud')
+      expect(helper.appearance_pwa_short_name).to eq('Unfurl Cloud')
+      expect(helper.appearance_pwa_description).not_to include('GitLab')
+    end
+
+    it 'keeps what an admin has set' do
+      appearance = build_stubbed(:appearance, pwa_name: 'Name', pwa_short_name: 'Short', pwa_description: 'About')
+      allow(helper).to receive(:current_appearance).and_return(appearance)
+
+      expect(helper.appearance_pwa_name).to eq('Name')
+      expect(helper.appearance_pwa_short_name).to eq('Short')
+      expect(helper.appearance_pwa_description).to eq('About')
+    end
+  end
+
   describe '#brand_image_path' do
     context 'with no custom appearance' do
       before do

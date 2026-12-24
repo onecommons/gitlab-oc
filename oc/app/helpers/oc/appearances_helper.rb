@@ -6,6 +6,18 @@ module OC
       ::OC::BRAND_TITLE
     end
 
+    def appearance_pwa_name
+      current_appearance&.pwa_name.presence || brand_title
+    end
+
+    def appearance_pwa_short_name
+      current_appearance&.pwa_short_name.presence || brand_title
+    end
+
+    def appearance_pwa_description
+      current_appearance&.pwa_description.presence || _('The maker space for a better Internet.')
+    end
+
     # The sign-in page's left column. 19.3 renders one only when the instance
     # has an appearance description, and drops to a single centred column
     # otherwise, which is what left the fork's sign-in page unbranded beside

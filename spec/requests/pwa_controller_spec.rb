@@ -17,12 +17,10 @@ RSpec.describe PwaController, feature_category: :navigation do
 
     context 'with default appearance' do
       it_behaves_like 'text values', {}, {
-        'name' => 'GitLab',
-        'short_name' => 'GitLab',
-        'description' => 'The complete DevOps platform. ' \
-          'One application with endless possibilities. ' \
-          'Organizations rely on GitLab’s source code management, ' \
-          'CI/CD, security, and more to deliver software rapidly.'
+        # OC Change: the factory's title, then the fork's description
+        'name' => 'GitLab Community Edition',
+        'short_name' => 'GitLab Community Edition',
+        'description' => 'The maker space for a better Internet.'
       }
     end
 
