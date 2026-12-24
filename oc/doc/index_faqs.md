@@ -4,7 +4,7 @@
 
 **Reducing Cloud Lock-In.** 
 
-Unfurl Cloud makes it easy to deploy to different cloud providers and 3rd party services using your own cloud accounts. With Unfurl Cloud you can easily migrate between self-hosted instances and commerical SaaS services (for example you can use Unfurl Cloud to deploy a self-managed MongoDB instance and then migrate to MongoDB's Atlas service). And all your configuration is stored in git so you aren't locked-in to Unfurl Cloud either!<br>
+Unfurl Cloud makes it easy to deploy to different cloud providers and 3rd party services using your own cloud accounts. With Unfurl Cloud you can easily migrate between self-hosted instances and commercial SaaS services (for example you can use Unfurl Cloud to deploy a self-managed MongoDB instance and then migrate to MongoDB's Atlas service). And all your configuration is stored in git so you aren't locked-in to Unfurl Cloud either!<br>
 
 **Deploy Popular Software — Fast.** 
 

@@ -11,7 +11,7 @@ title: Getting Started with Unfurl Cloud on Google Cloud Platform
 
 ### Deploy your first application with Unfurl Cloud
 
-Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to quickly and easily deploy it with your cloud provider. Our technology integrates with poplar DevOps tools like Ansible and Terraform, and provides version control for your configurations and deployments so that you can review, recreate, and alter them as needed.
+Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to quickly and easily deploy it with your cloud provider. Our technology integrates with popular DevOps tools like Ansible and Terraform, and provides version control for your configurations and deployments so that you can review, recreate, and alter them as needed.
 
 This guide will walk through deploying [Ghost](https://ghost.org/) onto Google Cloud Platform (GCP) using Unfurl Cloud.
 
