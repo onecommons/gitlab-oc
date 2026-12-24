@@ -68,6 +68,8 @@ module OC
     def header_message
       return super if current_appearance&.show_header?
       return super unless respond_to?(:devise_controller?) && devise_controller?
+      # Set by the layouts that render the bar themselves.
+      return super if @with_header # rubocop:disable Rails/HelperInstanceVariable -- the layouts expose it no other way
 
       render 'layouts/header/empty'
     end

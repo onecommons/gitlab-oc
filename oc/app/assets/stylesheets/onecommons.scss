@@ -607,7 +607,15 @@ body {
   }
 }
 
+// Upstream centres fixed-width content in the panel, which on a wide window
+// leaves it well to the right of the breadcrumbs above it.
+.panel-content-inner .container-limited {
+  margin-left: 0;
+}
+
 .navbar-empty {
+  // Sticky, and otherwise painted under the form's positioned inputs.
+  z-index: 10;
   display: flex;
   align-items: center;
   justify-content: center;
