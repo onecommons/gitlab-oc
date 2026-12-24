@@ -9,4 +9,7 @@
       = image_tag('illustrations/onecommons-logo.svg', alt: 'OneCommons', lazy: false, class: 'oc-logo-light')
       = image_tag('illustrations/onecommons-logo-white.svg', alt: '', lazy: false,
         aria: { hidden: true }, class: 'oc-logo-dark')
+  .gl-flex.gl-justify-center.gl-gap-5.gl-pb-5
+    = link_to _('Terms'), static_terms_path
+    = link_to _('Privacy'), static_privacypolicy_path
 = footer_message

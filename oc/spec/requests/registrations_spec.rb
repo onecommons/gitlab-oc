@@ -27,6 +27,13 @@ RSpec.describe 'Signing up', :with_current_organization, feature_category: :syst
     expect(response.body).to include('js-oc-invite-code')
   end
 
+  it 'describes the fork and links its terms and privacy policy' do
+    get new_user_registration_path
+
+    expect(response.body).not_to include('Join GitLab today')
+    expect(response.body).to include('href="/terms"', 'href="/privacypolicy"')
+  end
+
   it 'asks for a first name only' do
     post user_registration_path, params: { user: attributes.merge(last_name: '') }
 
