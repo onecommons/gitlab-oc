@@ -16,8 +16,12 @@
 # column -- and referencing either raises before anything after it applies.
 admin = User.admins.first # not User.first: lowest id is not necessarily an admin
 
+# Where / sends signed-out visitors: production's to the marketing site, any
+# other instance's to its own sign-in page.
+home_page_url = ::Gitlab.config.gitlab.host == 'unfurl.cloud' ? 'https://www.unfurl.cloud/' : ''
+
 ::ApplicationSettings::UpdateService
-  .new(ApplicationSetting.current_without_cache, admin, { home_page_url: '' })
+  .new(ApplicationSetting.current_without_cache, admin, { home_page_url: home_page_url })
   .execute
 
 ApplicationSetting.current_without_cache.update!(

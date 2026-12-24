@@ -251,7 +251,9 @@ Two `rails runner` scripts configure an instance:
   `bin/rails runner oc/support/ci/instance_settings.rb`.
 
 Change a setting in these files rather than in the blueprint, so every
-instance is configured the same way.
+instance is configured the same way. The exception is `home_page_url`, which the
+first script sets by host: signed-out visitors to `unfurl.cloud` go to
+`www.unfurl.cloud`, and those to any other instance to its sign-in page.
 
 A GDK needs four instance CI variables. Production sets the first two
 from its own blueprint. Mark those **protected**: every reader here goes through
