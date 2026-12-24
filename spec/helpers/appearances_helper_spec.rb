@@ -113,8 +113,7 @@ RSpec.describe AppearancesHelper, feature_category: :navigation do
     it 'returns the default value' do
       allow(Appearance).to receive(:current).and_return(build_stubbed(:appearance))
 
-      # OC Change
-      expect(helper.appearance_pwa_description).to eq('The maker space for a better Internet.')
+      expect(helper.appearance_pwa_description).to include('The complete DevOps platform.')
     end
 
     it 'returns the customized value' do
