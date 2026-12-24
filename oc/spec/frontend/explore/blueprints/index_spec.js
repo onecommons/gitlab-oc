@@ -7,15 +7,17 @@ import * as Sentry from '~/sentry/sentry_browser_wrapper';
 import ExploreBlueprintsApp from 'oc/explore/blueprints/components/app.vue';
 import BlueprintsListItem from 'oc/explore/blueprints/components/blueprints_list_item.vue';
 import { createRouter, seedInitialBlueprints } from 'oc/explore/blueprints';
-import { VERIFIED_TAB } from 'oc/explore/blueprints/constants';
-// The variables OC::Projects::ExploreBlueprintsCache fetches the page with.
-import variables from '../../../../app/graphql/queries/explore_blueprints_initial_variables.json';
+import { EXPLORE_BLUEPRINTS_TABS, VERIFIED_TAB } from 'oc/explore/blueprints/constants';
+// The variables OC::Projects::ExploreBlueprintsCache fetches the pages with.
+import initialVariables from '../../../../app/graphql/queries/explore_blueprints_initial_variables.json';
 
 Vue.use(VueApollo);
 
-describe('Explore blueprints embedded first page', () => {
+describe('Explore blueprints embedded first pages', () => {
   let wrapper;
   let handler;
+
+  const tabs = Object.keys(initialVariables);
 
   const data = {
     projects: {
@@ -49,15 +51,21 @@ describe('Explore blueprints embedded first page', () => {
     },
   };
 
-  const createComponent = async (initialData) => {
+  const embedded = () =>
+    JSON.stringify(Object.values(initialVariables).map((variables) => ({ variables, data })));
+
+  const createComponent = async (initialData, tab = 'verified') => {
     handler = jest.fn().mockResolvedValue({ data });
     const apolloProvider = createMockApollo([[VERIFIED_TAB.query, handler]]);
 
     seedInitialBlueprints(apolloProvider.defaultClient, initialData);
 
+    const router = createRouter('/explore/blueprints');
+    await router.push({ name: tab });
+
     wrapper = mountExtended(ExploreBlueprintsApp, {
       apolloProvider,
-      router: createRouter('/explore/blueprints'),
+      router,
       propsData: { initialSort: 'created_desc' },
     });
     await waitForPromises();
@@ -65,22 +73,24 @@ describe('Explore blueprints embedded first page', () => {
 
   const findTiles = () => wrapper.findAllComponents(BlueprintsListItem);
 
+  it('has a page for every tab', () => {
+    expect(tabs).toEqual(EXPLORE_BLUEPRINTS_TABS.map(({ value }) => value));
+  });
+
   // Fails if TabView's first request stops matching the cached page's
   // variables: the tab would then fall back to requesting it.
-  it('draws the Verified tab without a request', async () => {
-    await createComponent(JSON.stringify({ variables, data }));
+  it.each(tabs)('draws the %s tab without a request', async (tab) => {
+    await createComponent(embedded(), tab);
 
     expect(handler).not.toHaveBeenCalled();
     expect(findTiles()).toHaveLength(1);
   });
 
   describe('when no first page is embedded', () => {
-    beforeEach(async () => {
-      await createComponent(undefined);
-    });
+    it.each(tabs)('requests the %s tab with the same variables', async (tab) => {
+      await createComponent(undefined, tab);
 
-    it('requests the page with the same variables', () => {
-      expect(handler).toHaveBeenCalledWith(expect.objectContaining(variables));
+      expect(handler).toHaveBeenCalledWith(expect.objectContaining(initialVariables[tab]));
       expect(findTiles()).toHaveLength(1);
     });
   });

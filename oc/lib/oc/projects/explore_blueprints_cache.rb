@@ -2,14 +2,14 @@
 
 module OC
   module Projects
-    # OC Change -- the Verified tab's first page as an anonymous visitor sees
-    # it, embedded in /explore/blueprints so the tab draws without waiting on
-    # GraphQL. RefreshExploreBlueprintsCacheWorker rewrites it; the page only
+    # OC Change -- each tab's first page as an anonymous visitor sees it,
+    # embedded in /explore/blueprints so the tabs draw without a GraphQL
+    # request. RefreshExploreBlueprintsCacheWorker rewrites it; the page only
     # reads it, so a miss leaves the page as it would be without the cache.
     module ExploreBlueprintsCache
       QUERY = File.read(Rails.root.join('oc/app/graphql/queries/explore_blueprints.query.graphql'))
 
-      # What TabView requests for the Verified tab with nothing in the URL.
+      # What TabView requests for each tab with nothing in the URL.
       # Apollo keys its cache on them, so the null cursors must stay null
       # rather than absent. The jest spec reads this file to check them.
       VARIABLES = ::Gitlab::Json::SafeParser.parse(
@@ -26,17 +26,19 @@ module OC
         Rails.cache.read(CACHE_KEY)
       end
 
-      # Runs with no user, so the result holds only public blueprints and can
+      # Runs with no user, so the pages hold only public blueprints and can
       # be shown to every anonymous visitor.
       def self.refresh
-        result = GitlabSchema.execute(QUERY, variables: VARIABLES, context: { current_user: nil }).to_h
-        return false if result['errors'].present? || result['data'].nil?
+        results = VARIABLES.values.map do |variables|
+          GitlabSchema.execute(QUERY, variables: variables, context: { current_user: nil }).to_h
+        end
+        return false if results.any? { |result| result['errors'].present? || result['data'].nil? }
 
-        Rails.cache.write(
-          CACHE_KEY,
-          ::Gitlab::Json.dump({ variables: VARIABLES, data: result['data'] }),
-          expires_in: EXPIRES_IN
-        )
+        pages = VARIABLES.values.zip(results).map do |variables, result|
+          { variables: variables, data: result['data'] }
+        end
+
+        Rails.cache.write(CACHE_KEY, ::Gitlab::Json.dump(pages), expires_in: EXPIRES_IN)
       end
     end
   end

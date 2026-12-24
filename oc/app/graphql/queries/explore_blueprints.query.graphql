@@ -1,7 +1,7 @@
 # @feature_category: groups_and_projects
 #
 # Shared with OC::Projects::ExploreBlueprintsCache, which runs it on the
-# server and embeds the result for anonymous visitors. So it imports no
+# server and embeds the results for anonymous visitors. So it imports no
 # fragments, and names __typename everywhere: Apollo can't store the result
 # without it.
 query ocExploreBlueprints(

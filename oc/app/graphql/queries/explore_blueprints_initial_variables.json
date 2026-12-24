@@ -1,10 +1,30 @@
 {
-  "first": 20,
-  "after": null,
-  "last": null,
-  "before": null,
-  "sort": "created_desc",
-  "search": "",
-  "unfurlType": "BLUEPRINT",
-  "namespacePath": "onecommons/blueprints"
+  "verified": {
+    "first": 20,
+    "after": null,
+    "last": null,
+    "before": null,
+    "sort": "created_desc",
+    "search": "",
+    "unfurlType": "BLUEPRINT",
+    "namespacePath": "onecommons/blueprints"
+  },
+  "starred": {
+    "first": 20,
+    "after": null,
+    "last": null,
+    "before": null,
+    "sort": "stars_desc",
+    "search": "",
+    "unfurlType": "BLUEPRINT"
+  },
+  "all": {
+    "first": 20,
+    "after": null,
+    "last": null,
+    "before": null,
+    "sort": "created_desc",
+    "search": "",
+    "unfurlType": "BLUEPRINT"
+  }
 }
