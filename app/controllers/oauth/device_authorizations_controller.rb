@@ -71,3 +71,5 @@ module Oauth
     end
   end
 end
+
+Oauth::DeviceAuthorizationsController.prepend_mod # OC Change

@@ -39,6 +39,9 @@
       = f.label :scopes
       = render 'shared/tokens/scopes_form', prefix: 'authn_oauth_application', token: application, scopes: @scopes, f: f
 
+  -# OC Change
+  = render 'shared/doorkeeper/applications/oc_access_policy', f: f, application: application, group_rules: true
+
   .settings-sticky-footer.gl-flex.gl-gap-3
     = f.submit _('Save application'), pajamas_button: true, data: { testid: 'save-application-button' }
     = link_button_to _('Cancel'), admin_applications_path

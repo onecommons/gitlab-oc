@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "Access rules of an OAuth application, in the format of a Tyk API definition's config_data",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "auth_project": { "type": "integer", "minimum": 1 },
+    "auth_project_access": { "$ref": "#/definitions/project_access" },
+    "auth_group": { "type": "integer", "minimum": 1 },
+    "auth_group_access": { "$ref": "#/definitions/group_access" },
+    "auth_access": { "$ref": "#/definitions/account_access" }
+  },
+  "dependencies": {
+    "auth_project_access": ["auth_project"],
+    "auth_group_access": ["auth_group"]
+  },
+  "definitions": {
+    "project_level": {
+      "type": "string",
+      "enum": ["public", "minimal", "guest", "reporter", "developer", "maintainer", "owner"]
+    },
+    "account_level": {
+      "type": "string",
+      "enum": ["external", "normal", "admin"]
+    },
+    "project_access": {
+      "anyOf": [
+        { "$ref": "#/definitions/project_level" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["read"],
+          "properties": {
+            "read": { "$ref": "#/definitions/project_level" },
+            "write": { "$ref": "#/definitions/project_level" }
+          }
+        }
+      ]
+    },
+    "group_access": { "$ref": "#/definitions/project_access" },
+    "account_access": {
+      "anyOf": [
+        { "$ref": "#/definitions/account_level" },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["read"],
+          "properties": {
+            "read": { "$ref": "#/definitions/account_level" },
+            "write": { "$ref": "#/definitions/account_level" }
+          }
+        }
+      ]
+    }
+  }
+}

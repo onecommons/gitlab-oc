@@ -1,0 +1,2289 @@
+{
+  "description": "Shared access-check cases for check.py, go/check.go and the gitlab-oc OAuth application access policy. Each case describes GitLab state (the caller, project acme/app with id 1, group acme with id 2) and the rules (auth_* params); every engine builds its own fake from it. 'user' null means a guest. 'access' is the caller's effective access level (10 guest, 20 reporter, 30 developer, 40 maintainer, 50 owner), absent if not a member. 'engines' limits a case to the listed engines (default: all of python, go, ruby); cases differ where the engines deliberately disagree. 'authtype' is checked by the plugins only. Instead of 'rules', a case may give 'query' (request query parameters) and 'config' (the API definition's config_data); the plugins then build the rules with their real merge function, where only the auth_* query keys count and config_data wins. 'url' (path and raw query) replaces 'query' where the path or the exact query matters; the API's listen path is /services/app.",
+  "cases": [
+    {
+      "name": "no rules allow a guest",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "rules": {},
+      "allowed": true,
+      "authtype": "public"
+    },
+    {
+      "name": "guest can use a public project with public access",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "public"
+    },
+    {
+      "name": "guest cannot see an internal project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": false
+    },
+    {
+      "name": "guest fails a membership rule on a public project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "guest fails an account rule",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "rules": {
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "no rules allow a user",
+      "user": {},
+      "rules": {},
+      "allowed": true,
+      "authtype": "public"
+    },
+    {
+      "name": "public project with public access",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "public"
+    },
+    {
+      "name": "non-member can see an internal project",
+      "user": {},
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "non-member cannot see a private project",
+      "user": {},
+      "project": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": false
+    },
+    {
+      "name": "guest member can see a private project",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "maintainer passes a developer rule",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "non-member of a public project fails a developer rule",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "a missing access level means owner: maintainer fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_project": "acme/app"
+      },
+      "allowed": false
+    },
+    {
+      "name": "a missing access level means owner: owner passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 50
+      },
+      "rules": {
+        "auth_project": "acme/app"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "minimal rule is met by a guest member",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "minimal"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "a missing project denies",
+      "user": {},
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "an access level without a project denies",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 50
+      },
+      "rules": {
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "an unknown access level denies",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 50
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "superuser"
+      },
+      "allowed": false
+    },
+    {
+      "name": "non-member fails a group rule",
+      "user": {},
+      "group": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "guest"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project and group rules must both pass",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "group": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer",
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project and group rules both passing",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer",
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "read level applies to GET",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": {
+          "read": "reporter",
+          "write": "maintainer"
+        }
+      },
+      "method": "GET",
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "write level applies to POST",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": {
+          "read": "reporter",
+          "write": "maintainer"
+        }
+      },
+      "method": "POST",
+      "allowed": false
+    },
+    {
+      "name": "external user cannot see an internal project",
+      "user": {
+        "external": true
+      },
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": false
+    },
+    {
+      "name": "admin non-member fails a membership rule",
+      "user": {
+        "admin": true
+      },
+      "project": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "plugins: admin can see any project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {
+        "admin": true
+      },
+      "project": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "policy: admin gets no implicit project visibility",
+      "engines": [
+        "ruby"
+      ],
+      "user": {
+        "admin": true
+      },
+      "project": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": false
+    },
+    {
+      "name": "policy: a blocked member is denied",
+      "engines": [
+        "ruby"
+      ],
+      "user": {
+        "state": "blocked"
+      },
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project guest rule: member at guest passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "guest"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project guest rule: non-member fails",
+      "user": {},
+      "project": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "guest"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project reporter rule: member at reporter passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project reporter rule: member at guest fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "reporter"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project developer rule: member at developer passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project developer rule: member at reporter fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project maintainer rule: member at maintainer passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "maintainer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project maintainer rule: member at developer fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "maintainer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project owner rule: member at owner passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 50
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "owner"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project owner rule: member at maintainer fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "owner"
+      },
+      "allowed": false
+    },
+    {
+      "name": "group guest rule: member at guest passes",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "guest"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group guest rule: non-member fails",
+      "user": {},
+      "group": {
+        "visibility": "private"
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "guest"
+      },
+      "allowed": false
+    },
+    {
+      "name": "group reporter rule: member at reporter passes",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group reporter rule: member at guest fails",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": false
+    },
+    {
+      "name": "group developer rule: member at developer passes",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "developer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group developer rule: member at reporter fails",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "group maintainer rule: member at maintainer passes",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "maintainer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group maintainer rule: member at developer fails",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "maintainer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "group owner rule: member at owner passes",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 50
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "owner"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group owner rule: member at maintainer fails",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "owner"
+      },
+      "allowed": false
+    },
+    {
+      "name": "external account, external rule",
+      "user": {
+        "external": true
+      },
+      "rules": {
+        "auth_access": "external"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "external account, normal rule",
+      "user": {
+        "external": true
+      },
+      "rules": {
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "external account, admin rule",
+      "user": {
+        "external": true
+      },
+      "rules": {
+        "auth_access": "admin"
+      },
+      "allowed": false
+    },
+    {
+      "name": "normal account, external rule",
+      "user": {},
+      "rules": {
+        "auth_access": "external"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "normal account, normal rule",
+      "user": {},
+      "rules": {
+        "auth_access": "normal"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "normal account, admin rule",
+      "user": {},
+      "rules": {
+        "auth_access": "admin"
+      },
+      "allowed": false
+    },
+    {
+      "name": "admin account, external rule",
+      "user": {
+        "admin": true
+      },
+      "rules": {
+        "auth_access": "external"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "admin account, normal rule",
+      "user": {
+        "admin": true
+      },
+      "rules": {
+        "auth_access": "normal"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "admin account, admin rule",
+      "user": {
+        "admin": true
+      },
+      "rules": {
+        "auth_access": "admin"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "an unknown account level denies",
+      "user": {
+        "admin": true
+      },
+      "rules": {
+        "auth_access": "superuser"
+      },
+      "allowed": false
+    },
+    {
+      "name": "blocked user fails a normal account rule",
+      "user": {
+        "state": "blocked"
+      },
+      "rules": {
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "project by numeric id",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "rules": {
+        "auth_project": 1,
+        "auth_project_access": "developer"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "project by numeric id with public access",
+      "user": {},
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": 1,
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "group by numeric id",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_group": 2,
+        "auth_group_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "request names a project: member at the requested level passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "config": {},
+      "allowed": true,
+      "authtype": "private",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request names a project: member below the requested level fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer"
+      },
+      "config": {},
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request names a project the user isn't a member of",
+      "user": {},
+      "project": {
+        "visibility": "private"
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "guest"
+      },
+      "config": {},
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request names a group the user isn't a member of",
+      "user": {},
+      "group": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_group": "acme",
+        "auth_group_access": "guest"
+      },
+      "config": {},
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request names a project without a level: owner required",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {},
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "config sets the level, request picks the project: maintainer passes",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {
+        "auth_project_access": "maintainer"
+      },
+      "allowed": true,
+      "authtype": "private",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "config sets the level, request picks the project: developer fails",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {
+        "auth_project_access": "maintainer"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request can't lower the config's access level",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "guest"
+      },
+      "config": {
+        "auth_project_access": "maintainer"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request can't replace the config's project",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {
+        "auth_project": "acme/other",
+        "auth_project_access": "developer"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "request can't relax the config's account rule",
+      "user": {
+        "external": true
+      },
+      "query": {
+        "auth_access": "external"
+      },
+      "config": {
+        "auth_access": "normal"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "query keys other than auth_* are ignored",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 30
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "developer",
+        "ttl": "1",
+        "user_rate": "1000"
+      },
+      "config": {},
+      "allowed": true,
+      "authtype": "private",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: guest reads /cloudmap",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: signed-in user reads /cloudmap",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: guest reads /cloudmap/facets",
+      "url": "/services/app/cloudmap/facets",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: signed-in user reads /cloudmap/facets",
+      "user": {},
+      "url": "/services/app/cloudmap/facets",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: guest reads /cloudmap/graph",
+      "url": "/services/app/cloudmap/graph",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: signed-in user reads /cloudmap/graph",
+      "user": {},
+      "url": "/services/app/cloudmap/graph",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: guest reads /version",
+      "url": "/services/app/version",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: signed-in user reads /version",
+      "user": {},
+      "url": "/services/app/version",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: guest reads /health",
+      "url": "/services/app/health",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: signed-in user reads /health",
+      "user": {},
+      "url": "/services/app/health",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: other query parameters are fine",
+      "url": "/services/app/cloudmap?kind=repositories&key=a%2Fb",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: HEAD",
+      "url": "/services/app/cloudmap",
+      "method": "HEAD",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: listen path with a trailing slash",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app/",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: POST is denied",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "method": "POST",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: PUT is denied",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "method": "PUT",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: DELETE is denied",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "method": "DELETE",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: OPTIONS is denied",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "method": "OPTIONS",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: unlisted path is denied",
+      "url": "/services/app/export",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: path below a listed one is denied",
+      "url": "/services/app/cloudmap/analyze",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: path starting with a listed one is denied",
+      "url": "/services/app/cloudmapx",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: trailing slash is denied",
+      "url": "/services/app/cloudmap/",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: double slash is denied",
+      "url": "/services/app//cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: inner double slash is denied",
+      "url": "/services/app/cloudmap//facets",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: dot segments is denied",
+      "url": "/services/app/export/../cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: dot segments after a listed path is denied",
+      "url": "/services/app/cloudmap/../export",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: encoded dot segments is denied",
+      "url": "/services/app/cloudmap/%2e%2e/export",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: encoded letter is denied",
+      "url": "/services/app/cloudm%61p",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: encoded slash is denied",
+      "url": "/services/app/cloudmap%2Ffacets",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: listed path as a suffix is denied",
+      "url": "/services/app/export/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: path parameters is denied",
+      "url": "/services/app/cloudmap;x=1",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: different case is denied",
+      "url": "/services/app/Cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: path outside the listen path is denied",
+      "url": "/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: path glued to the listen path is denied",
+      "url": "/services/appcloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: blank auth_project is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project=",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: auth_project without a value is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: repeated auth_project, first blank is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project=&auth_project=acme/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: private project is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project=acme/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: encoded auth_project key is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth%5Fproject=acme/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: auth_project the gateway can't parse is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project=acme/app%zz",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: auth_project after a semicolon is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?a=1;auth_project=acme/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: auth_project before a semicolon is denied",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap?auth_project=acme/app;a=1",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: a named public project is still checked",
+      "project": {
+        "visibility": "public"
+      },
+      "url": "/services/app/cloudmap?auth_project=acme/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: a project in the config is still required",
+      "project": {
+        "visibility": "private"
+      },
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ],
+        "auth_project": "acme/app"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: setting in the query is ignored",
+      "url": "/services/app/cloudmap?no_project_paths=/cloudmap&no_project_path=/cloudmap&listen_path=/services/app",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: setting absent",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: empty list",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": []
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: a string instead of a list is ignored",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": "/cloudmap"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: entries without a leading slash are ignored",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "cloudmap",
+          "",
+          null
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: other rules still apply to guests",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ],
+        "auth_access": "normal"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: other rules make access private",
+      "user": {},
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ],
+        "auth_access": "normal"
+      },
+      "allowed": true,
+      "authtype": "private",
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: a group rule still applies",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 10
+      },
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "listen_path": "/services/app",
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ],
+        "auth_group": "acme",
+        "auth_group_access": "developer"
+      },
+      "allowed": false,
+      "engines": [
+        "python",
+        "go"
+      ]
+    },
+    {
+      "name": "no_project_paths: Python needs listen_path",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": false,
+      "engines": [
+        "python"
+      ]
+    },
+    {
+      "name": "no_project_paths: Go takes the listen path from the API definition",
+      "url": "/services/app/cloudmap",
+      "config": {
+        "auth_project_access": {
+          "read": "public",
+          "write": "developer"
+        },
+        "no_project_paths": [
+          "/cloudmap",
+          "/cloudmap/facets",
+          "/cloudmap/graph",
+          "/version",
+          "/health"
+        ]
+      },
+      "allowed": true,
+      "authtype": "public",
+      "engines": [
+        "go"
+      ]
+    }
+  ]
+}

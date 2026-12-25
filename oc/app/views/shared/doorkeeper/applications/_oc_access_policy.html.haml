@@ -1,0 +1,33 @@
+-# locals: f, application, group_rules
+- policy = application.oc_access_policy || application.build_oc_access_policy
+- levels = [[s_('OAuthApplication|Guest'), 'guest'], [s_('OAuthApplication|Reporter'), 'reporter'], [s_('OAuthApplication|Developer'), 'developer'], [s_('OAuthApplication|Maintainer'), 'maintainer'], [s_('OAuthApplication|Owner'), 'owner']]
+- accounts = [[s_('OAuthApplication|External'), 'external'], [s_('OAuthApplication|Regular'), 'normal'], [s_('OAuthApplication|Administrator'), 'admin']]
+
+%fieldset.form-group{ data: { testid: 'oc-access-policy' } }
+  %legend.gl-text-base.gl-font-bold.gl-border-0.gl-mb-2= s_('OAuthApplication|Who can sign in')
+  %p.gl-text-subtle
+    = s_('OAuthApplication|Users who do not meet every rule are sent back to the application with an access_denied error. Leave the fields empty to let everyone in.')
+    = link_to s_('OAuthApplication|Learn more.'), help_page_path('integration/oauth_access_policy.md')
+
+  = f.fields_for :oc_access_policy, policy, include_id: false do |policy_form|
+    .form-group
+      = policy_form.label :auth_project, s_('OAuthApplication|Members of project'), class: 'label-bold'
+      = policy_form.text_field :auth_project, class: 'form-control gl-form-input', placeholder: 'group/project'
+    .form-group
+      = policy_form.label :auth_project_access, s_('OAuthApplication|Minimum project role'), class: 'label-bold'
+      = policy_form.select :auth_project_access, options_for_select([[s_('OAuthApplication|Anyone who can see the project'), 'public']] + levels, policy.auth_project_access || (policy.rules.key?('auth_project') ? 'owner' : 'developer')), {}, class: 'form-control gl-form-select'
+    - if group_rules
+      .form-group
+        = policy_form.label :auth_group, s_('OAuthApplication|Members of group'), class: 'label-bold'
+        = policy_form.text_field :auth_group, class: 'form-control gl-form-input', placeholder: 'group/subgroup'
+      .form-group
+        = policy_form.label :auth_group_access, s_('OAuthApplication|Minimum group role'), class: 'label-bold'
+        = policy_form.select :auth_group_access, options_for_select(levels, policy.auth_group_access || (policy.rules.key?('auth_group') ? 'owner' : 'developer')), {}, class: 'form-control gl-form-select'
+    .form-group
+      = policy_form.label :auth_access, s_('OAuthApplication|Account type'), class: 'label-bold'
+      = policy_form.select :auth_access, options_for_select([[s_('OAuthApplication|Any'), '']] + accounts, policy.auth_access), {}, class: 'form-control gl-form-select'
+    .form-group
+      = policy_form.label :access_token_ttl, s_('OAuthApplication|Access token lifetime (seconds)'), class: 'label-bold'
+      = policy_form.number_field :access_token_ttl, min: 300, max: 7200, class: 'form-control gl-form-input'
+      %span.form-text.gl-text-subtle
+        = s_('OAuthApplication|The rules are applied again when the application refreshes a token, so a shorter lifetime removes access sooner. The instance setting is the maximum.')

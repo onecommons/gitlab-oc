@@ -27076,6 +27076,25 @@ CREATE SEQUENCE oc_environment_providers_id_seq
 
 ALTER SEQUENCE oc_environment_providers_id_seq OWNED BY oc_environment_providers.id;
 
+CREATE TABLE oc_oauth_application_access_policies (
+    id bigint NOT NULL,
+    oauth_application_id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    access_token_ttl integer,
+    rules jsonb DEFAULT '{}'::jsonb NOT NULL
+);
+
+CREATE SEQUENCE oc_oauth_application_access_policies_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oc_oauth_application_access_policies_id_seq OWNED BY oc_oauth_application_access_policies.id;
+
 CREATE TABLE oc_replicated_work_items (
     id bigint NOT NULL,
     project_id bigint NOT NULL,
@@ -39325,6 +39344,8 @@ ALTER TABLE ONLY oc_cloudmap_events ALTER COLUMN id SET DEFAULT nextval('oc_clou
 
 ALTER TABLE ONLY oc_environment_providers ALTER COLUMN id SET DEFAULT nextval('oc_environment_providers_id_seq'::regclass);
 
+ALTER TABLE ONLY oc_oauth_application_access_policies ALTER COLUMN id SET DEFAULT nextval('oc_oauth_application_access_policies_id_seq'::regclass);
+
 ALTER TABLE ONLY oc_replicated_work_items ALTER COLUMN id SET DEFAULT nextval('oc_replicated_work_items_id_seq'::regclass);
 
 ALTER TABLE ONLY oc_unfurl_git_tokens ALTER COLUMN id SET DEFAULT nextval('oc_unfurl_git_tokens_id_seq'::regclass);
@@ -43246,6 +43267,9 @@ ALTER TABLE ONLY oc_cloudmap_events
 
 ALTER TABLE ONLY oc_environment_providers
     ADD CONSTRAINT oc_environment_providers_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oc_oauth_application_access_policies
+    ADD CONSTRAINT oc_oauth_application_access_policies_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oc_replicated_work_items
     ADD CONSTRAINT oc_replicated_work_items_pkey PRIMARY KEY (id);
@@ -51762,6 +51786,10 @@ CREATE INDEX index_oc_cloudmap_events_on_project_id ON oc_cloudmap_events USING 
 CREATE UNIQUE INDEX index_oc_environment_providers_on_environment_id ON oc_environment_providers USING btree (environment_id);
 
 CREATE INDEX index_oc_environment_providers_on_project_id ON oc_environment_providers USING btree (project_id);
+
+CREATE UNIQUE INDEX index_oc_oauth_app_access_policies_on_oauth_application_id ON oc_oauth_application_access_policies USING btree (oauth_application_id);
+
+CREATE INDEX index_oc_oauth_app_access_policies_on_organization_id ON oc_oauth_application_access_policies USING btree (organization_id);
 
 CREATE UNIQUE INDEX index_oc_replicated_work_items_on_issue_id ON oc_replicated_work_items USING btree (issue_id) WHERE (issue_id IS NOT NULL);
 
@@ -63722,8 +63750,14 @@ ALTER TABLE ONLY analytics_dashboards_pointers
 ALTER TABLE ONLY ci_builds_runner_session
     ADD CONSTRAINT fk_rails_70707857d3_p FOREIGN KEY (partition_id, build_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
 
+ALTER TABLE ONLY oc_oauth_application_access_policies
+    ADD CONSTRAINT fk_rails_70809f4723 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY list_user_preferences
     ADD CONSTRAINT fk_rails_70b2ef5ce2 FOREIGN KEY (list_id) REFERENCES lists(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oc_oauth_application_access_policies
+    ADD CONSTRAINT fk_rails_7145793453 FOREIGN KEY (oauth_application_id) REFERENCES oauth_applications(id) ON DELETE CASCADE;
 
 ALTER TABLE issue_search_data
     ADD CONSTRAINT fk_rails_7149dd9eee FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;

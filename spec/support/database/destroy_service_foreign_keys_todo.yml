@@ -738,6 +738,8 @@ oauth_applications:
 - oauth_application_granular_scopes.application_id
 - oauth_consent_grants.application_id
 - oauth_device_grants.application_id
+# OC Change -- cascade-only delete is intended: a policy means nothing without its application
+- oc_oauth_application_access_policies.oauth_application_id
 operations_feature_flags:
 - operations_feature_flags_issues.feature_flag_id
 - operations_strategies.feature_flag_id
@@ -830,6 +832,7 @@ organizations:
 - oauth_consent_grants.organization_id
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
+- oc_oauth_application_access_policies.organization_id # OC Change -- cascade: sharding key
 - organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
 - organization_detail_upload_states.organization_id

@@ -99,3 +99,5 @@ module OauthApplications
     }
   end
 end
+
+OauthApplications.prepend_mod # OC Change

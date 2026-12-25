@@ -197,3 +197,5 @@ module Authn
     end
   end
 end
+
+Authn::OauthApplication.prepend_mod # OC Change

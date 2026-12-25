@@ -34,6 +34,9 @@
     .form-group
       #js-oauth-application-granular-scopes{ data: picker_data }
 
+  -# OC Change
+  = render 'shared/doorkeeper/applications/oc_access_policy', f: f, application: @application, group_rules: @group.present?
+
   .gl-mt-3
     = f.submit _('Save application'), pajamas_button: true
     - if show_cancel_button
