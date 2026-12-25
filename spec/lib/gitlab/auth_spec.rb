@@ -78,7 +78,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         api read_api read_repository write_repository read_registry write_registry
         read_observability write_observability create_runner manage_runner k8s_proxy ai_features
         self_rotate
-      ]
+      ] + [:oc_access_check] # OC Change
     end
 
     it 'contains for group all resource bot scopes' do
@@ -88,7 +88,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
         api read_api read_repository write_repository read_registry write_registry
         read_observability write_observability create_runner manage_runner k8s_proxy ai_features
         self_rotate read_virtual_registry write_virtual_registry
-      ]
+      ] + [:oc_access_check] # OC Change
     end
 
     it 'contains for unsupported type no scopes' do
@@ -140,7 +140,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
           expect(subject.available_scopes_for(group)).to match_array %i[
             api read_api read_repository write_repository read_registry write_registry create_runner manage_runner
             k8s_proxy ai_features self_rotate read_virtual_registry write_virtual_registry
-          ]
+          ] + [:oc_access_check] # OC Change
         end
 
         it 'contains for project all resource bot scopes without observability scopes' do
@@ -152,7 +152,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
           expect(subject.available_scopes_for(project)).to match_array %i[
             api read_api read_repository write_repository read_registry write_registry create_runner manage_runner
             k8s_proxy ai_features self_rotate
-          ]
+          ] + [:oc_access_check] # OC Change
         end
       end
 
@@ -173,7 +173,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
             api read_api read_repository write_repository read_registry write_registry
             read_observability write_observability create_runner manage_runner k8s_proxy ai_features
             self_rotate read_virtual_registry write_virtual_registry
-          ]
+          ] + [:oc_access_check] # OC Change
         end
 
         it 'contains for admin user all non-default scopes with ADMIN access and without observability scopes' do
@@ -190,7 +190,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
             api read_api read_repository write_repository read_registry write_registry
             read_observability write_observability create_runner manage_runner k8s_proxy ai_features
             self_rotate
-          ]
+          ] + [:oc_access_check] # OC Change
         end
 
         it 'contains for other group all resource bot scopes without observability scopes' do
@@ -203,7 +203,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
             api read_api read_repository write_repository read_registry write_registry
             create_runner manage_runner k8s_proxy ai_features
             self_rotate read_virtual_registry write_virtual_registry
-          ]
+          ] + [:oc_access_check] # OC Change
         end
 
         it 'contains for other project all resource bot scopes without observability scopes' do
@@ -216,7 +216,7 @@ RSpec.describe Gitlab::Auth, :use_clean_rails_memory_store_caching, feature_cate
           expect(subject.available_scopes_for(other_project)).to match_array %i[
             api read_api read_repository write_repository read_registry write_registry
             create_runner manage_runner k8s_proxy ai_features self_rotate
-          ]
+          ] + [:oc_access_check] # OC Change
         end
       end
     end

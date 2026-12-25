@@ -92,6 +92,7 @@ module Gitlab
     # If the scope is not present in this list, it won't appear in the UI.
     UI_SCOPES_ORDERED_BY_PERMISSION = [
       READ_SERVICE_PING_SCOPE,
+      :oc_access_check, # OC Change
       READ_USER_SCOPE,
       READ_REPOSITORY_SCOPE,
       READ_OBSERVABILITY_SCOPE,

@@ -94,9 +94,7 @@ module OC
           def group_passes?
             return unless rules.key?('auth_group') || rules.key?('auth_group_access')
 
-            meets?('auth_group_access') do
-              group&.max_member_access_for_user(user, only_concrete_membership: true)
-            end
+            meets?('auth_group_access') { group && group_access }
           end
 
           def meets?(key)
@@ -108,6 +106,10 @@ module OC
 
           def project_access
             project.team.max_member_access_for_user(user, only_concrete_membership: true)
+          end
+
+          def group_access
+            group.max_member_access_for_user(user, only_concrete_membership: true)
           end
 
           def project

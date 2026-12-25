@@ -3,6 +3,9 @@
 module OC
   module Gitlab
     module Auth
+      # Lets a project or group access token ask OC::API::AccessCheck about users
+      ACCESS_CHECK_SCOPE = :oc_access_check
+
       # No `override` here, deliberately. Upstream prepends this module twice --
       # once inside `class << self` (lib/gitlab/auth.rb:115) and once at the
       # bottom of the file -- so it lands in both ancestries while the method
@@ -16,6 +19,19 @@ module OC
       # build_push_code, which is not the same ability.
       def build_authentication_abilities
         super + [:push_code]
+      end
+
+      def all_available_scopes
+        super + [ACCESS_CHECK_SCOPE]
+      end
+
+      def resource_bot_scopes
+        super + [ACCESS_CHECK_SCOPE]
+      end
+
+      # OAuth applications cannot ask for it. Upstream derives these from all_available_scopes.
+      def optional_scopes
+        super - [ACCESS_CHECK_SCOPE]
       end
     end
   end

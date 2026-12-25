@@ -1,0 +1,6 @@
+en:
+  doorkeeper:
+    group_access_token_scope_desc:
+      oc_access_check: Grants permission to check whether a user meets access rules that name this group, or projects and groups in it. For API gateways.
+    project_access_token_scope_desc:
+      oc_access_check: Grants permission to check whether a user meets access rules that name this project. For API gateways.

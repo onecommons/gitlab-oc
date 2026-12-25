@@ -8,6 +8,7 @@ module OC
       prepended do
         mount ::API::UnfurlAccessToken
         mount OC::API::ProjectMirror
+        mount OC::API::AccessCheck
       end
     end
   end

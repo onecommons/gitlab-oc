@@ -20,4 +20,14 @@ RSpec.describe Gitlab::Auth, feature_category: :system_access do
       expect(abilities).not_to include(:api)
     end
   end
+
+  describe 'the oc_access_check scope' do
+    it 'is for project and group access tokens only' do
+      expect(described_class.available_scopes_for(build_stubbed(:group))).to include(:oc_access_check)
+      expect(described_class.available_scopes_for(build_stubbed(:project))).to include(:oc_access_check)
+      expect(described_class.available_scopes_for(build_stubbed(:admin))).not_to include(:oc_access_check)
+      expect(described_class.optional_scopes).not_to include(:oc_access_check)
+      expect(Doorkeeper.configuration.scopes.to_a).not_to include('oc_access_check')
+    end
+  end
 end
