@@ -33,7 +33,7 @@ module OC
       # oc-pages' share-resource-toggle reads this off gon, not off the mount
       # point's dataset. Set here rather than in add_gon_variables so an
       # instance CI variable is not handed to every page on the instance.
-      gon.openCloudPublish = open_cloud_publish_request
+      gon.set_variable('openCloudPublish', open_cloud_publish_request)
 
       # Every dashboard view is one page as far as the bundler is concerned,
       # whichever controller and action rendered it. _head.html.haml passes
@@ -84,7 +84,8 @@ module OC
       ::Markup::RenderingService.new(
         readme.data,
         file_name: readme.name,
-        context: { project: project, text_source: :blob, requested_path: readme.path },
+        context: { project: project, text_source: :blob, requested_path: readme.path,
+                   cache_key: ['oc_readme', project.id, readme.id, readme.commit_id, readme.path] },
         postprocess_context: { current_user: current_user, ref: project.default_branch,
                                requested_path: readme.path }
       ).execute

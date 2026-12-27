@@ -33,6 +33,16 @@ RSpec.describe 'Project blueprint overview', feature_category: :source_code_mana
       expect(mount_point['data-readme']).not_to eq(project.repository.readme.data)
     end
 
+    it 'renders an unchanged README once', :use_clean_rails_memory_store_caching do
+      get project_overview_path(project)
+      readme = mount_point['data-readme']
+
+      expect(Banzai::Renderer).not_to receive(:cacheless_render)
+      get project_overview_path(project)
+
+      expect(mount_point['data-readme']).to eq(readme)
+    end
+
     # oc-pages reads this img's src, so a lazy-loaded one -- which never resolves
     # inside a hidden element -- leaves the page's hero empty.
     it 'gives a project with no avatar the Unfurl placeholder, not an identicon' do
@@ -104,7 +114,7 @@ RSpec.describe 'Project blueprint overview', feature_category: :source_code_mana
     it 'asks for the overview bundle rather than the landing page one' do
       get project_path(blueprint)
 
-      scripts = Nokogiri::HTML(response.body).css('script[src]').map { |tag| tag['src'] }
+      scripts = Nokogiri::HTML(response.body).css('script[src]').pluck('src')
 
       expect(scripts).to include(a_string_matching(%r{pages\.projects\.overview}))
       expect(scripts).not_to include(a_string_matching(%r{pages\.projects\.show}))
