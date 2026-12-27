@@ -22,6 +22,30 @@ RSpec.describe 'Help pages from oc/doc', feature_category: :source_code_manageme
       expect(response.body).to include('work-items-sync')
     end
 
+    it 'shows breadcrumbs only on a page that names its parent', :aggregate_failures do
+      get help_page_path('integration/oauth_access_policy.md')
+
+      breadcrumbs = Nokogiri::HTML(response.body).at_css('#js-vue-page-breadcrumbs')['data-breadcrumbs-json']
+      expect(Gitlab::Json::SafeParser.parse(breadcrumbs).pluck('text', 'href')).to eq([
+        ['Help', help_path],
+        ['OAuth applications', help_page_path('integration/oauth_provider.md')],
+        ['Control who can sign in to your application', help_page_path('integration/oauth_access_policy.md')]
+      ])
+
+      get help_page_path('user/project/work_items_sync.md')
+
+      expect(response.body).not_to include('js-vue-page-breadcrumbs')
+    end
+
+    it 'marks an Unfurl Cloud note on an upstream page', :aggregate_failures do
+      get help_page_path('integration/oauth_provider.md')
+
+      callout = Nokogiri::HTML(response.body).at_css('.markdown-alert.oc-callout')
+      expect(callout.at_css('.markdown-alert-title').text.strip).to eq('Unfurl Cloud')
+      expect(callout.at_css('.markdown-alert-title img')['src']).to include('favicon')
+      expect(callout.at_css('a')['href']).to include('oauth_access_policy.md')
+    end
+
     it 'serves the fork help landing page, with its guides and contact footer' do
       get help_path
 

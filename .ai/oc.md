@@ -504,6 +504,11 @@ belong at `oc/doc/img/...` and need no code to be served.
 - **That title cannot contain a colon.** The regex takes the rest of the line
   verbatim rather than parsing YAML, so a quoted scalar renders its quotes and
   an unquoted YAML scalar cannot hold `: `.
+- **Call out what only the fork has on an upstream page with
+  `> [!note] Unfurl Cloud`**, under an `<!-- OC Change -->` comment. `/help` adds
+  the fork's icon to any alert with that title.
+- **A page shows breadcrumbs only if its front matter names a `parent:`** with
+  a `text:` and a `path:`; the help sidebar covers the rest.
 - **The `gitlab-docs-change` and `gitlab-docs-review` skills** (from
   gitlab-org/ai/skills) fit this tree with these differences: the target is
   `oc/doc`, and an `oc/doc` page at a `doc/` path replaces upstream's there;

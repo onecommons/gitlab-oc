@@ -1,0 +1,11 @@
+-# OC Change -- upstream's view, plus the fork's callouts, and breadcrumbs for
+-# pages that name a parent
+- if (parent = oc_help_page_parent(@path))
+  - add_to_breadcrumbs parent['text'], help_page_path(parent['path'])
+  -# Before page_title, which would set its own
+  - breadcrumb_title @markdown[/\A# (.+)$/, 1]
+- page_title @path.split("/").reverse.map(&:humanize)
+- @content_class = "limit-container-width" unless fluid_layout
+
+.md.gl-text-lg.gl-mt-3
+  = oc_help_callouts(markdown(@markdown))

@@ -13,7 +13,8 @@
     primary_button_options: button_options)  do |c|
 
     - c.with_description do
-      = s_('AdminArea|Manage applications for your instance that can use GitLab as an OAuth provider.')
+      -# OC Change
+      = safe_format(s_('AdminArea|Manage applications for your instance that can use %{brand} as an %{docs_link_start}OAuth provider%{docs_link_end}.'), tag_pair(link_to('', help_page_path('integration/oauth_provider.md'), target: '_blank', rel: 'noopener noreferrer'), :docs_link_start, :docs_link_end), brand: brand_title)
 
 - else
   = render ::Layouts::CrudComponent.new(s_('AdminArea|Instance OAuth applications'),
@@ -23,7 +24,8 @@
     - c.with_description do
       - docs_link_path = help_page_path('integration/oauth_provider.md')
       - docs_link_start = '<a href="%{url}" target="_blank" rel="noopener noreferrer nofollow">'.html_safe % { url: docs_link_path }
-      = s_('AdminArea|Manage applications for your instance that can use GitLab as an %{docs_link_start}OAuth provider%{docs_link_end}.').html_safe % { docs_link_start: docs_link_start, docs_link_end: '</a>'.html_safe }
+      -# OC Change
+      = s_('AdminArea|Manage applications for your instance that can use %{brand} as an %{docs_link_start}OAuth provider%{docs_link_end}.').html_safe % { brand: brand_title, docs_link_start: docs_link_start, docs_link_end: '</a>'.html_safe }
     - c.with_actions do
       = render Pajamas::ButtonComponent.new(size: :small, href: button_link, button_options: button_options) do
         = button_text

@@ -31,6 +31,16 @@ After adding an OAuth 2 application to an instance, you can use OAuth 2 to:
 - After an application is created, external services can manage access tokens using the
   [OAuth 2 API](../api/oauth2.md).
 
+<!-- OC Change -->
+<!-- rumdl-disable MD057 -->
+
+> [!note] Unfurl Cloud
+> On Unfurl Cloud, you can also choose who can sign in to your application, by
+> project, group, role, or account type. For more information, see
+> [control who can sign in to your application](oauth_access_policy.md).
+
+<!-- rumdl-enable MD057 -->
+
 ## Create a user-owned application
 
 To create a new application for your user:

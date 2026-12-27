@@ -3,11 +3,13 @@
 = render ::Layouts::SettingsSectionComponent.new(page_title,
   options: { class: 'gl-mt-5 js-search-settings-section' }) do |c|
   - c.with_description do
+    -# OC Change
+    - docs_link = tag_pair(link_to('', help_page_path('integration/oauth_provider.md'), target: '_blank', rel: 'noopener noreferrer'), :docs_link_start, :docs_link_end)
     - if oauth_applications_enabled
       - if oauth_authorized_applications_enabled
-        = _("Manage applications that can use GitLab as an OAuth provider, and applications that you've authorized to use your account.")
+        = safe_format(_("Manage applications that can use %{brand} as an %{docs_link_start}OAuth provider%{docs_link_end}, and applications that you've authorized to use your account."), docs_link, brand: brand_title)
       - else
-        = _("Manage applications that use GitLab as an OAuth provider.")
+        = safe_format(_("Manage applications that use %{brand} as an %{docs_link_start}OAuth provider%{docs_link_end}."), docs_link, brand: brand_title)
     - else
       = _("Manage applications that you've authorized to use your account.")
 

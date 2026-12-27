@@ -15,4 +15,6 @@
 # outright via gitlab_docs.InternalLinkFormat.
 exclude = [
   "^file://.*/projects/new",
+  # Pages in oc/doc, which /help serves beside upstream's
+  "^file://.*/doc/integration/oauth_access_policy\\.md",
 ]
