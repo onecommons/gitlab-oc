@@ -25,6 +25,14 @@ module OC
         oc_pairwise_application.present?
       end
 
+      # @note Nil when nothing is lost: another application keeps the IDs, or there are none
+      def oc_destroy_warning
+        return if !oc_pairwise? || oc_pairwise_application.applications_sharing_ids.exists?
+
+        s_('OAuthApplication|The private user IDs of this application will be lost, and cannot be recovered. ' \
+          'To keep them, first create an application that uses the same user IDs.')
+      end
+
       private
 
       def oc_pairwise_requested?

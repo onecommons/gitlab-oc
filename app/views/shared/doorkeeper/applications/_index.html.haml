@@ -55,7 +55,8 @@
                       %td.gl-items-center{ class: '!gl-flex @sm/panel:!gl-table-cell !gl-py-3', data: { label: _('Actions') } }
                         .gl-gap-2{ class: '!gl-flex !gl-pl-0 @sm/panel:gl-justify-end' }
                           = render Pajamas::ButtonComponent.new(category: :tertiary, href: edit_application_url.call(application), icon: 'pencil', button_options: { class: 'has-tooltip', 'title': _('Edit'), 'aria-label': _('Edit') })
-                          = render 'shared/doorkeeper/applications/delete_form', path: application_url.call(application), small: true
+                          -# OC Change
+                          = render 'shared/doorkeeper/applications/delete_form', path: application_url.call(application), small: true, oc_warning: application.oc_destroy_warning
           - else
             .gl-text-subtle= _("You don't have any applications.")
         - c.with_pagination do

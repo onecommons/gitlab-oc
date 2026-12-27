@@ -51,7 +51,8 @@
                 %td{ data: { label: _('Actions') } }
                   .gl-flex.gl-justify-end.gl-gap-2{ class: '!-gl-my-3' }
                     = render Pajamas::ButtonComponent.new(href: edit_admin_application_path(application), category: :tertiary, icon: 'pencil', button_options: { title: _('Edit'), class: 'has-tooltip' })
-                    = render Pajamas::ButtonComponent.new(category: :tertiary, icon: 'remove', button_options: { data: { path: admin_application_path(application), name: application.name }, title: _('Destroy'), class: 'has-tooltip js-application-delete-button' })
+                    -# OC Change
+                    = render Pajamas::ButtonComponent.new(category: :tertiary, icon: 'remove', button_options: { data: { path: admin_application_path(application), name: application.name, oc_warning: application.oc_destroy_warning }, title: _('Destroy'), class: 'has-tooltip js-application-delete-button' })
     - c.with_pagination do
       = keyset_paginate @applications, without_first_and_last_pages: true
 

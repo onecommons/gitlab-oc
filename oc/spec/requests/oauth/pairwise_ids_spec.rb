@@ -229,6 +229,31 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
       expect(response.body).to include('Yes, shared with: Example API')
     end
 
+    it 'warns before deleting the last application that has the IDs', :enable_admin_mode, :aggregate_failures do
+      warning = 'The private user IDs of this application will be lost'
+      pages = [user_settings_applications_path, oauth_application_path(application)]
+
+      pages.each do |path|
+        get path
+        expect(response.body.scan(warning).size).to eq(1)
+      end
+
+      create(:oauth_application, :oc_pairwise, owner: owner, oc_pairwise_ids_from: application.id)
+
+      pages.each do |path|
+        get path
+        expect(response.body).not_to include(warning)
+      end
+
+      sign_in(create(:admin))
+      get admin_applications_path
+      expect(response.body).not_to include(warning)
+
+      create(:oauth_application, :oc_pairwise, :without_owner)
+      get admin_applications_path
+      expect(response.body.scan(warning).size).to eq(1)
+    end
+
     it 'explains why one cannot be created' do
       post oauth_applications_path, params: { authn_oauth_application: attributes.merge(confidential: '0') }
 

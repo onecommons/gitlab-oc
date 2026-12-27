@@ -58,7 +58,8 @@
           = render 'shared/doorkeeper/applications/granular_scopes', scopes: @application.granular_scopes
 
 .gl-flex.gl-gap-3
-  = render 'shared/doorkeeper/applications/delete_form', path: delete_path
+  -# OC Change
+  = render 'shared/doorkeeper/applications/delete_form', path: delete_path, oc_warning: @application.oc_destroy_warning
   %div
     - if @created
       = link_button_to _('Continue'), index_path, class: 'gl-mr-3', variant: :confirm

@@ -13,6 +13,7 @@ export default {
     return {
       name: '',
       path: '',
+      ocWarning: '', // OC Change
       buttons: [],
     };
   },
@@ -30,10 +31,11 @@ export default {
       this.show(e.currentTarget.dataset);
     },
     show(dataset) {
-      const { name, path } = dataset;
+      const { name, path, ocWarning } = dataset; // OC Change
 
       this.name = name;
       this.path = path;
+      this.ocWarning = ocWarning; // OC Change
 
       this.$refs.deleteModal.show();
     },
@@ -72,6 +74,8 @@ export default {
         <strong>{{ name }}</strong>
       </template></gl-sprintf
     >
+    <!-- OC Change -->
+    <p v-if="ocWarning" class="gl-mb-0 gl-mt-3" data-testid="oc-warning">{{ ocWarning }}</p>
     <form ref="deleteForm" method="post" :action="path">
       <input type="hidden" name="_method" value="delete" />
       <input type="hidden" name="authenticity_token" :value="$options.csrf.token" />

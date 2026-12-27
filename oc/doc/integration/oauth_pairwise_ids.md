@@ -32,6 +32,8 @@ To create the application:
    instance.
 1. In **Redirect URI**, enter HTTPS addresses that are all on one host. You can change
    the path later, but not the host.
+   `http://localhost` is refused too, so to test on your own computer, serve your
+   application over HTTPS with a local certificate.
 1. Select **Confidential**.
 1. In **Scopes**, select only `openid`.
 1. Under **Private user IDs**, select **Give this application a private ID for
