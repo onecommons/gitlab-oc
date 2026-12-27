@@ -1,6 +1,7 @@
 - @skip_current_level_breadcrumb = true
 - @hide_breadcrumbs = true
 - overlay_super_sidebar(nav: 'explore')
+- oc_overview_startup_calls(@project)
 
 = render partial: 'flash_messages', locals: { project: @project }
 

@@ -51,4 +51,93 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
   it 'does not classify while rendering' do
     expect { get project_path(project) }.not_to change { project.custom_attributes.count }
   end
+
+  describe 'startup calls' do
+    def startup_calls
+      json = response.body[/gl\.startup_calls = (\{.*?\});/, 1]
+      json ? Gitlab::Json.safe_parse(json).keys : []
+    end
+
+    let(:api_path) { "/api/v4/projects/#{ERB::Util.url_encode(project.full_path)}" }
+
+    before do
+      project.custom_attributes.create!(key: 'unfurl_type', value: OC::UNFURL_DASHBOARD)
+    end
+
+    it 'requests what the dashboard app always reads' do
+      get project_path(project)
+
+      expect(startup_calls).to contain_exactly(
+        '/api/v4/user', '/api/v4/unfurl_access_token', api_path,
+        "#{api_path}/repository/branches", "/#{project.full_path}/-/variables")
+    end
+
+    it 'names only endpoints that answer the same session' do
+      get project_path(project)
+
+      startup_calls.each do |path|
+        get path, headers: { 'X-Requested-With' => 'XMLHttpRequest' }
+
+        expect(response).to have_gitlab_http_status(:ok), path
+      end
+    end
+
+    it 'leaves out what the viewer cannot read' do
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+      project.project_feature.update!(
+        repository_access_level: ProjectFeature::PRIVATE, merge_requests_access_level: ProjectFeature::PRIVATE,
+        builds_access_level: ProjectFeature::PRIVATE)
+      sign_in(create(:user))
+
+      get project_path(project)
+
+      expect(startup_calls).to contain_exactly('/api/v4/user', '/api/v4/unfurl_access_token', api_path)
+    end
+
+    it 'makes none for an anonymous visitor' do
+      project.update!(visibility_level: Gitlab::VisibilityLevel::PUBLIC)
+      sign_out(user)
+
+      get project_path(project)
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(startup_calls).to be_empty
+    end
+
+    context 'on a blueprint overview' do
+      let_it_be(:blueprint) { create(:project, :public, :repository) }
+
+      let(:project) { create(:project, :repository, :private, namespace: user.namespace, path: 'dashboard') }
+      let(:blueprint_branches) do
+        "/api/v4/projects/#{ERB::Util.url_encode(blueprint.full_path)}/repository/branches"
+      end
+
+      it "requests the user's own dashboard" do
+        get project_overview_path(blueprint)
+
+        expect(startup_calls).to include(api_path, "#{api_path}/repository/branches")
+        expect(startup_calls).not_to include(blueprint_branches)
+      end
+
+      it 'adds the blueprint for a draft' do
+        get project_overview_path(blueprint, vueroute: "deployment-drafts/#{project.full_path}/env/draft")
+
+        expect(startup_calls).to include(api_path, blueprint_branches)
+      end
+
+      it "makes none for a draft in someone else's dashboard" do
+        get project_overview_path(blueprint, vueroute: 'deployment-drafts/other/dashboard/env/draft')
+
+        expect(startup_calls).to be_empty
+      end
+
+      it 'makes none for a user without a dashboard' do
+        sign_in(create(:user, :with_namespace))
+
+        get project_overview_path(blueprint)
+
+        expect(startup_calls).to be_empty
+      end
+    end
+  end
 end
