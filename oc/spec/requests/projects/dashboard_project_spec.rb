@@ -58,6 +58,10 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
       json ? Gitlab::Json.safe_parse(json).keys : []
     end
 
+    def dashboard_branch(id)
+      Nokogiri::HTML(response.body).at_css(id)['data-dashboard-branch']
+    end
+
     let(:api_path) { "/api/v4/projects/#{ERB::Util.url_encode(project.full_path)}" }
 
     before do
@@ -70,6 +74,7 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
       expect(startup_calls).to contain_exactly(
         '/api/v4/user', '/api/v4/unfurl_access_token', api_path,
         "#{api_path}/repository/branches", "/#{project.full_path}/-/variables")
+      expect(dashboard_branch('#js-table-component')).to eq(project.default_branch)
     end
 
     it 'names only endpoints that answer the same session' do
@@ -92,6 +97,7 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
       get project_path(project)
 
       expect(startup_calls).to contain_exactly('/api/v4/user', '/api/v4/unfurl_access_token', api_path)
+      expect(dashboard_branch('#js-table-component')).to be_nil
     end
 
     it 'makes none for an anonymous visitor' do
@@ -113,10 +119,14 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
       end
 
       it "requests the user's own dashboard" do
+        project.repository.create_branch('trunk')
+        project.change_head('trunk')
+
         get project_overview_path(blueprint)
 
         expect(startup_calls).to include(api_path, "#{api_path}/repository/branches")
         expect(startup_calls).not_to include(blueprint_branches)
+        expect(dashboard_branch('#js-oc-project-overview')).to eq('trunk')
       end
 
       it 'adds the blueprint for a draft' do
@@ -129,6 +139,7 @@ RSpec.describe 'A dashboard project', feature_category: :groups_and_projects do
         get project_overview_path(blueprint, vueroute: 'deployment-drafts/other/dashboard/env/draft')
 
         expect(startup_calls).to be_empty
+        expect(dashboard_branch('#js-oc-project-overview')).to be_nil
       end
 
       it 'makes none for a user without a dashboard' do

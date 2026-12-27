@@ -28,6 +28,7 @@
   project_description: @project.description,
   project_visibility: @project.visibility,
   ref: @ref,
+  dashboard_branch: oc_dashboard_branch(oc_overview_dashboard),
   tree_path: project_tree_path(@project),
   live_preview: @live_preview_url,
   link_deployment: "#{project_environments_path(@project)}/folders/review",

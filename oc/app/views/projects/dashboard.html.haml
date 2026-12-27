@@ -12,6 +12,7 @@
 #js-table-component{ data: {
   project_path: @project.full_path,
   project_id: @project.id,
+  dashboard_branch: oc_dashboard_branch(@project),
   environment_id: @environment&.id,
   greeting_name: current_user&.first_name.presence || current_user&.username || _('Guest'),
   project_avatar: @project.avatar_url,

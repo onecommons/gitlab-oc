@@ -31,20 +31,28 @@ module OC
       add_page_startup_api_call("/#{project.full_path}/-/variables")
     end
 
-    # @note The path is the one oc-pages assumes, whatever OC::User#own_dashboard finds.
     def oc_overview_startup_calls(blueprint)
-      return unless current_user
-
-      dashboard_path = "#{current_user.username}/dashboard"
-      route = params[:vueroute].to_s
-      draft = route.start_with?("deployment-drafts/#{dashboard_path}/")
-      return unless route.empty? || draft
-
-      dashboard = ::Project.find_by_full_path(dashboard_path)
+      dashboard = oc_overview_dashboard
       return unless dashboard
 
       oc_dashboard_startup_calls(dashboard)
-      oc_branches_startup_call(blueprint) if draft
+      oc_branches_startup_call(blueprint) if params[:vueroute].present?
+    end
+
+    # @note The path is the one oc-pages assumes, whatever OC::User#own_dashboard finds.
+    def oc_overview_dashboard
+      return unless current_user
+
+      path = "#{current_user.username}/dashboard"
+      route = params[:vueroute].to_s
+      return unless route.empty? || route.start_with?("deployment-drafts/#{path}/")
+
+      @oc_overview_dashboard ||= ::Project.find_by_full_path(path)
+    end
+
+    # @note Lets oc-pages ask unfurl-server about the branch without waiting for the branch list.
+    def oc_dashboard_branch(project)
+      project.default_branch if project && oc_can_read_branches?(project)
     end
 
     private
@@ -54,9 +62,13 @@ module OC
     end
 
     def oc_branches_startup_call(project)
-      return unless project.repository_exists? && can?(current_user, :read_code, project)
+      return unless oc_can_read_branches?(project)
 
       add_page_startup_api_call("#{oc_project_api_path(project)}/repository/branches")
+    end
+
+    def oc_can_read_branches?(project)
+      project.repository_exists? && can?(current_user, :read_code, project)
     end
   end
 end
