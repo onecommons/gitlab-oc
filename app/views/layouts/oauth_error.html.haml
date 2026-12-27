@@ -4,6 +4,10 @@
     %meta{ :content => "width=device-width, initial-scale=1", :name => "viewport" }
     %title= yield(:title)
     = universal_stylesheet_link_tag 'errors'
+    -# OC Change
+    = universal_stylesheet_link_tag 'application'
+    = universal_stylesheet_link_tag 'fonts'
+    = universal_stylesheet_link_tag 'tailwind'
     :css
       svg {
         width: 280px;

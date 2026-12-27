@@ -1,0 +1,7 @@
+- content_for(:title, 'Encoding Error')
+
+.error-container
+  = render 'errors/oc_heading', code: 500, title: s_('500|500: Encoding error')
+  %p= s_('500|Page cannot be loaded because of an encoding error.')
+  = render 'errors/oc_support'
+  = oc_wordmark('oc-error-logo')

@@ -142,7 +142,7 @@ The Noto Sans faces and the welcome-banner images live under
 resolves those against `public/` (`roots` in `urlResolve`), so the build emits
 hashed copies beside the CSS. The
 15.11 styles for views this port does not have yet (login, help, explore,
-dashboard, error pages, mailer) travel with those views when they are ported.
+dashboard, mailer) travel with those views when they are ported.
 
 ### Unfurl server integration
 

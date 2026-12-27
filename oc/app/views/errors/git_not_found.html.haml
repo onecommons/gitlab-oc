@@ -1,0 +1,7 @@
+- content_for(:title, 'Git Resource Not Found')
+
+.error-container
+  = render 'errors/oc_heading', code: 404, title: s_('404|404: Git resource not found')
+  %p= s_('404|Application cannot get access to a branch or commit in your repository. It might have been moved')
+  = render 'errors/oc_support'
+  = oc_wordmark('oc-error-logo')

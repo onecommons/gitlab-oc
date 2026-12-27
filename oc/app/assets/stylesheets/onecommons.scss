@@ -616,6 +616,23 @@ body {
   margin: 0;
 }
 
+// Error pages, as in public/404.html. The code is a watermark: the h1 repeats it.
+.oc-error-code {
+  color: var(--gl-border-color-default);
+  font-size: min(20vw, 14rem);
+  font-weight: 700;
+  line-height: 1;
+}
+
+.oc-error-logo {
+  margin-top: 2.5rem;
+
+  img {
+    width: 12rem;
+    height: auto;
+  }
+}
+
 // 19.7 always shows upstream's bloom artwork on the sign-in pages
 :root.html-devise-layout body {
   background-color: var(--gl-background-color-default);

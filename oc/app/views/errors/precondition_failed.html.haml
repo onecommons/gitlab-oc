@@ -1,0 +1,7 @@
+- content_for(:title, 'Precondition Failed')
+
+.error-container
+  = render 'errors/oc_heading', code: 412, title: s_('412|412: Precondition failed')
+  %p= s_('412|Page cannot be loaded because of invalid parameters.')
+  = render 'errors/oc_support'
+  = oc_wordmark('oc-error-logo')

@@ -1,0 +1,21 @@
+- content_for(:title, 'Auth Error')
+- password_recovery_available = password_authentication_enabled?
+- support_email = mail_to('support@onecommons.org')
+
+.error-container
+  = render 'errors/oc_heading', code: 422, title: _('422: Sign-in using %{provider} auth failed') % { provider: @provider }
+  %p= @error
+  %p
+    - if password_recovery_available
+      = safe_format(_('If you are unable to sign in or recover your password, contact %{support_email}.'), support_email: support_email)
+    - else
+      = safe_format(_('If you are unable to sign in, contact %{support_email}.'), support_email: support_email)
+  .action-container
+    = render Pajamas::ButtonComponent.new(variant: :confirm,
+      href: @sign_in_path || new_session_path(:user),
+      button_options: { class: 'gl-mr-2' }) do
+      = _('Sign in')
+    - if password_recovery_available
+      = render Pajamas::ButtonComponent.new(href: new_password_path(:user)) do
+        = _('Recover password')
+  = oc_wordmark('oc-error-logo')

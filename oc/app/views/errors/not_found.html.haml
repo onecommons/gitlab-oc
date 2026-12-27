@@ -1,0 +1,14 @@
+- content_for(:title, 'Not Found')
+
+.error-container
+  = render 'errors/oc_heading', code: 404, title: s_('404|404: Page not found')
+  %p= s_('404|Make sure the address is correct and the page has not moved.')
+  = render 'errors/oc_support'
+  .action-container
+    = form_tag search_path, method: :get, class: 'form-inline-flex' do |f|
+      .field
+        = search_field_tag :search, '', placeholder: _('Search for projects, issues, etc.'), class: 'form-control gl-rounded-lg'
+      = render Pajamas::ButtonComponent.new(variant: :confirm, type: :submit) do
+        = _('Search')
+  = render 'errors/footer'
+  = oc_wordmark('oc-error-logo')

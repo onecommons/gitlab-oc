@@ -3,6 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'errors/omniauth_error', feature_category: :system_access do
+  # OC Change: the fork's page names its support address
   let(:provider) { FFaker::Product.brand }
   let(:error) { FFaker::Lorem.sentence }
 
@@ -19,7 +20,7 @@ RSpec.describe 'errors/omniauth_error', feature_category: :system_access do
     expect(rendered).to have_link(_('Sign in'))
     expect(rendered).to have_link(_('Recover password'))
     expect(rendered).to have_content(
-      _('If you are unable to sign in or recover your password, contact a GitLab administrator.')
+      'If you are unable to sign in or recover your password, contact support@onecommons.org.'
     )
   end
 
@@ -36,9 +37,9 @@ RSpec.describe 'errors/omniauth_error', feature_category: :system_access do
 
       expect(rendered).to have_no_link(_('Recover password'))
       expect(rendered).to have_no_content(
-        _('If you are unable to sign in or recover your password, contact a GitLab administrator.')
+        'If you are unable to sign in or recover your password, contact support@onecommons.org.'
       )
-      expect(rendered).to have_content(_('If you are unable to sign in, contact a GitLab administrator.'))
+      expect(rendered).to have_content('If you are unable to sign in, contact support@onecommons.org.')
       expect(rendered).to have_link(_('Sign in'))
     end
   end
@@ -56,7 +57,7 @@ RSpec.describe 'errors/omniauth_error', feature_category: :system_access do
 
       expect(rendered).to have_link(_('Recover password'))
       expect(rendered).to have_content(
-        _('If you are unable to sign in or recover your password, contact a GitLab administrator.')
+        'If you are unable to sign in or recover your password, contact support@onecommons.org.'
       )
     end
   end

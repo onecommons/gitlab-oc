@@ -1,0 +1,10 @@
+- content_for(:title, 'Service unavailable')
+
+.error-container
+  = render 'errors/oc_heading', code: 503, title: format(s_("503|503: We're sorry, %{brand} is currently unavailable"), brand: brand_title)
+  - if message
+    %p= message
+  %p= s_('503|Try refreshing the page, or going back and attempting the action again.')
+  = render 'errors/oc_support'
+  = render 'errors/footer'
+  = oc_wordmark('oc-error-logo')
