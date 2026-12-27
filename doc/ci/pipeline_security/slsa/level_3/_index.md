@@ -135,6 +135,15 @@ build-dockerhub:
       dotenv: build.env
 ```
 
+<!-- OC Change -->
+
+> [!note] Unfurl Cloud
+> On Unfurl Cloud, `IMAGE_DIGEST` must be the digest of an image in the same project's
+> container registry. If the image is in another registry, or the digest is the image ID
+> that `docker inspect --format='{{index .Id}}'` returns, the attestation fails.
+> To get the right digest after a push, use
+> `docker inspect --format='{{index .RepoDigests 0}}' "$DOCKER_IMAGE_NAME"`.
+
 ## View attestations
 
 Successful attestations are stored in the attestations page. To view the attestations:

@@ -24,6 +24,8 @@ RSpec.describe SupplyChain::ContainerProvenancePublisher, feature_category: :art
 
     before do
       allow(Gitlab::Ci::JwtV2).to receive(:for_build).and_return(id_token)
+      # OC Change: only a digest in the project's container registry is signed
+      allow(publisher).to receive(:oc_pushed_to_project?).and_return(true)
     end
 
     it 'persists the attestations' do

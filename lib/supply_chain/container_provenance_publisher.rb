@@ -53,3 +53,5 @@ module SupplyChain
     end
   end
 end
+
+SupplyChain::ContainerProvenancePublisher.prepend_mod # OC Change
