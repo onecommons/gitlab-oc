@@ -6,7 +6,7 @@
 %fieldset.form-group{ data: { testid: 'oc-access-policy' } }
   %legend.gl-text-base.gl-font-bold.gl-border-0.gl-mb-2= s_('OAuthApplication|Who can sign in')
   %p.gl-text-subtle
-    = s_('OAuthApplication|Users who do not meet every rule are sent back to the application with an access_denied error. Leave the fields empty to let everyone in.')
+    = s_('OAuthApplication|Users who do not meet every rule are denied access. Leave the fields empty to let everyone in.')
     = link_to s_('OAuthApplication|Learn more.'), help_page_path('integration/oauth_access_policy.md')
 
   = f.fields_for :oc_access_policy, policy, include_id: false do |policy_form|
@@ -24,7 +24,7 @@
         = policy_form.label :auth_group_access, s_('OAuthApplication|Minimum group role'), class: 'label-bold'
         = policy_form.select :auth_group_access, options_for_select(levels, policy.auth_group_access || (policy.rules.key?('auth_group') ? 'owner' : 'developer')), {}, class: 'form-control gl-form-select'
     .form-group
-      = policy_form.label :auth_access, s_('OAuthApplication|Account type'), class: 'label-bold'
+      = policy_form.label :auth_access, s_('OAuthApplication|Minimum account type'), class: 'label-bold'
       = policy_form.select :auth_access, options_for_select([[s_('OAuthApplication|Any'), '']] + accounts, policy.auth_access), {}, class: 'form-control gl-form-select'
     .form-group
       = policy_form.label :access_token_ttl, s_('OAuthApplication|Access token lifetime (seconds)'), class: 'label-bold'
