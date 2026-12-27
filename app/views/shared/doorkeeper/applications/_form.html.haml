@@ -35,6 +35,7 @@
       #js-oauth-application-granular-scopes{ data: picker_data }
 
   -# OC Change
+  = render 'shared/doorkeeper/applications/oc_pairwise_ids', f: f, application: @application, owner: @group || current_user
   = render 'shared/doorkeeper/applications/oc_access_policy', f: f, application: @application, group_rules: @group.present?
 
   .gl-mt-3

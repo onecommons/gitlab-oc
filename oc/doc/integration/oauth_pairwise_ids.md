@@ -1,0 +1,80 @@
+---
+title: Private user IDs for OAuth applications
+parent:
+  text: OAuth applications
+  path: integration/oauth_provider.md
+---
+
+An OAuth application can recognize returning users without learning who they
+are. When a user signs in to an application with private user IDs, the
+application gets an ID that:
+
+- Stays the same each time that user signs in.
+- Is different in every other application, unless you choose to share it.
+- Can't be turned back into an Unfurl Cloud account by the application.
+
+The application doesn't get the user's name, username, email address, avatar,
+or groups. Use private user IDs when you need to count or remember users, for
+example for a free tier, but don't need to know who they are.
+
+Sign-in is not anonymous. Unfurl Cloud can see who signs in to which application,
+and when. Your application still sees the user's network address, and anything
+the user tells it.
+
+## Create an application with private user IDs
+
+Choose private user IDs when you create the application. You can't turn them on
+or off later, so to use them in place of an existing application, create a new one.
+
+To create the application:
+
+1. [Create an application](oauth_provider.md) for yourself, a group, or the
+   instance.
+1. In **Redirect URI**, enter HTTPS addresses that are all on one host. You can change
+   the path later, but not the host.
+1. Select **Confidential**.
+1. In **Scopes**, select only `openid`.
+1. Under **Private user IDs**, select **Give this application a private ID for
+   each user, and nothing else about them**.
+1. Optional. If you already have applications with private user IDs, use
+   **Use the same user IDs as** to share the IDs of one of them.
+1. Select **Save application**.
+
+## Share IDs between applications
+
+Applications with the same owner can share IDs, for example an API and its
+dashboard. When users sign in, they see the names of the other applications that
+get the same ID.
+
+You choose this when you create an application, and it can't be changed later.
+
+## Read the ID
+
+Use any OpenID Connect library, and request only the `openid` scope. The ID is
+the `sub` claim of the ID token, and of the response from `/oauth/userinfo`.
+Treat it as text of up to 255 characters.
+
+The application gets only these claims:
+
+| Where | Claims |
+|---|---|
+| ID token | `iss`, `sub`, `aud`, `exp`, `iat`, `nonce` |
+| `/oauth/userinfo` | `sub` |
+
+Renewing the application's secret doesn't change the IDs. A user who deletes
+their account and registers again gets a new ID, and one person can have several
+accounts, so don't rely on the ID alone to enforce a limit for each person.
+
+## What doesn't work
+
+An application with private user IDs can't:
+
+- Use any scope except `openid`, so it can't call the API for the user.
+- Have [rules for who can sign in](oauth_access_policy.md). Changing the members
+  of a group and watching who can still sign in would reveal who has which ID.
+  You can still set the access token lifetime.
+- Use the device authorization grant.
+- Send the `max_age` parameter. The request fails with `invalid_request`, because
+  the answer would include the time the user signed in to Unfurl Cloud.
+- Be used with [access checks by the API gateway](gateway_access_check.md), which
+  need the user's real ID.

@@ -6,7 +6,10 @@ module OC
 
     override :permitted_params
     def permitted_params
-      super + [{ oc_access_policy_attributes: ::OC::Authn::OauthApplicationAccessPolicy::SETTINGS }]
+      super + [
+        :oc_pairwise_ids, :oc_pairwise_ids_from,
+        { oc_access_policy_attributes: ::OC::Authn::OauthApplicationAccessPolicy::SETTINGS }
+      ]
     end
 
     protected

@@ -1,0 +1,8 @@
+-# locals: application
+- if application.oc_pairwise?
+  - shared_with = application.oc_pairwise_application.names_sharing_ids
+  %tr
+    %td
+      = s_('OAuthApplication|Private user IDs')
+    %td{ data: { testid: 'oc-pairwise-ids-value' } }
+      = shared_with.empty? ? _('Yes') : format(s_('OAuthApplication|Yes, shared with: %{names}'), names: shared_with.to_sentence)

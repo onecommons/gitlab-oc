@@ -38,6 +38,9 @@ After adding an OAuth 2 application to an instance, you can use OAuth 2 to:
 > On Unfurl Cloud, you can also choose who can sign in to your application, by
 > project, group, role, or account type. For more information, see
 > [control who can sign in to your application](oauth_access_policy.md).
+>
+> To recognize users without learning who they are, see
+> [private user IDs](oauth_pairwise_ids.md).
 
 <!-- rumdl-enable MD057 -->
 

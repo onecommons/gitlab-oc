@@ -4,6 +4,7 @@ module OC
   module Oauth
     module AuthorizationsController
       extend ActiveSupport::Concern
+      extend ::Gitlab::Utils::Override
 
       prepended do
         # Before the action, so that neither a trusted application nor a
@@ -12,6 +13,17 @@ module OC
       end
 
       private
+
+      # @note An answer to max_age has to include auth_time, which is the same for every
+      #   application the user signs in to, so two of them could match users by it.
+      override :handle_oidc_max_age_param!
+      def handle_oidc_max_age_param!(owner)
+        if owner && params[:max_age].present? && pre_auth.client.application.oc_pairwise? # rubocop:disable Rails/StrongParams -- as in the gem
+          raise ::Doorkeeper::OpenidConnect::Errors::InvalidRequest
+        end
+
+        super
+      end
 
       def oc_enforce_access_policy
         return unless pre_auth.authorizable?

@@ -46,3 +46,5 @@ module Gitlab
     end
   end
 end
+
+Gitlab::DoorkeeperSecretStoring::Token::RoutableAccessToken.prepend_mod # OC Change

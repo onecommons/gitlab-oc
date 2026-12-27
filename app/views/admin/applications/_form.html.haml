@@ -40,6 +40,7 @@
       = render 'shared/tokens/scopes_form', prefix: 'authn_oauth_application', token: application, scopes: @scopes, f: f
 
   -# OC Change
+  = render 'shared/doorkeeper/applications/oc_pairwise_ids', f: f, application: application, owner: nil
   = render 'shared/doorkeeper/applications/oc_access_policy', f: f, application: application, group_rules: true
 
   .settings-sticky-footer.gl-flex.gl-gap-3

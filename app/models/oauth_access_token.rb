@@ -81,3 +81,5 @@ class OauthAccessToken < Doorkeeper::AccessToken
     { owning_cell_id: Gitlab.config.cell.id.to_i, source_id: id }
   end
 end
+
+OauthAccessToken.prepend_mod # OC Change

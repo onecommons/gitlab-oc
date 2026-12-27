@@ -27095,6 +27095,25 @@ CREATE SEQUENCE oc_oauth_application_access_policies_id_seq
 
 ALTER SEQUENCE oc_oauth_application_access_policies_id_seq OWNED BY oc_oauth_application_access_policies.id;
 
+CREATE TABLE oc_oauth_pairwise_applications (
+    id bigint NOT NULL,
+    oauth_application_id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    sector uuid NOT NULL,
+    secret jsonb NOT NULL
+);
+
+CREATE SEQUENCE oc_oauth_pairwise_applications_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oc_oauth_pairwise_applications_id_seq OWNED BY oc_oauth_pairwise_applications.id;
+
 CREATE TABLE oc_replicated_work_items (
     id bigint NOT NULL,
     project_id bigint NOT NULL,
@@ -39346,6 +39365,8 @@ ALTER TABLE ONLY oc_environment_providers ALTER COLUMN id SET DEFAULT nextval('o
 
 ALTER TABLE ONLY oc_oauth_application_access_policies ALTER COLUMN id SET DEFAULT nextval('oc_oauth_application_access_policies_id_seq'::regclass);
 
+ALTER TABLE ONLY oc_oauth_pairwise_applications ALTER COLUMN id SET DEFAULT nextval('oc_oauth_pairwise_applications_id_seq'::regclass);
+
 ALTER TABLE ONLY oc_replicated_work_items ALTER COLUMN id SET DEFAULT nextval('oc_replicated_work_items_id_seq'::regclass);
 
 ALTER TABLE ONLY oc_unfurl_git_tokens ALTER COLUMN id SET DEFAULT nextval('oc_unfurl_git_tokens_id_seq'::regclass);
@@ -43270,6 +43291,9 @@ ALTER TABLE ONLY oc_environment_providers
 
 ALTER TABLE ONLY oc_oauth_application_access_policies
     ADD CONSTRAINT oc_oauth_application_access_policies_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oc_oauth_pairwise_applications
+    ADD CONSTRAINT oc_oauth_pairwise_applications_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oc_replicated_work_items
     ADD CONSTRAINT oc_replicated_work_items_pkey PRIMARY KEY (id);
@@ -51790,6 +51814,12 @@ CREATE INDEX index_oc_environment_providers_on_project_id ON oc_environment_prov
 CREATE UNIQUE INDEX index_oc_oauth_app_access_policies_on_oauth_application_id ON oc_oauth_application_access_policies USING btree (oauth_application_id);
 
 CREATE INDEX index_oc_oauth_app_access_policies_on_organization_id ON oc_oauth_application_access_policies USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_oc_oauth_pairwise_apps_on_oauth_application_id ON oc_oauth_pairwise_applications USING btree (oauth_application_id);
+
+CREATE INDEX index_oc_oauth_pairwise_apps_on_organization_id ON oc_oauth_pairwise_applications USING btree (organization_id);
+
+CREATE INDEX index_oc_oauth_pairwise_apps_on_sector ON oc_oauth_pairwise_applications USING btree (sector);
 
 CREATE UNIQUE INDEX index_oc_replicated_work_items_on_issue_id ON oc_replicated_work_items USING btree (issue_id) WHERE (issue_id IS NOT NULL);
 
@@ -63441,6 +63471,9 @@ ALTER TABLE ONLY ai_namespace_feature_access_rules
 ALTER TABLE ONLY project_repository_storage_moves
     ADD CONSTRAINT fk_rails_5106dbd44a FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY oc_oauth_pairwise_applications
+    ADD CONSTRAINT fk_rails_511106ff99 FOREIGN KEY (organization_id) REFERENCES organizations(id);
+
 ALTER TABLE ONLY ml_candidate_metadata
     ADD CONSTRAINT fk_rails_5117dddf22 FOREIGN KEY (candidate_id) REFERENCES ml_candidates(id) ON DELETE CASCADE;
 
@@ -64160,6 +64193,9 @@ ALTER TABLE ONLY badges
 
 ALTER TABLE ONLY vulnerability_finding_signatures
     ADD CONSTRAINT fk_rails_9e0baf9dcd FOREIGN KEY (finding_id) REFERENCES vulnerability_occurrences(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oc_oauth_pairwise_applications
+    ADD CONSTRAINT fk_rails_9e5316e923 FOREIGN KEY (oauth_application_id) REFERENCES oauth_applications(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY target_branch_rules
     ADD CONSTRAINT fk_rails_9e9cf81c8e FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;

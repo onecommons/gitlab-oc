@@ -7,6 +7,8 @@ module OC
       extend ::Gitlab::Utils::Override
 
       prepended do
+        include PairwiseIds
+
         # Validated by oc_validate_access_policy, whose messages the settings form can show
         has_one :oc_access_policy, class_name: 'OC::Authn::OauthApplicationAccessPolicy',
           foreign_key: :oauth_application_id, inverse_of: :oauth_application, autosave: true, validate: false
@@ -23,10 +25,11 @@ module OC
         (oc_access_policy || build_oc_access_policy).settings = attributes
       end
 
-      # @note The IAM service issues tokens without asking Rails, so it cannot apply the rules
+      # @note The IAM service issues tokens without asking Rails, so it cannot apply the rules,
+      #   and its tokens hold the real user ID
       override :iam_routing_enabled?
       def iam_routing_enabled?
-        super && (oc_access_policy.nil? || oc_access_policy.rules.blank?)
+        super && !oc_pairwise? && (oc_access_policy.nil? || oc_access_policy.rules.blank?)
       end
 
       private

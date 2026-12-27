@@ -45,6 +45,9 @@
         %span{ data: { testid: 'device-code-enabled-value' } }
           = @application.device_code_enabled? ? _('Yes') : _('No')
 
+    -# OC Change
+    = render 'shared/doorkeeper/applications/oc_pairwise_ids_row', application: @application
+
     = render "shared/tokens/scopes_list", token: @application
 
     - if show_granular_scopes_row && @application.granular?

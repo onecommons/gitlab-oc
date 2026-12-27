@@ -1,0 +1,18 @@
+-# locals: f, application, owner
+- learn_more = link_to(s_('OAuthApplication|Learn more.'), help_page_path('integration/oauth_pairwise_ids.md'))
+
+%fieldset.form-group{ data: { testid: 'oc-pairwise-ids' } }
+  %legend.gl-text-base.gl-font-bold.gl-border-0.gl-mb-2= s_('OAuthApplication|Private user IDs')
+  - if application.persisted?
+    %p.gl-text-subtle
+      = application.oc_pairwise? ? s_('OAuthApplication|This application gets a private ID for each user, and nothing else about them. This cannot be changed.') : s_('OAuthApplication|This application can see who its users are. To use private user IDs, create a new application.')
+      = learn_more
+  - else
+    = f.gitlab_ui_checkbox_component :oc_pairwise_ids, s_('OAuthApplication|Give this application a private ID for each user, and nothing else about them'),
+      help_text: safe_join([s_('OAuthApplication|This cannot be changed later. The application must be confidential, have only the openid scope, and use HTTPS redirect URIs on one host.'), ' ', learn_more])
+    - candidates = OC::Authn::OauthPairwiseApplication.choices_for(owner)
+    - if candidates.any?
+      = f.label :oc_pairwise_ids_from, s_('OAuthApplication|Use the same user IDs as'), class: 'label-bold'
+      = f.select :oc_pairwise_ids_from, options_for_select([[s_('OAuthApplication|No other application'), '']] + candidates, application.oc_pairwise_ids_from), {}, class: 'form-control gl-form-select'
+      %span.form-text.gl-text-subtle
+        = s_('OAuthApplication|Users are told which applications share their ID.')

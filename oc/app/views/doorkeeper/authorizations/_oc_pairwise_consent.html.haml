@@ -1,0 +1,13 @@
+-# locals: application
+- shared_with = application.oc_pairwise_application.names_sharing_ids
+- names = { client_name: application.name, title: brand_title }
+
+.gl-mb-5{ data: { testid: 'oc-pairwise-consent' } }
+  %p
+    = safe_format(s_('OAuthApplication|%{client_name} gets a private ID for you. It can tell that you are the same person each time you sign in.'), names)
+  %ul
+    %li= safe_format(s_('OAuthApplication|It does not get your name, username, email address, or groups from %{title}.'), names)
+    - if shared_with.any?
+      %li= safe_format(s_('OAuthApplication|These applications have the same owner and get the same ID: %{applications}.'), applications: shared_with.to_sentence)
+    %li= safe_format(s_('OAuthApplication|%{title} can see that you sign in to %{client_name}, and when.'), names)
+    %li= safe_format(s_('OAuthApplication|Anything you tell %{client_name} yourself can still identify you.'), names)

@@ -833,6 +833,7 @@ organizations:
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
 - oc_oauth_application_access_policies.organization_id # OC Change -- no cascade: without its policy an application lets everyone in
+- oc_oauth_pairwise_applications.oauth_application_id # OC Change -- cascade: means nothing without its application
 - organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
 - organization_detail_upload_states.organization_id

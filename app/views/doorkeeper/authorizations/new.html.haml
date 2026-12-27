@@ -1,9 +1,11 @@
 = render 'doorkeeper/pointer_events_guard'
 
 - gitlab_provided = gitlab_provided_oauth_application?(@pre_auth.client.application)
+-# OC Change
+- oc_pairwise = @pre_auth.client.application.oc_pairwise?
 #container.gl-mx-auto.gl-pointer-events-none{ class: '@sm/panel:gl-w-1/2' }
   .gl-text-size-h1
-    = safe_format(_('%{strong_start}%{client_name}%{strong_end} is requesting access to your account on %{title}.'),
+    = safe_format(oc_pairwise ? s_('OAuthApplication|Sign in to %{strong_start}%{client_name}%{strong_end} with %{title}?') : _('%{strong_start}%{client_name}%{strong_end} is requesting access to your account on %{title}.'),
       { client_name: @pre_auth.client.name, title: brand_title },
       tag_pair(tag.strong, :strong_start, :strong_end))
   .gl-flex.gl-items-center.gl-gap-2.gl-py-5
@@ -13,7 +15,10 @@
     &middot;
     .gl-text-subtle
       %span= current_user.to_reference
-  - if current_user.admin?
+  -# OC Change
+  - if oc_pairwise
+    = render 'doorkeeper/authorizations/oc_pairwise_consent', application: @pre_auth.client.application
+  - elsif current_user.admin?
     = render Pajamas::AlertComponent.new(variant: :warning, dismissible: false, alert_options: { class: 'gl-mb-5' }) do |c|
       - c.with_body do
         = safe_format(_('You are an administrator. Authorizing %{strong_start}%{client_name}%{strong_end} will let it act as an administrator. Only continue if you trust this application.'),
@@ -25,7 +30,8 @@
         = safe_format(_('Make sure you trust %{strong_start}%{client_name}%{strong_end} before authorizing.'),
           { client_name: @pre_auth.client.name },
           tag_pair(tag.strong, :strong_start, :strong_end))
-  - if @pre_auth.scopes
+  -# OC Change
+  - if @pre_auth.scopes && !oc_pairwise
     - @pre_auth.scopes.each do |scope|
       .js-experimental-setting-accordion.gl-mb-5
         - title = t(scope, scope: [:doorkeeper, :scopes])

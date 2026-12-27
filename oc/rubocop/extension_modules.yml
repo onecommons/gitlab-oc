@@ -13,6 +13,7 @@ Gitlab/BoundedContexts:
     - 'oc/app/models/oc/issue.rb'
     - 'oc/app/models/oc/merge_request.rb'
     - 'oc/app/models/oc/namespace.rb'
+    - 'oc/app/models/oc/oauth_access_token.rb'
     - 'oc/app/models/oc/project.rb'
     - 'oc/app/models/oc/repository.rb'
     - 'oc/app/models/oc/user.rb'
