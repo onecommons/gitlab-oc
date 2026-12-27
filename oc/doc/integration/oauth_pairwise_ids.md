@@ -48,6 +48,29 @@ get the same ID.
 
 You choose this when you create an application, and it can't be changed later.
 
+## Move to a new domain
+
+> [!warning]
+> If you delete an application that doesn't share its IDs, the IDs are lost.
+> A new application gives every user a different ID, and you can't recover the
+> old ones.
+
+An application can't change the host of its redirect URIs. To move to another
+host and keep the IDs:
+
+1. [Create an application](#create-an-application-with-private-user-ids) with
+   the same owner and the new redirect URIs. In **Use the same user IDs as**,
+   select the old application.
+1. Change your service to use the new application's ID and secret.
+1. Sign in through the new application, and check that you get the same ID as
+   before.
+1. Delete the old application.
+
+Users are asked to authorize the new application the next time they sign in.
+
+You can't move the IDs to an application with a different owner. If more than
+one person runs your service, create the application in a group.
+
 ## Read the ID
 
 Use any OpenID Connect library, and request only the `openid` scope. The ID is
