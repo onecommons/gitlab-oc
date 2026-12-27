@@ -52,6 +52,8 @@ RSpec.shared_context 'with mocked cosign execution' do
   include_context 'with build, pipeline and artifacts'
 
   before do
+    Gitlab.revision # OC Change: it runs git once per process, so cache it before Popen is stubbed
+
     # object_storage.rb moves the file on disk rather than use our file handle.
     # Because of this, we need to provide one Tempfile per artifact.
     nb = 0
