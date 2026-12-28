@@ -4,7 +4,7 @@
 class CreateOCOauthPairwiseApplications < Gitlab::Database::Migration[2.4]
   milestone '19.7'
 
-  def change
+  def up
     create_table :oc_oauth_pairwise_applications do |t|
       # rubocop:disable Migration/ForeignKeysToDestroyServiceTables -- see destroy_service_foreign_keys_todo.yml
       t.references :oauth_application, null: false,
@@ -21,5 +21,14 @@ class CreateOCOauthPairwiseApplications < Gitlab::Database::Migration[2.4]
       t.uuid :sector, null: false, index: { name: 'index_oc_oauth_pairwise_apps_on_sector' }
       t.jsonb :secret, null: false
     end
+  end
+
+  # @note Without its row an application gets the users' real IDs, and the private ones are lost.
+  def down
+    if select_value('SELECT 1 FROM oc_oauth_pairwise_applications LIMIT 1')
+      raise 'Delete the OAuth applications with private user IDs before you roll back'
+    end
+
+    drop_table :oc_oauth_pairwise_applications
   end
 end

@@ -24,6 +24,16 @@ module OC
         validate :oc_validate_pairwise_settings, if: :oc_pairwise?
       end
 
+      def self.source_not_found_message
+        s_('OAuthApplication|The application to share user IDs with was not found.')
+      end
+
+      # @note Off until every server runs this version: an earlier one answers a private
+      #   application's token request with the user's real identity.
+      def self.available?
+        ::Feature.enabled?(:oc_pairwise_oauth_applications, :instance, type: :ops)
+      end
+
       def oc_pairwise?
         oc_pairwise_application.present?
       end
@@ -63,7 +73,11 @@ module OC
 
       def oc_validate_pairwise_choice
         if new_record? && oc_pairwise? && oc_pairwise_ids_from.present? && oc_pairwise_source.nil?
-          errors.add(:base, s_('OAuthApplication|The application to share user IDs with was not found.'))
+          errors.add(:base, PairwiseIds.source_not_found_message)
+        end
+
+        if new_record? && oc_pairwise? && !PairwiseIds.available?
+          errors.add(:base, s_('OAuthApplication|Private user IDs are not available.'))
         end
 
         return if new_record? || oc_pairwise_ids.nil? || oc_pairwise_requested? == oc_pairwise?

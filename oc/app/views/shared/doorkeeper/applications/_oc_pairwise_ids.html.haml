@@ -1,4 +1,5 @@
 -# locals: f, application, owner
+- return if application.new_record? && !OC::Authn::PairwiseIds.available?
 - learn_more = link_to(s_('OAuthApplication|Learn more.'), help_page_path('integration/oauth_pairwise_ids.md'))
 
 %fieldset.form-group{ data: { testid: 'oc-pairwise-ids' } }

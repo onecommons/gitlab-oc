@@ -12,8 +12,10 @@ module OC
         def update_oauth_applications(user_ids)
           super
 
-          update_organization_id_for(::OC::Authn::OauthApplicationAccessPolicy) do |relation|
-            relation.for_applications(::Authn::OauthApplication.owned_by_users(user_ids))
+          [::OC::Authn::OauthApplicationAccessPolicy, ::OC::Authn::OauthPairwiseApplication].each do |model|
+            update_organization_id_for(model) do |relation|
+              relation.for_applications(::Authn::OauthApplication.owned_by_users(user_ids))
+            end
           end
         end
       end

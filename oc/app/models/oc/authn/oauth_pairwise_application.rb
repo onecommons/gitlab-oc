@@ -10,16 +10,16 @@ module OC
       SCOPE = 'openid'
       SUBJECT_VERSION = 'oc-pairwise-v1'
 
-      ID_TOKEN_CLAIMS = %i[iss sub aud exp iat nonce].freeze
-      USERINFO_CLAIMS = %i[sub].freeze
-
       MissingError = Class.new(StandardError)
       MissingSecretError = Class.new(StandardError)
+      SectorGoneError = Class.new(StandardError)
 
       belongs_to :oauth_application, class_name: '::Authn::OauthApplication', inverse_of: :oc_pairwise_application
       belongs_to :organization, class_name: '::Organizations::Organization'
 
       encrypts :secret
+
+      scope :for_applications, ->(applications) { where(oauth_application_id: applications.select(:id)) }
 
       validates :sector, :secret, presence: true
 
@@ -68,12 +68,14 @@ module OC
 
       # @note Counts when an application joins, not when one is deleted: with the rows locked,
       #   deleting the other application at the same moment can't leave it uncounted.
+      #   Raises rather than abort: a transaction around the save would swallow the rollback,
+      #   and leave the application without this record, so with the users' real IDs.
       def count_in_sector
         return if @joined_sector.nil?
 
         others = self.class.where(sector: sector)
         counts = others.order(:id).lock.map(&:sector_applications_count)
-        throw :abort if counts.empty? # rubocop:disable Cop/BanCatchThrow -- how a Rails callback cancels
+        raise SectorGoneError, 'The application to share user IDs with was deleted' if counts.empty?
 
         self.sector_applications_count = counts.max + 1
         others.update_all(sector_applications_count: sector_applications_count)

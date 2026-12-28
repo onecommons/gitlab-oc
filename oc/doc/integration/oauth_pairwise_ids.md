@@ -21,6 +21,28 @@ Sign-in is not anonymous. Unfurl Cloud can see who signs in to which application
 and when. Your application still sees the user's network address, and anything
 the user tells it. See [what can still identify a user](#what-can-still-identify-a-user).
 
+## Turn on private user IDs
+
+New installations and upgrades have private user IDs turned off. Turn them on after
+every server runs a version that has them. An earlier version answers these
+applications with the user's real ID and profile.
+
+In a [Rails console](../administration/operations/rails_console.md), run:
+
+```ruby
+Feature.enable(:oc_pairwise_oauth_applications)
+```
+
+Turning the flag off again only stops people from creating these applications.
+
+> [!warning]
+> Before you go back to a version without private user IDs, delete every application
+> that uses them. Otherwise they get their users' real IDs and profiles. The database
+> migration refuses to roll back while any are left.
+
+Back up the encryption keys in the instance's secrets file together with the database.
+Without the keys, every private ID is lost.
+
 ## Create an application with private user IDs
 
 Choose private user IDs when you create the application. You can't turn them on
@@ -97,7 +119,8 @@ to sign in, even if they approved it before. Without the page, two applications
 could pass a returning user from one to the other and match the two IDs unnoticed.
 
 To ask less often, keep users signed in to your application for longer, or use the
-refresh token. A request with `prompt=none` always fails with `consent_required`.
+refresh token. A request with `prompt=none` never succeeds: it fails with
+`consent_required`, or with `login_required` if the user is signed out.
 
 ## What can still identify a user
 
@@ -107,8 +130,9 @@ They can't prevent every way to work it out:
 - Unfurl Cloud shows signed-in users when an account was created and the last day it
   was active. Someone who creates an account to sign in to your application might be
   recognized by the time.
-- Two applications that work together can match a user who approves both sign-ins,
-  one right after the other.
+- Two applications that work together can match a user who signs in to both, one right
+  after the other. If the user already approved the second one and it is an ordinary
+  application, it can recognize them without showing a page.
 - Network addresses, browser details, and anything the user tells an application
   can be compared with other sources.
 

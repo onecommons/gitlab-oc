@@ -13,4 +13,5 @@
     - if deleted_count > 0
       %li= ns_('OAuthApplication|The owner may also have received the same ID in %d application that was deleted since.', 'OAuthApplication|The owner may also have received the same ID in %d applications that were deleted since.', deleted_count) % deleted_count
     %li= safe_format(s_('OAuthApplication|%{title} can see that you sign in to %{client_name}, and when.'), names)
+    %li= safe_format(s_('OAuthApplication|If it sends you on to an application that you already allow to see who you are, that one can recognize you without asking, and tell %{client_name}.'), names)
     %li= safe_format(s_('OAuthApplication|Anything you tell %{client_name} yourself can still identify you.'), names)

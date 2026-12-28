@@ -222,3 +222,5 @@ class Oauth::TokensController < Doorkeeper::TokensController
     )
   end
 end
+
+Oauth::TokensController.prepend_mod # OC Change

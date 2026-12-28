@@ -128,6 +128,7 @@ module Gitlab
     require Rails.root.join('lib/gitlab/middleware/compressed_json')
     require Rails.root.join('lib/gitlab/middleware/basic_health_check')
     require Rails.root.join('lib/gitlab/middleware/same_site_cookies')
+    Gitlab.oc { require Rails.root.join('lib/gitlab/middleware/oc_cross_site_cookies') } # OC Change
     require Rails.root.join('lib/gitlab/middleware/handle_ip_spoof_attack_error')
     require Rails.root.join('lib/gitlab/middleware/handle_malformed_strings')
     require Rails.root.join('lib/gitlab/middleware/json_validation')
@@ -415,6 +416,10 @@ module Gitlab
     config.middleware.insert_after Rack::Attack, ::Gitlab::Middleware::RackAttackHeaders
 
     config.middleware.insert_before ActionDispatch::Cookies, ::Gitlab::Middleware::SameSiteCookies
+    # OC Change
+    Gitlab.oc do
+      config.middleware.insert_before ::Gitlab::Middleware::SameSiteCookies, ::Gitlab::Middleware::OCCrossSiteCookies
+    end
 
     config.middleware.insert_after ActionDispatch::RemoteIp, ::Gitlab::Middleware::HandleIpSpoofAttackError
 

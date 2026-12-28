@@ -84,6 +84,30 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
       .to match_array(%w[active scope client_id token_type iat exp])
   end
 
+  it 'does not load the profile that it leaves out' do
+    tokens = sign_in_to(application)
+    expect(Doorkeeper::OpenidConnect::ClaimsBuilder).not_to receive(:generate)
+
+    userinfo(tokens)
+    request_token(application, grant_type: 'refresh_token', refresh_token: tokens['refresh_token'])
+  end
+
+  it 'does not say what state the organization of the user is in', :aggregate_failures do
+    tokens = [application, ordinary_application].map { |app| [app, sign_in_to(app)] }
+    allow_next_found_instance_of(Organizations::Organization) do |organization|
+      allow(organization).to receive_messages(under_maintenance?: true, maintenance_time_bounded?: false,
+        maintenance_message: 'This organization is unavailable.')
+    end
+
+    answers = tokens.map do |app, received|
+      post oauth_token_path, params: { client_id: app.uid, client_secret: secret, grant_type: 'refresh_token',
+                                       refresh_token: received['refresh_token'] }
+      [response.status, json_response['error_description']]
+    end
+
+    expect(answers).to eq([[503, 'Try again later.'], [403, 'This organization is unavailable.']])
+  end
+
   it 'sends nothing that two providers could match', :aggregate_failures do
     seen = [application, other_application].map do |app|
       tokens = sign_in_to(app)
@@ -214,6 +238,16 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
 
     before do
       sign_in(owner)
+    end
+
+    it 'offers private user IDs only when the flag is on', :aggregate_failures do
+      get user_settings_applications_path
+      expect(response.body).to include('oc-pairwise-ids')
+
+      stub_feature_flags(oc_pairwise_oauth_applications: false)
+      get user_settings_applications_path
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).not_to include('oc-pairwise-ids')
     end
 
     it 'creates one that shares the IDs of another', :aggregate_failures do

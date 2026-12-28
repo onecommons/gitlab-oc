@@ -1,0 +1,8 @@
+---
+name: oc_pairwise_oauth_applications
+introduced_by_url:
+rollout_issue_url:
+milestone: '19.7'
+type: ops
+group: group::authentication
+default_enabled: false

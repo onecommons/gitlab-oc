@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
-# Cuts what a pairwise application is told down to a private user ID. This filters
-# the finished claims, because the gem adds some, such as auth_time, after the
-# configured ones. An allow-list, so that claims upstream adds stay out.
+# What a pairwise application is told. Neither calls super, which loads the user's name
+# and groups: the time that takes could tell users apart. Listing every claim also keeps
+# out the ones that the gem or upstream adds.
 
 Doorkeeper::OpenidConnect::IdToken.prepend(
   Module.new do
@@ -10,8 +10,8 @@ Doorkeeper::OpenidConnect::IdToken.prepend(
       pairwise = @access_token.oc_pairwise_application
       return super unless pairwise
 
-      super.slice(*OC::Authn::OauthPairwiseApplication::ID_TOKEN_CLAIMS)
-        .merge(sub: pairwise.subject_for(@resource_owner))
+      { iss: issuer, sub: pairwise.subject_for(@resource_owner), aud: audience,
+        exp: expiration, iat: issued_at, nonce: nonce }
     end
   end
 )
@@ -23,8 +23,7 @@ Doorkeeper::OpenidConnect::UserInfo.prepend(
       pairwise = (@access_token.is_a?(OauthAccessToken) ? @access_token : application)&.oc_pairwise_application
       return super unless pairwise
 
-      super.slice(*OC::Authn::OauthPairwiseApplication::USERINFO_CLAIMS)
-        .merge(sub: pairwise.subject_for(resource_owner))
+      { sub: pairwise.subject_for(resource_owner) }
     end
   end
 )
