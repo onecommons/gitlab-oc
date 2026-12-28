@@ -97,6 +97,55 @@ RSpec.describe OC::Projects::ClearUnfurlClonesService, feature_category: :source
     end
   end
 
+  context 'when the server keeps failing', :clean_gitlab_redis_shared_state do
+    let(:rows) { [row(:project_deleted, path: 'next/one'), row(:project_deleted, path: failing)] }
+    let(:attempts) { described_class::MAX_ATTEMPTS }
+    let(:server) { stub_request(:post, %r{\Ahttp://unfurl.test/clear_project_file_cache\?}) }
+    let(:failing) { 'failing/one' }
+
+    def fail_with(failure)
+      server.to_return do |request|
+        path = request.uri.query_values['auth_project']
+        requests << path
+        next { status: 200 } unless path == failing
+
+        failure.is_a?(Integer) ? { status: failure } : raise(failure)
+      end
+    end
+
+    [500, Net::ReadTimeout].each do |failure|
+      it "skips the project after a while and does the next one, for #{failure}", :aggregate_failures do
+        fail_with(failure)
+
+        (attempts - 1).times { expect(clear(*rows)).to be(false) }
+        expect(requests.uniq).to eq([failing])
+
+        expect(Gitlab::AppLogger).to receive(:error).with(hash_including(project_path: failing, attempts: attempts))
+        expect(clear(*rows)).to be(true)
+        expect(requests.last).to eq('next/one')
+      end
+    end
+
+    it 'starts counting again after it worked', :aggregate_failures do
+      fail_with(500)
+      (attempts - 1).times { clear(*rows) }
+
+      server.to_return(status: 200)
+      expect(clear(*rows)).to be(true)
+
+      fail_with(500)
+      expect(clear(*rows)).to be(false)
+    end
+
+    [502, 503, 504, 429, Errno::ECONNREFUSED, Net::OpenTimeout].each do |outage|
+      it "never skips a project because the server is down, for #{outage}" do
+        fail_with(outage)
+
+        expect(Array.new(attempts + 2) { clear(*rows) }).to all(be(false))
+      end
+    end
+  end
+
   context 'when the server refuses a path' do
     let(:answer) { { status: 400 } }
 

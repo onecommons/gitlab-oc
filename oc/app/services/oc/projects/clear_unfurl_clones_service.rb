@@ -6,6 +6,9 @@ module OC
     # visibility: it can serve a clone without asking GitLab if the project is still there.
     class ClearUnfurlClonesService
       ENDPOINT = '/clear_project_file_cache'
+      # The worker runs every minute, and nothing after a path that fails gets done
+      MAX_ATTEMPTS = 10
+      ATTEMPTS_KEY = 'oc:unfurl_clones:clear_attempts:%s'
       DELETION_SUFFIX =
         %r{-#{::Namespaces::MarkForDeletionBaseService::DELETION_SCHEDULED_PATH_INFIX}-\d+(?=/|\z)}
 
@@ -78,15 +81,52 @@ module OC
           query: { auth_project: path, force: (true if force) }.compact,
           allow_local_requests: true
         )
-        log_kept(path, response) if response.success?
-        return true if response.success?
+
+        if response.success?
+          log_kept(path, response)
+          reset_attempts(path)
+          return true
+        end
 
         log(path, status: response.code, body: response.body.to_s.truncate(500))
         # Refused, not failed: trying again would hold up every later row
-        response.code.between?(400, 499) && response.code != 429
+        return true if response.code.between?(400, 499) && response.code != 429
+
+        response.code == 500 && give_up?(path)
       rescue *::Gitlab::HTTP::HTTP_ERRORS => error
         log(path, error_class: error.class.name, error_message: error.message)
-        false
+        error.is_a?(Net::ReadTimeout) && give_up?(path)
+      end
+
+      # @note Only for failures that can be this project's fault. When the server is down, giving up
+      #   would leave the files of private projects on it.
+      def give_up?(path)
+        attempts = with_redis do |redis|
+          redis.multi do |multi|
+            multi.incr(attempts_key(path))
+            multi.expire(attempts_key(path), 1.hour.to_i)
+          end.first
+        end
+        return false if attempts < MAX_ATTEMPTS
+
+        reset_attempts(path)
+        ::Gitlab::AppLogger.error(
+          message: 'Gave up clearing a project on the Unfurl server, which can still have its files',
+          project_path: path, attempts: attempts
+        )
+        true
+      end
+
+      def reset_attempts(path)
+        with_redis { |redis| redis.del(attempts_key(path)) }
+      end
+
+      def attempts_key(path)
+        format(ATTEMPTS_KEY, ::Gitlab::CryptoHelper.sha256(path))
+      end
+
+      def with_redis(&block)
+        ::Gitlab::Redis::SharedState.with(&block) # rubocop:disable CodeReuse/ActiveRecord -- a Redis pool, not a relation
       end
 
       # @note It keeps clones with unpushed work, unless forced, and those that git is working in
