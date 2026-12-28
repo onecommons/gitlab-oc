@@ -111,6 +111,13 @@ module API
       increment_http_router_metrics
     end
 
+    # OC Change
+    after do
+      if ::OC::Gitlab::CrossOriginResource.restricted?(@project || @group)
+        header[::OC::Gitlab::CrossOriginResource::HEADER] = ::OC::Gitlab::CrossOriginResource::VALUE
+      end
+    end
+
     before_validation do
       endpoint_class = request.env[Grape::Env::API_ENDPOINT]&.options&.dig(:for)
       next if endpoint_class.respond_to?(:skip_global_organization_setup?) &&
