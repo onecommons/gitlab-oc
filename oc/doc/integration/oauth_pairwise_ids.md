@@ -11,7 +11,7 @@ application gets an ID that:
 
 - Stays the same each time that user signs in.
 - Is different in every other application, unless you choose to share it.
-- Can't be turned back into an Unfurl Cloud account by the application.
+- Doesn't say which Unfurl Cloud account it belongs to.
 
 The application doesn't get the user's name, username, email address, avatar,
 or groups. Use private user IDs when you need to count or remember users, for
@@ -19,7 +19,7 @@ example for a free tier, but don't need to know who they are.
 
 Sign-in is not anonymous. Unfurl Cloud can see who signs in to which application,
 and when. Your application still sees the user's network address, and anything
-the user tells it.
+the user tells it. See [what can still identify a user](#what-can-still-identify-a-user).
 
 ## Create an application with private user IDs
 
@@ -46,7 +46,7 @@ To create the application:
 
 Applications with the same owner can share IDs, for example an API and its
 dashboard. When users sign in, they see the names of the other applications that
-get the same ID.
+get the same ID, and whether any that got it have been deleted.
 
 You choose this when you create an application, and it can't be changed later.
 
@@ -90,11 +90,36 @@ Renewing the application's secret doesn't change the IDs. A user who deletes
 their account and registers again gets a new ID, and one person can have several
 accounts, so don't rely on the ID alone to enforce a limit for each person.
 
+## Users approve each sign-in
+
+Users see the consent page each time your application sends them to Unfurl Cloud
+to sign in, even if they approved it before. Without the page, two applications
+could pass a returning user from one to the other and match the two IDs unnoticed.
+
+To ask less often, keep users signed in to your application for longer, or use the
+refresh token. A request with `prompt=none` always fails with `consent_required`.
+
+## What can still identify a user
+
+Private user IDs keep Unfurl Cloud from telling your application who someone is.
+They can't prevent every way to work it out:
+
+- Unfurl Cloud shows signed-in users when an account was created and the last day it
+  was active. Someone who creates an account to sign in to your application might be
+  recognized by the time.
+- Two applications that work together can match a user who approves both sign-ins,
+  one right after the other.
+- Network addresses, browser details, and anything the user tells an application
+  can be compared with other sources.
+
+Don't promise your users that they are anonymous.
+
 ## What doesn't work
 
 An application with private user IDs can't:
 
-- Use any scope except `openid`, so it can't call the API for the user.
+- Use any scope except `openid`. The API and Git refuse its access tokens as if they
+  were invalid.
 - Have [rules for who can sign in](oauth_access_policy.md). Changing the members
   of a group and watching who can still sign in would reveal who has which ID.
   You can still set the access token lifetime.

@@ -16,8 +16,9 @@ Doorkeeper::OAuth::Authorization::Token.singleton_class.prepend(
 )
 
 Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
-  # Last, so that only the code's own application may cause a revocation
+  # After upstream's, so that only the code's own application may cause a revocation
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
+  validate :oc_pairwise_user, error: Doorkeeper::Errors::InvalidGrant
 
   prepend(
     Module.new do
@@ -36,6 +37,11 @@ Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
         !@oc_access_denied
       end
 
+      # @note There is no private ID for a user who can't sign in
+      def validate_oc_pairwise_user
+        !grant.application&.oc_pairwise? || !!oc_grant_user&.active?
+      end
+
       def oc_grant_user
         @oc_grant_user ||= User.find_by_id(grant.resource_owner_id)
       end
@@ -45,6 +51,7 @@ end
 
 Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
+  validate :oc_pairwise_user, error: Doorkeeper::Errors::InvalidGrant
 
   prepend(
     Module.new do
@@ -64,6 +71,10 @@ Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
           refresh_token.application, refresh_token.resource_owner)
 
         !@oc_access_denied
+      end
+
+      def validate_oc_pairwise_user
+        !refresh_token.application&.oc_pairwise? || !!refresh_token.resource_owner&.active?
       end
 
       # @note Doorkeeper copies the lifetime of the token being refreshed, so a

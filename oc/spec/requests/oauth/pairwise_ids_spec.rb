@@ -279,4 +279,148 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
       expect(Authn::OauthApplication.find_by!(name: 'New API', owner_id: nil)).to be_oc_pairwise
     end
   end
+
+  describe 'a token whose application is gone' do
+    let!(:tokens) { sign_in_to(application) }
+
+    it 'is refused, whatever kind of application it was', :aggregate_failures do
+      ordinary = sign_in_to(ordinary_application)
+      paths = %w[/oauth/userinfo /oauth/token/info]
+      reset!
+      # What a refresh that races with the deletion leaves behind
+      Authn::OauthApplication.where(id: [application.id, ordinary_application.id]).delete_all
+
+      [tokens, ordinary].each do |leftover|
+        paths.each do |path|
+          get path, headers: { 'Authorization' => "Bearer #{leftover['access_token']}" }
+
+          expect(response).to have_gitlab_http_status(:unauthorized)
+          expect(response.body).not_to match(/#{user.name}|#{user.username}|resource_owner_id/)
+        end
+      end
+    end
+
+    it 'gets no claims when the application goes away during the request', :aggregate_failures do
+      token = OauthAccessToken.by_token(tokens['access_token'])
+      token.application
+      Authn::OauthApplication.where(id: application.id).delete_all
+
+      error = OC::Authn::OauthPairwiseApplication::MissingError
+      expect { Doorkeeper::OpenidConnect::UserInfo.new(token).claims }.to raise_error(error)
+      expect { Doorkeeper::OpenidConnect::IdToken.new(token).claims }.to raise_error(error)
+      expect(token.as_json).not_to include(:resource_owner_id)
+    end
+  end
+
+  it 'deletes tokens and codes that were created while the application was deleted' do
+    application.define_singleton_method(:destroy_row) do
+      super().tap do
+        attributes = { application_id: id, resource_owner_id: owner_id, organization_id: organization_id }
+        OauthAccessToken.create!(**attributes, scopes: 'openid', expires_in: 2.hours)
+      end
+    end
+
+    application.destroy!
+
+    expect(OauthAccessToken.where(application_id: application.id)).to be_empty
+  end
+
+  describe 'outside the sign-in endpoints' do
+    let_it_be(:public_project) { create(:project, :public, :repository) }
+
+    let(:tokens) { sign_in_to(application).tap { reset! } }
+
+    def git(tokens)
+      get "/#{public_project.full_path}.git/info/refs?service=git-upload-pack", headers: {
+        'Authorization' => ActionController::HttpAuthentication::Basic
+          .encode_credentials('oauth2', tokens['access_token'])
+      }
+    end
+
+    it 'does not name a user who has yet to accept the terms', :aggregate_failures do
+      tokens
+      stub_application_setting(enforce_terms: true)
+      create(:term)
+
+      get '/api/v4/user', headers: { 'Authorization' => "Bearer #{tokens['access_token']}" }
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      expect(response.body).not_to include(user.username)
+
+      git(tokens)
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      expect(response.body).not_to include(user.username)
+    end
+
+    it 'does not count the requests of two providers together', :clean_gitlab_redis_rate_limiting do
+      second = sign_in_to(other_application)
+      reset!
+      stub_application_setting(throttle_authenticated_api_enabled: true)
+
+      userinfo(tokens)
+      userinfo(second)
+
+      expect(response.headers.to_h.keys.grep(/ratelimit/i)).to be_empty
+    end
+  end
+
+  it 'refuses a user who can no longer sign in', :aggregate_failures do
+    tokens = sign_in_to(application)
+    user.block!
+
+    get '/oauth/userinfo', headers: { 'Authorization' => "Bearer #{tokens['access_token']}" }
+    expect(response).to have_gitlab_http_status(:unauthorized)
+
+    post oauth_token_path, params: { client_id: application.uid, client_secret: secret,
+                                     grant_type: 'refresh_token', refresh_token: tokens['refresh_token'] }
+    expect(response).to have_gitlab_http_status(:bad_request)
+    expect(json_response['error']).to eq('invalid_grant')
+  end
+
+  describe 'consent' do
+    before do
+      sign_in_to(application)
+      sign_in_to(ordinary_application)
+    end
+
+    it 'is asked for again each time', :aggregate_failures do
+      get oauth_authorization_path, params: authorize_params(application)
+      expect(response.body).to include('oc-pairwise-consent')
+      expect(response.body).not_to include('code=')
+
+      get oauth_authorization_path, params: authorize_params(ordinary_application)
+      expect(response.body).to include('code=')
+    end
+
+    it 'cannot be skipped with prompt=none', :aggregate_failures do
+      get oauth_authorization_path, params: authorize_params(application).merge(prompt: 'none')
+      expect(response.location).to include('error=consent_required')
+      expect(response.location).not_to include('code=')
+
+      get oauth_authorization_path, params: authorize_params(ordinary_application).merge(prompt: 'none')
+      expect(response.location.to_s + response.body).to include('code=')
+    end
+  end
+
+  describe 'an application that shares its IDs and is deleted' do
+    let!(:successor) do
+      create(:oauth_application, :oc_pairwise, name: 'Successor', owner: owner, oc_pairwise_ids_from: application.id)
+    end
+
+    let(:notice) { 'The owner may also have received the same ID in 1 application that was deleted since.' }
+
+    it 'is still mentioned on the consent page', :aggregate_failures do
+      sign_in(user)
+      get oauth_authorization_path, params: authorize_params(successor)
+      expect(response.body).to include('Example API')
+      expect(response.body).not_to include('deleted since')
+
+      Authn::OauthApplication.find(application.id).destroy!
+      get oauth_authorization_path, params: authorize_params(successor)
+      expect(response.body).to include(notice)
+
+      third = create(:oauth_application, :oc_pairwise, owner: owner, oc_pairwise_ids_from: successor.id)
+      get oauth_authorization_path, params: authorize_params(third)
+      expect(response.body).to include(notice, 'Successor')
+    end
+  end
 end

@@ -27102,7 +27102,8 @@ CREATE TABLE oc_oauth_pairwise_applications (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     sector uuid NOT NULL,
-    secret jsonb NOT NULL
+    secret jsonb NOT NULL,
+    sector_applications_count integer DEFAULT 1 NOT NULL
 );
 
 CREATE SEQUENCE oc_oauth_pairwise_applications_id_seq

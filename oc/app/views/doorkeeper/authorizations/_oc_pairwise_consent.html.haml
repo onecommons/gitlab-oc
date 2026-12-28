@@ -1,5 +1,6 @@
 -# locals: application
 - shared_with = application.oc_pairwise_application.names_sharing_ids
+- deleted_count = application.oc_pairwise_application.deleted_applications_count
 - names = { client_name: application.name, title: brand_title }
 
 .gl-mb-5{ data: { testid: 'oc-pairwise-consent' } }
@@ -9,5 +10,7 @@
     %li= safe_format(s_('OAuthApplication|It does not get your name, username, email address, or groups from %{title}.'), names)
     - if shared_with.any?
       %li= safe_format(s_('OAuthApplication|These applications have the same owner and get the same ID: %{applications}.'), applications: shared_with.to_sentence)
+    - if deleted_count > 0
+      %li= ns_('OAuthApplication|The owner may also have received the same ID in %d application that was deleted since.', 'OAuthApplication|The owner may also have received the same ID in %d applications that were deleted since.', deleted_count) % deleted_count
     %li= safe_format(s_('OAuthApplication|%{title} can see that you sign in to %{client_name}, and when.'), names)
     %li= safe_format(s_('OAuthApplication|Anything you tell %{client_name} yourself can still identify you.'), names)

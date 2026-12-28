@@ -7,7 +7,7 @@
 Doorkeeper::OpenidConnect::IdToken.prepend(
   Module.new do
     def claims
-      pairwise = @access_token.application&.oc_pairwise_application
+      pairwise = @access_token.oc_pairwise_application
       return super unless pairwise
 
       super.slice(*OC::Authn::OauthPairwiseApplication::ID_TOKEN_CLAIMS)
@@ -19,7 +19,8 @@ Doorkeeper::OpenidConnect::IdToken.prepend(
 Doorkeeper::OpenidConnect::UserInfo.prepend(
   Module.new do
     def claims
-      pairwise = application&.oc_pairwise_application
+      # A token from the IAM service has another class
+      pairwise = (@access_token.is_a?(OauthAccessToken) ? @access_token : application)&.oc_pairwise_application
       return super unless pairwise
 
       super.slice(*OC::Authn::OauthPairwiseApplication::USERINFO_CLAIMS)

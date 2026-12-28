@@ -13,6 +13,7 @@ module OC
       ID_TOKEN_CLAIMS = %i[iss sub aud exp iat nonce].freeze
       USERINFO_CLAIMS = %i[sub].freeze
 
+      MissingError = Class.new(StandardError)
       MissingSecretError = Class.new(StandardError)
 
       belongs_to :oauth_application, class_name: '::Authn::OauthApplication', inverse_of: :oc_pairwise_application
@@ -23,6 +24,7 @@ module OC
       validates :sector, :secret, presence: true
 
       before_validation :copy_organization, :start_sector, on: :create
+      before_create :count_in_sector
 
       # @note A nil owner means the applications of the instance
       def self.applications_of(owner)
@@ -34,6 +36,7 @@ module OC
       end
 
       def join_sector_of(other)
+        @joined_sector = other.sector
         self.sector = other.sector
         self.secret = other.secret
       end
@@ -56,7 +59,25 @@ module OC
           .order(:name, :id)
       end
 
+      # @note The owner may have kept the IDs that a deleted application received
+      def deleted_applications_count
+        [sector_applications_count - applications_sharing_ids.count - 1, 0].max
+      end
+
       private
+
+      # @note Counts when an application joins, not when one is deleted: with the rows locked,
+      #   deleting the other application at the same moment can't leave it uncounted.
+      def count_in_sector
+        return if @joined_sector.nil?
+
+        others = self.class.where(sector: sector)
+        counts = others.order(:id).lock.map(&:sector_applications_count)
+        throw :abort if counts.empty? # rubocop:disable Cop/BanCatchThrow -- how a Rails callback cancels
+
+        self.sector_applications_count = counts.max + 1
+        others.update_all(sector_applications_count: sector_applications_count)
+      end
 
       def copy_organization
         self.organization_id ||= oauth_application&.organization_id

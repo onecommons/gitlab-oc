@@ -25,6 +25,19 @@ module OC
         super
       end
 
+      # @note Without the page, one application can send a returning user on to another
+      #   with their ID in the request, and the two can match them unnoticed.
+      override :reauthorize_without_consent?
+      def reauthorize_without_consent?
+        super && !pre_auth.client.application.oc_pairwise?
+      end
+
+      # @note For prompt=none, which otherwise passes on any earlier consent
+      override :oidc_consent_required?
+      def oidc_consent_required?(owner)
+        super || pre_auth.client.application.oc_pairwise?
+      end
+
       def oc_enforce_access_policy
         return unless pre_auth.authorizable?
         return if ::OC::Gitlab::Auth::OAuth::AccessPolicy.allowed?(pre_auth.client.application, current_user)

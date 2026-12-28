@@ -17,6 +17,9 @@ module OC
 
         before_validation :oc_build_pairwise_application, on: :create
 
+        # A token request that was under way can leave tokens behind. They are refused anyway.
+        after_commit :oc_delete_leftover_tokens, on: :destroy
+
         validate :oc_validate_pairwise_choice
         validate :oc_validate_pairwise_settings, if: :oc_pairwise?
       end
@@ -34,6 +37,11 @@ module OC
       end
 
       private
+
+      def oc_delete_leftover_tokens
+        ::OauthAccessToken.where(application_id: id).delete_all
+        ::OauthAccessGrant.where(application_id: id).delete_all
+      end
 
       def oc_pairwise_requested?
         ::Gitlab::Utils.to_boolean(oc_pairwise_ids, default: false)

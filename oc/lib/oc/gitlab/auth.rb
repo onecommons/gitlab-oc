@@ -33,6 +33,12 @@ module OC
       def optional_scopes
         super - [ACCESS_CHECK_SCOPE]
       end
+
+      # Git over HTTP. Messages about the account, such as the one about the Terms of
+      # Service, name the user before any scope is checked.
+      def valid_oauth_token?(token)
+        super && !(token.is_a?(::OauthAccessToken) && token.oc_hides_user?)
+      end
     end
   end
 end
