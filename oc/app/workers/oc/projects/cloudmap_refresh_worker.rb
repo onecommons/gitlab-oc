@@ -61,6 +61,8 @@ module OC
 
         rows = readable_rows
         return if rows.empty?
+        # First, so that a cloudmap failure can't keep a private project's files on the server
+        return unless ::OC::Projects::ClearUnfurlClonesService.new(rows).execute
 
         events = events_in(rows)
         return unless events.each_slice(EVENTS_PER_REQUEST).all? { |slice| analyze(slice) }

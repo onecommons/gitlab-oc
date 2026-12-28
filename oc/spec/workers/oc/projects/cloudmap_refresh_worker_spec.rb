@@ -14,6 +14,7 @@ RSpec.describe OC::Projects::CloudmapRefreshWorker, :clean_gitlab_redis_shared_s
   let(:analyze_url) { "#{server}/cloudmap/analyze?auth_project=#{CGI.escape(OC::UNFURL_CLOUDMAP_PROJECT)}" }
   let(:commit_url) { "#{server}/cloudmap?auth_project=#{CGI.escape(OC::UNFURL_CLOUDMAP_PROJECT)}" }
   let!(:commit_request) { stub_request(:post, commit_url) }
+  let!(:clear_request) { stub_request(:post, %r{\A#{server}/clear_project_file_cache\?}) }
   let(:cursor_key) { described_class::CURSOR_KEY }
 
   subject(:perform) { described_class.new.perform }
@@ -352,6 +353,27 @@ RSpec.describe OC::Projects::CloudmapRefreshWorker, :clean_gitlab_redis_shared_s
 
       perform
 
+      expect(WebMock).not_to have_requested(:post, analyze_url)
+    end
+  end
+
+  describe 'clearing clones' do
+    it 'clears them even when the cloudmap refuses a request' do
+      stub_request(:post, analyze_url).to_return(status: 500)
+      row(blueprint, kind: :visibility_changed)
+
+      perform
+
+      expect(clear_request).to have_been_requested
+    end
+
+    it 'keeps its place when that fails, and sends the cloudmap nothing', :aggregate_failures do
+      clear_request.to_return(status: 500)
+      row(blueprint, kind: :visibility_changed)
+
+      perform
+
+      expect(cursor).to be_nil
       expect(WebMock).not_to have_requested(:post, analyze_url)
     end
   end
