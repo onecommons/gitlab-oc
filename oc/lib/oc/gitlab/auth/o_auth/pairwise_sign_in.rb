@@ -23,7 +23,11 @@ module OC
           end
 
           def allowed_from
-            user.created_at + ::Gitlab::CurrentSettings.oc_pairwise_minimum_account_age.days
+            user.created_at + minimum_age.days
+          end
+
+          def minimum_age
+            ::Gitlab::CurrentSettings.oc_pairwise_minimum_account_age
           end
 
           private

@@ -494,7 +494,7 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
         sign_in(user)
       end
 
-      it_behaves_like 'refuses the user without telling the application', 'account is too new'
+      it_behaves_like 'refuses the user without telling the application', 'account must be at least 1 day old'
 
       it 'says when the user can sign in, and lets them in from then on', :aggregate_failures do
         get oauth_authorization_path, params: params
@@ -514,7 +514,7 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
         user.update!(created_at: 29.days.ago)
         stub_application_setting(oc_pairwise_minimum_account_age: 30)
         get oauth_authorization_path, params: params
-        expect(response.body).not_to include('oc-pairwise-consent')
+        expect(page.text.squish).to include('must be at least 30 days old')
       end
     end
 

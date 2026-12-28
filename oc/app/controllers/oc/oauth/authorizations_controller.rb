@@ -55,7 +55,7 @@ module OC
 
         render 'doorkeeper/authorizations/oc_pairwise_refused', locals: {
           application_name: pre_auth.client.name, redirect_uri: authorization.deny.redirect_uri,
-          refusal: refusal, allowed_from: rules.allowed_from
+          refusal: refusal, allowed_from: rules.allowed_from, minimum_age: rules.minimum_age
         }
       end
 
