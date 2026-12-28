@@ -47,12 +47,39 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
     end
   end
 
+  shared_examples 'tells only the user' do
+    it 'shows a page with a link back, which the application does not hear about' do
+      expect { authorize }.not_to change { OauthAccessGrant.count }
+
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(response.body).to include('You do not have access to this application.')
+
+      link = css_select('[data-testid="oc-return-link"]').first['href']
+      expect(link).to start_with(redirect_uri)
+      expect(Rack::Utils.parse_query(URI(link).query)).to include('error' => 'access_denied', 'state' => 'the-state')
+    end
+  end
+
   describe 'authorizing' do
     let(:authorize) { get oauth_authorization_path, params: authorize_params }
 
     context 'when the user meets the rules' do
       before do
         sign_in(member)
+      end
+
+      it 'denies them once the project is scheduled for deletion' do
+        Projects::MarkForDeletionService.new(project, owner).execute
+        authorize
+
+        expect(response.body).to include('You do not have access to this application.')
+      end
+
+      it 'denies them once a group above the project is scheduled for deletion' do
+        Groups::MarkForDeletionService.new(Group.find(group.id), owner).execute
+        authorize
+
+        expect(response.body).to include('You do not have access to this application.')
       end
 
       it 'shows the consent screen and issues a code' do
@@ -70,12 +97,12 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
         sign_in(outsider)
       end
 
-      it_behaves_like 'sends the user back with access_denied'
+      it_behaves_like 'tells only the user'
 
       context 'when posting the consent form directly' do
         let(:authorize) { post oauth_authorization_path, params: authorize_params }
 
-        it_behaves_like 'sends the user back with access_denied'
+        it_behaves_like 'tells only the user'
       end
 
       context 'when the application is trusted' do
@@ -113,7 +140,48 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
         sign_in(create(:admin))
       end
 
-      it_behaves_like 'sends the user back with access_denied'
+      it_behaves_like 'tells only the user'
+    end
+  end
+
+  describe 'redeeming a code' do
+    let(:code) do
+      sign_in(member)
+      post oauth_authorization_path, params: authorize_params
+      Rack::Utils.parse_query(URI(response.location).query)['code'].tap { reset! } # the application has no session
+    end
+
+    def redeem(client_secret: secret)
+      post oauth_token_path, params: { client_id: application.uid, client_secret: client_secret,
+                                       grant_type: 'authorization_code', code: code, redirect_uri: redirect_uri }
+    end
+
+    it 'denies a user who was removed after they authorized, and revokes their other tokens' do
+      code
+      token = token_for(member)
+      project.team.truncate
+
+      expect { redeem }.not_to change { OauthAccessToken.count }
+      expect(json_response).to include('error' => 'invalid_grant')
+      expect(token.reload).to be_revoked
+    end
+
+    it 'denies a user who was blocked after they authorized' do
+      code
+      member.block!
+      redeem
+
+      expect(json_response).to include('error' => 'invalid_grant')
+    end
+
+    it 'does not revoke anything for a client that is not authenticated' do
+      code
+      token = token_for(member)
+      project.team.truncate
+      redeem(client_secret: 'wrong')
+
+      expect(json_response).to include('error' => 'invalid_client')
+      expect(token.reload).not_to be_revoked
     end
   end
 

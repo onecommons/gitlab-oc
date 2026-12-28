@@ -1,0 +1,6 @@
+-# locals: application_name, redirect_uri
+= render ::Layouts::PageHeadingComponent.new(s_('OAuthApplication|You do not have access to this application.'))
+%p
+  = s_('OAuthApplication|%{application} limits who can sign in. If you think you should have access, contact the people who run it.') % { application: application_name }
+= render Pajamas::ButtonComponent.new(href: redirect_uri, button_options: { rel: 'noreferrer', data: { testid: 'oc-return-link' } }) do
+  = s_('OAuthApplication|Return to application')

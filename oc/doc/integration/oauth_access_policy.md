@@ -46,8 +46,8 @@ A user must meet every rule you set. A blocked or deactivated user meets none.
   and access requests don't count.
 - **Anyone who can see the project** admits every user to a public
   project. An internal project also admits every user who isn't external, and
-  its members. A private project admits only its members. A user who passes this
-  way skips all your other rules.
+  its members. A private project admits only its members. Users must still meet
+  your other rules.
 - **Minimum account type** is a minimum. **External** admits every account,
   including regular users and administrators. **Regular** excludes external
   users. **Administrator** admits only administrators.
@@ -69,8 +69,8 @@ it sets a minimum account type. An instance application can set the account type
 alone.
 
 You can rename a named project or group, and the rule still applies to it. If
-you delete it, or move it out of the owner's namespace, nobody can sign in until
-you change the rules.
+you delete it, schedule it for deletion, or move it out of the owner's
+namespace, nobody can sign in until you restore it or change the rules.
 
 ## Add a sign-in button
 
@@ -111,8 +111,15 @@ could sign your user in to the attacker's account. For the requests, see the
 Unfurl Cloud checks the rules at every sign-in, even for trusted applications
 and users who authorized yours before.
 
-In the authorization code flow, Unfurl Cloud sends a denied user to your
-redirect URI with the standard error:
+In the authorization code flow, a denied user who hasn't authorized your
+application gets the message `You do not have access to this application.` on Unfurl Cloud,
+with a link back to your application. Your application hears about the denial
+only if they select the link. This way, a site can't find out who its visitors
+are before they agree to sign in.
+
+The link goes to your redirect URI with the standard error. Unfurl Cloud sends
+denied users there directly if they authorized your application before, or if it
+is trusted:
 
 ```plaintext
 https://app.example.com/callback?error=access_denied&error_description=...&state=...
@@ -132,7 +139,7 @@ on what it does:
 |------------------|-------------|
 | Refreshes its access tokens | At the next refresh, which fails with `invalid_grant`. |
 | Calls [`POST /oauth/introspect`](https://datatracker.ietf.org/doc/html/rfc7662) with its client credentials and the user's token | At the next call, which answers `{"active": false}`. |
-| Only signs users in | At the next sign-in. |
+| Only signs users in | At the next sign-in. A sign-in that is under way fails with `invalid_grant` when you exchange the code. |
 
 When the rules deny a refresh or an introspection, Unfurl Cloud also revokes the
 user's other tokens for your application. Until then, an access token keeps
@@ -168,8 +175,7 @@ token and ask again. For all parameters, see
 Ask at sign-in and after each token refresh, or before a sensitive write. An
 answer you keep for longer can be out of date.
 
-Instance administrators always pass project and group rules in this check,
-although they need membership to sign in.
+Instance administrators need membership in this check too.
 
 OAuth scopes don't do this job. They limit what your application can do in
 Unfurl Cloud, not what a user can do in your application.

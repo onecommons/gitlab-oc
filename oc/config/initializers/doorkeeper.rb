@@ -15,6 +15,34 @@ Doorkeeper::OAuth::Authorization::Token.singleton_class.prepend(
   end
 )
 
+Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
+  # Last, so that only the code's own application may cause a revocation
+  validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
+
+  prepend(
+    Module.new do
+      # @note Revokes after the request has failed, outside the validation and any transaction
+      def authorize
+        super.tap do
+          OC::Gitlab::Auth::OAuth::AccessPolicy.revoke!(grant.application, oc_grant_user) if @oc_access_denied
+        end
+      end
+
+      private
+
+      def validate_oc_access_policy
+        @oc_access_denied = !OC::Gitlab::Auth::OAuth::AccessPolicy.allowed?(grant.application, oc_grant_user)
+
+        !@oc_access_denied
+      end
+
+      def oc_grant_user
+        @oc_grant_user ||= User.find_by_id(grant.resource_owner_id)
+      end
+    end
+  )
+end
+
 Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
 

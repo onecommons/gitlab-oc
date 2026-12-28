@@ -34,6 +34,12 @@ RSpec.describe OC::Authn::OauthApplicationAccessPolicy, feature_category: :syste
       expect(policy.auth_project).to eq(project.full_path)
     end
 
+    it 'shows a minimal level as guest, which the form has an option for' do
+      save(group_application, 'auth_project' => project.full_path, 'auth_project_access' => 'minimal')
+
+      expect(group_application.reload.oc_access_policy.auth_project_access).to eq('guest')
+    end
+
     it 'accepts an id' do
       expect(save(group_application, 'auth_project' => project.id.to_s)).to be(true)
       expect(group_application.reload.oc_access_policy.rules).to eq('auth_project' => project.id)
@@ -140,5 +146,49 @@ RSpec.describe OC::Authn::OauthApplicationAccessPolicy, feature_category: :syste
 
     save(group_application, 'auth_project' => project.full_path)
     expect(group_application.iam_routing_enabled?).to be(false)
+  end
+
+  describe 'when the application moves to another organization' do
+    let_it_be(:old_organization) { create(:organization) }
+    let_it_be(:new_organization) { create(:organization) }
+    let_it_be(:member) { create(:user, organization: old_organization) }
+    let_it_be(:moved_group) { create(:group, organization: old_organization, owners: member) }
+
+    before_all do
+      ::Organizations::OrganizationUser.create_owner(new_organization, member)
+    end
+
+    def create_policy(**attributes)
+      application = create(:oauth_application, organization: old_organization, **attributes)
+      create(:oc_oauth_application_access_policy, oauth_application: application)
+    end
+
+    it 'follows with the group that owns it' do
+      policy = create_policy(owner_id: moved_group.id, owner_type: 'Namespace')
+      other_policy = create_policy(owner: member)
+
+      result = Organizations::Transfer::GroupsService.new(
+        group: Group.find(moved_group.id), new_organization: new_organization, current_user: member).execute
+      expect(result).to be_success
+
+      expect(policy.reload.organization_id).to eq(new_organization.id)
+      expect(other_policy.reload.organization_id).to eq(old_organization.id)
+    end
+
+    it 'follows with the user who owns it' do
+      policy = create_policy(owner: member)
+
+      Organizations::Transfer::UsersService.new(
+        users: User.id_in(member.id), new_organization: new_organization).execute
+
+      expect(policy.reload.organization_id).to eq(new_organization.id)
+    end
+
+    it 'cannot lose its policy with the old organization' do
+      policy = create_policy(owner: member)
+      policy.oauth_application.update_columns(organization_id: new_organization.id)
+
+      expect { old_organization.delete }.to raise_error(ActiveRecord::InvalidForeignKey)
+    end
   end
 end

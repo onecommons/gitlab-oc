@@ -15,6 +15,8 @@ module OC
       belongs_to :oauth_application, class_name: '::Authn::OauthApplication', inverse_of: :oc_access_policy
       belongs_to :organization, class_name: '::Organizations::Organization'
 
+      scope :for_applications, ->(applications) { where(oauth_application_id: applications.select(:id)) }
+
       before_validation :copy_organization, :resolve_paths
 
       validates :access_token_ttl, allow_nil: true,
@@ -45,11 +47,17 @@ module OC
         return true if rules.blank?
 
         # Checked every time: a target can be transferred out of the owner's namespace.
-        disallowed_targets.empty? && ::OC::Gitlab::Auth::OAuth::AccessPolicy.new(rules, user).allowed?
+        disallowed_targets.empty? && !targets_scheduled_for_deletion? &&
+          ::OC::Gitlab::Auth::OAuth::AccessPolicy.new(rules, user).allowed?
       end
 
       %w[auth_project_access auth_group_access auth_access].each do |key|
-        define_method(key) { rules[key].is_a?(Hash) ? rules[key]['read'] : rules[key] }
+        define_method(key) do
+          level = rules[key].is_a?(Hash) ? rules[key]['read'] : rules[key]
+
+          # The form has no option for minimal, and would select `public` instead
+          level == 'minimal' ? 'guest' : level
+        end
       end
 
       def auth_project
@@ -71,8 +79,9 @@ module OC
         value.is_a?(String) ? value.strip : value
       end
 
+      # @note Follows the application, which can be transferred
       def copy_organization
-        self.organization_id ||= oauth_application&.organization_id
+        self.organization_id = oauth_application.organization_id if oauth_application
       end
 
       # @note Ids, because the path of a renamed project can be taken by another one. What
@@ -101,6 +110,10 @@ module OC
 
       def disallowed_targets
         %w[auth_project auth_group].select { |key| rules.key?(key) && !target_allowed?(target(key)) }
+      end
+
+      def targets_scheduled_for_deletion?
+        %w[auth_project auth_group].any? { |key| target(key)&.scheduled_for_deletion_in_hierarchy_chain? }
       end
 
       # @note Depends on where the target is, never on who wrote the rule: an author who

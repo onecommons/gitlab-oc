@@ -17,7 +17,19 @@ module OC
         return unless pre_auth.authorizable?
         return if ::OC::Gitlab::Auth::OAuth::AccessPolicy.allowed?(pre_auth.client.application, current_user)
 
-        redirect_or_render(authorization.deny)
+        denial = authorization.deny
+        return redirect_or_render(denial) if oc_consent_known? || !denial.redirectable?
+
+        # Users who meet the rules stop at the consent page. Sending the others straight
+        # back would tell any site that links here which of the two a visitor is.
+        render 'doorkeeper/authorizations/oc_denied',
+          locals: { application_name: pre_auth.client.name, redirect_uri: denial.redirect_uri }
+      end
+
+      def oc_consent_known?
+        application = pre_auth.client.application
+
+        application.trusted? || ::OauthAccessToken.authorized_tokens_for(application.id, current_user).exists?
       end
     end
   end

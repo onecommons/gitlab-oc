@@ -47,7 +47,6 @@ module OC
           def allowed?
             return true if rules.blank?
             return false unless user&.active?
-            return true if readable_project_suffices?
 
             [account_passes?, project_passes?, group_passes?].compact.all?
           end
@@ -62,13 +61,13 @@ module OC
             value.is_a?(Hash) ? value['read'] : value
           end
 
-          def readable_project_suffices?
+          # @note Members of a private project meet `public` as guests, see LEVELS
+          def open_project?
             return false unless level('auth_project_access') == 'public' && project
 
             # Not Ability: it lets an admin in admin mode, which exists only in a
             # browser session, read every project, so refreshes would then fail.
-            project.public? || (project.internal? && !user.external?) ||
-              project_access >= ::Gitlab::Access::GUEST
+            project.public? || (project.internal? && !user.external?)
           end
 
           def account_passes?
@@ -88,7 +87,7 @@ module OC
           def project_passes?
             return unless rules.key?('auth_project') || rules.key?('auth_project_access')
 
-            meets?('auth_project_access') { project && project_access }
+            open_project? || meets?('auth_project_access') { project && project_access }
           end
 
           def group_passes?

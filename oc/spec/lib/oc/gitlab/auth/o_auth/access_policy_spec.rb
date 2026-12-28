@@ -51,6 +51,19 @@ RSpec.describe OC::Gitlab::Auth::OAuth::AccessPolicy, feature_category: :system_
       described_class.new(rules, for_user).allowed?
     end
 
+    it 'checks the other rules for a project everyone can see', :aggregate_failures do
+      rules = { 'auth_project' => create(:project, :public).id, 'auth_project_access' => 'public' }
+      group_rule = rules.merge('auth_group' => group.id, 'auth_group_access' => 'developer')
+
+      expect(allowed?(rules)).to be(true)
+      expect(allowed?(rules.merge('auth_access' => 'normal'))).to be(true)
+      expect(allowed?(rules.merge('auth_access' => 'admin'))).to be(false)
+      expect(allowed?(group_rule)).to be(false)
+
+      group.add_developer(user)
+      expect(allowed?(group_rule)).to be(true)
+    end
+
     it 'counts membership inherited from a group' do
       group.add_developer(user)
 

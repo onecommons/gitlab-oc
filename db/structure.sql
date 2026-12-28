@@ -62703,6 +62703,9 @@ ALTER TABLE ONLY ml_experiments
 ALTER TABLE ONLY merge_requests_risk_assessments
     ADD CONSTRAINT fk_mr_risk_assessments_on_duo_workflow_id FOREIGN KEY (duo_workflow_id) REFERENCES duo_workflows_workflows(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY oc_oauth_application_access_policies
+    ADD CONSTRAINT fk_oc_oauth_app_access_policies_organization_id FOREIGN KEY (organization_id) REFERENCES organizations(id);
+
 ALTER TABLE ONLY path_locks
     ADD CONSTRAINT fk_path_locks_user_id FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE;
 
@@ -63749,9 +63752,6 @@ ALTER TABLE ONLY analytics_dashboards_pointers
 
 ALTER TABLE ONLY ci_builds_runner_session
     ADD CONSTRAINT fk_rails_70707857d3_p FOREIGN KEY (partition_id, build_id) REFERENCES p_ci_builds(partition_id, id) ON UPDATE CASCADE ON DELETE CASCADE;
-
-ALTER TABLE ONLY oc_oauth_application_access_policies
-    ADD CONSTRAINT fk_rails_70809f4723 FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY list_user_preferences
     ADD CONSTRAINT fk_rails_70b2ef5ce2 FOREIGN KEY (list_id) REFERENCES lists(id) ON DELETE CASCADE;
