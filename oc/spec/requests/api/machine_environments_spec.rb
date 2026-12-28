@@ -33,7 +33,7 @@ RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
   it 'gives the machine what the deployment published', :aggregate_failures do
     publish
     expect(response).to have_gitlab_http_status(:ok)
-    expect(json_response).to match('name' => 'production.my-blog', 'version' => Digest::SHA256.hexdigest(content),
+    expect(json_response).to match('name' => 'production.my-blog', 'version' => be_present,
       'updated_at' => be_present, 'enrolled_at' => nil)
 
     enroll(enrollment_token)
@@ -60,6 +60,16 @@ RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
     fetch('If-None-Match': etag)
     expect(response).to have_gitlab_http_status(:ok)
     expect(response.body).to eq("DB_PASSWORD='changed'\n")
+  end
+
+  it 'does not tell users whether they published the same content again', :aggregate_failures do
+    publish
+    before = json_response
+    travel(1.minute) { publish }
+
+    expect(json_response['version']).to be_present
+    expect(json_response['version']).not_to eq(before['version'])
+    expect(json_response['updated_at']).not_to eq(before['updated_at'])
   end
 
   it 'refuses the machine once the environment is deleted', :aggregate_failures do

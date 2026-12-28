@@ -39,12 +39,12 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 ```
 
 ```json
-{"name":"production.my-blog","version":"5891b5b522d5df086d0ff0b110fbd9d21bb4fc7163af34d08286a2e846f6be03","updated_at":"2026-12-28T08:00:00.000Z","enrolled_at":null}
+{"name":"production.my-blog","version":"0b8f9c1e-6a55-4a0e-9f0b-2f6d1c7e4a83","updated_at":"2026-12-28T08:00:00.000Z","enrolled_at":null}
 ```
 
-The content is any text of up to 256 KiB. `version` is its SHA-256 digest. Treat
-it as sensitive if the content would be easy to guess. `enrolled_at` is `null`
-until a machine uses the latest enrollment token.
+The content is any text of up to 256 KiB. `version` is a random value that changes
+each time you publish. `enrolled_at` is `null` until a machine uses the latest
+enrollment token.
 
 To see this again without publishing, send a `GET` request to the same URL.
 

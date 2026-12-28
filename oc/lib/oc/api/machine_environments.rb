@@ -50,7 +50,7 @@ module OC
         route_setting :authorization, permissions: :update_variable, boundary_type: :project
         put ':id/oc/machine_environments/:name', urgency: :low do
           record = machine_environments.find_or_initialize_by(name: params[:name]) # rubocop:disable CodeReuse/ActiveRecord -- as above
-          render_validation_error!(record) unless record.update(content: params[:content])
+          render_validation_error!(record) unless record.publish(params[:content])
 
           present record, with: Entities::MachineEnvironment
         end

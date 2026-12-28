@@ -13,6 +13,7 @@ class CreateOCMachineEnvironments < Gitlab::Database::Migration[2.4]
       t.datetime_with_timezone :enrolled_at
 
       t.text :name, null: false, limit: 255
+      t.text :version, null: false, limit: 255
       t.text :enrollment_token_digest, limit: 255,
         index: { unique: true, name: 'index_oc_machine_environments_on_enrollment_token_digest' }
       t.text :credential_digest, limit: 255,

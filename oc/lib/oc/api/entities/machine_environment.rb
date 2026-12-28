@@ -6,7 +6,7 @@ module OC
       # Never the content: only the machine can read it
       class MachineEnvironment < Grape::Entity
         expose :name, documentation: { type: 'String', example: 'production.my-blog' }
-        expose :version, documentation: { type: 'String', desc: 'SHA-256 digest of the content' }
+        expose :version, documentation: { type: 'String', desc: 'Changes each time the content is published' }
         expose :updated_at, documentation: { type: 'DateTime', example: '2026-12-28T08:00:00.000Z' }
         expose :enrolled_at, documentation: {
           type: 'DateTime', example: '2026-12-28T08:00:00.000Z',

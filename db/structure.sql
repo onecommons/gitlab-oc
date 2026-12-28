@@ -27084,10 +27084,12 @@ CREATE TABLE oc_machine_environments (
     enrollment_token_expires_at timestamp with time zone,
     enrolled_at timestamp with time zone,
     name text NOT NULL,
+    version text NOT NULL,
     enrollment_token_digest text,
     credential_digest text,
     content text NOT NULL,
     CONSTRAINT check_5df6b88eed CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_6c58839367 CHECK ((char_length(version) <= 255)),
     CONSTRAINT check_82a0c78562 CHECK ((char_length(enrollment_token_digest) <= 255)),
     CONSTRAINT check_e136d6498f CHECK ((char_length(credential_digest) <= 255)),
     CONSTRAINT check_e7c9da529f CHECK ((char_length(content) <= 524288))

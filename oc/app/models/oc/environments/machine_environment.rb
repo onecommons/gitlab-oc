@@ -29,6 +29,7 @@ module OC
 
       validates :name, presence: true, length: { maximum: 255 }, format: { with: NAME_FORMAT },
         uniqueness: { scope: :project_id }
+      validates :version, presence: true
       validates :content, exclusion: { in: [nil], message: :blank }, bytesize: { maximum: -> { MAX_CONTENT_SIZE } }
 
       # @note A machine that lost the answer can repeat its request with the same credential
@@ -61,8 +62,10 @@ module OC
         update!(enrolled_at: Time.current)
       end
 
-      def version
-        ::Digest::SHA256.hexdigest(content)
+      # @note The version is random, and new even if the content isn't, because users can read it:
+      #   a digest would let them test guesses of a password
+      def publish(content)
+        update(content: content, version: SecureRandom.uuid)
       end
 
       private
