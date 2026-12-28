@@ -1,5 +1,5 @@
 {
-  "description": "Shared access-check cases for check.py, go/check.go and the gitlab-oc OAuth application access policy. Each case describes GitLab state (the caller, project acme/app with id 1, group acme with id 2) and the rules (auth_* params); every engine builds its own fake from it. 'user' null means a guest. 'access' is the caller's effective access level (10 guest, 20 reporter, 30 developer, 40 maintainer, 50 owner), absent if not a member. 'engines' limits a case to the listed engines (default: all of python, go, ruby); cases differ where the engines deliberately disagree. 'authtype' is checked by the plugins only. Instead of 'rules', a case may give 'query' (request query parameters) and 'config' (the API definition's config_data); the plugins then build the rules with their real merge function, where only the auth_* query keys count and config_data wins. 'url' (path and raw query) replaces 'query' where the path or the exact query matters; the API's listen path is /services/app.",
+  "description": "Shared access-check cases for check.py, go/check.go and the gitlab-oc OAuth application access policy. Each case describes GitLab state (the caller, project acme/app with id 1, group acme with id 2) and the rules (auth_* params); every engine builds its own fake from it. 'user' null means a guest. 'access' is the caller's effective access level (10 guest, 20 reporter, 30 developer, 40 maintainer, 50 owner), absent if not a member. 'member_state' is the state GitLab gives for the member (default active). 'engines' limits a case to the listed engines (default: all of python, go, ruby); cases differ where the engines deliberately disagree. 'authtype' is checked by the plugins only. Instead of 'rules', a case may give 'query' (request query parameters) and 'config' (the API definition's config_data); the plugins then build the rules with their real merge function, where only the auth_* query keys count and config_data wins. 'url' (path and raw query) replaces 'query' where the path or the exact query matters; the API's listen path is /services/app.",
   "cases": [
     {
       "name": "no rules allow a guest",
@@ -350,29 +350,7 @@
       "allowed": false
     },
     {
-      "name": "plugins: admin can see any project",
-      "engines": [
-        "python",
-        "go"
-      ],
-      "user": {
-        "admin": true
-      },
-      "project": {
-        "visibility": "private"
-      },
-      "rules": {
-        "auth_project": "acme/app",
-        "auth_project_access": "public"
-      },
-      "allowed": true,
-      "authtype": "private"
-    },
-    {
-      "name": "policy: admin gets no implicit project visibility",
-      "engines": [
-        "ruby"
-      ],
+      "name": "an admin doesn't see a private project without being a member",
       "user": {
         "admin": true
       },
@@ -2284,6 +2262,452 @@
       "engines": [
         "go"
       ]
+    },
+    {
+      "name": "caller can't get past auth_access with a public project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "config": {
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller can't get past a group rule with a public project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "config": {
+        "auth_group": "acme",
+        "auth_group_access": "developer"
+      },
+      "allowed": false
+    },
+    {
+      "name": "signed-in caller can't get past auth_access with a public project",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "config": {
+        "auth_access": "admin"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller can't make the configured project public",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_project_access": "public"
+      },
+      "config": {
+        "auth_project": "acme/app"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller can't lower the project level",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "query": {
+        "auth_project_access": "guest"
+      },
+      "config": {
+        "auth_project": "acme/app"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller can't lower the group level",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "query": {
+        "auth_group_access": "guest"
+      },
+      "config": {
+        "auth_group": "acme"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller can still name the project when its level is configured",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "query": {
+        "auth_project": "acme/app",
+        "auth_project_access": "owner"
+      },
+      "config": {
+        "auth_project_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "a project the caller names is an extra requirement",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 20
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "public project doesn't meet an account rule: guest",
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "public project doesn't meet an account rule: normal user",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_access": "admin"
+      },
+      "allowed": false
+    },
+    {
+      "name": "public project with a met account rule is private",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_access": "normal"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "public project doesn't meet a group rule: guest",
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "group": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": false
+    },
+    {
+      "name": "public project doesn't meet a group rule: not a member",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "group": {
+        "visibility": "public"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": false
+    },
+    {
+      "name": "public project with a met group rule",
+      "user": {},
+      "project": {
+        "visibility": "public"
+      },
+      "group": {
+        "visibility": "private",
+        "access": 20
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_group": "acme",
+        "auth_group_access": "reporter"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "internal project doesn't meet a group rule",
+      "user": {},
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public",
+        "auth_group": "acme"
+      },
+      "allowed": false
+    },
+    {
+      "name": "caller's public project doesn't meet an account rule",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "project": {
+        "visibility": "public"
+      },
+      "query": {
+        "auth_project": "acme/app"
+      },
+      "config": {
+        "auth_project_access": "public",
+        "auth_access": "normal"
+      },
+      "allowed": false
+    },
+    {
+      "name": "read-only account rule denies writes",
+      "user": {},
+      "method": "POST",
+      "rules": {
+        "auth_access": {
+          "read": "normal"
+        }
+      },
+      "allowed": false
+    },
+    {
+      "name": "write-only account rule denies guest reads",
+      "user": null,
+      "rules": {
+        "auth_access": {
+          "write": "normal"
+        }
+      },
+      "allowed": false
+    },
+    {
+      "name": "auth_access public opens reads to guests",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "rules": {
+        "auth_access": {
+          "read": "public",
+          "write": "normal"
+        }
+      },
+      "allowed": true,
+      "authtype": "public"
+    },
+    {
+      "name": "auth_access public for reads doesn't open writes",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "method": "POST",
+      "rules": {
+        "auth_access": {
+          "read": "public",
+          "write": "normal"
+        }
+      },
+      "allowed": false
+    },
+    {
+      "name": "read-only project access defaults writes to owner",
+      "user": {},
+      "method": "POST",
+      "project": {
+        "visibility": "private",
+        "access": 40
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": {
+          "read": "reporter"
+        }
+      },
+      "allowed": false
+    },
+    {
+      "name": "a rule of the wrong type denies",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "rules": {
+        "auth_access": [
+          "normal"
+        ]
+      },
+      "allowed": false
+    },
+    {
+      "name": "a rule set to false denies",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "rules": {
+        "auth_access": false
+      },
+      "allowed": false
+    },
+    {
+      "name": "blocked project member is denied",
+      "user": {},
+      "project": {
+        "visibility": "private",
+        "access": 50,
+        "member_state": "blocked"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "guest"
+      },
+      "allowed": false
+    },
+    {
+      "name": "blocked group member is denied",
+      "user": {},
+      "group": {
+        "visibility": "private",
+        "access": 50,
+        "member_state": "blocked"
+      },
+      "rules": {
+        "auth_group": "acme",
+        "auth_group_access": "guest"
+      },
+      "allowed": false
+    },
+    {
+      "name": "a blank project isn't a public one",
+      "engines": [
+        "python",
+        "go"
+      ],
+      "user": null,
+      "url": "/services/app/x?auth_project=",
+      "config": {
+        "auth_project_access": "public"
+      },
+      "allowed": false
+    },
+    {
+      "name": "an admin sees a private project as a member",
+      "user": {
+        "admin": true
+      },
+      "project": {
+        "visibility": "private",
+        "access": 10
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
+    },
+    {
+      "name": "an admin sees an internal project",
+      "user": {
+        "admin": true
+      },
+      "project": {
+        "visibility": "internal"
+      },
+      "rules": {
+        "auth_project": "acme/app",
+        "auth_project_access": "public"
+      },
+      "allowed": true,
+      "authtype": "private"
     }
   ]
 }

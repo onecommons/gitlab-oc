@@ -8,6 +8,7 @@ RSpec.describe OC::Gitlab::Auth::OAuth::AccessPolicy, feature_category: :system_
   describe 'the cases shared with the Tyk plugins' do
     cases = ::Gitlab::Json::SafeParser.parse(File.read(Rails.root.join('oc/spec/fixtures/oauth/access_cases.json')))['cases']
       .select { |shared_case| shared_case.fetch('engines', ['ruby']).include?('ruby') }
+      .select { |shared_case| shared_case['user'] && shared_case.fetch('method', 'GET') == 'GET' } # sign-ins only
 
     it 'has cases to run' do
       expect(cases.size).to be > 50
@@ -33,7 +34,8 @@ RSpec.describe OC::Gitlab::Auth::OAuth::AccessPolicy, feature_category: :system_
           targets['auth_group'] = group.id
         end
 
-        user.block! if attributes['state'] == 'blocked'
+        states = [attributes, *shared_case.values_at('project', 'group')].compact.pluck('state', 'member_state').flatten
+        user.block! if states.include?('blocked')
         rules = shared_case['rules'].to_h { |key, value| [key, targets.fetch(key, value)] }
 
         expect(described_class.new(rules, user).allowed?).to be(shared_case['allowed'])

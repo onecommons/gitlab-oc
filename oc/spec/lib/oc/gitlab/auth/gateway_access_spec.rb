@@ -9,12 +9,10 @@ RSpec.describe OC::Gitlab::Auth::GatewayAccess, feature_category: :system_access
 
   # It replaces the checks of the Tyk plugins, so it has to answer their cases.
   describe 'the cases shared with the Tyk plugins' do
-    # Where it deliberately answers something else
-    differences = { 'plugins: admin can see any project' => nil }
-
     cases = ::Gitlab::Json::SafeParser.parse(File.read(Rails.root.join('oc/spec/fixtures/oauth/access_cases.json')))['cases']
       .select { |shared_case| shared_case.fetch('engines', ['go']).include?('go') }
       .select { |shared_case| shared_case.key?('rules') } # the others are about how a plugin builds the rules
+      .reject { |shared_case| shared_case['rules']['auth_access'].to_s.include?('public') } # plugins leave this out
 
     it 'has cases to run' do
       expect(cases.size).to be > 50
@@ -36,12 +34,13 @@ RSpec.describe OC::Gitlab::Auth::GatewayAccess, feature_category: :system_access
           targets["auth_#{type}"] = target.id
         end
 
-        user.block! if attributes && attributes['state'] == 'blocked'
+        states = [attributes, *shared_case.values_at('project', 'group')].compact.pluck('state', 'member_state').flatten
+        user.block! if states.include?('blocked')
         rules = shared_case['rules'].to_h { |key, value| [key, targets.fetch(key, value)] }
         expected = shared_case['allowed'] ? shared_case['authtype'] : nil
 
         expect(authtype(rules, user, method: shared_case.fetch('method', 'GET')))
-          .to eq(differences.fetch(shared_case['name'], expected))
+          .to eq(expected)
       end
     end
   end
