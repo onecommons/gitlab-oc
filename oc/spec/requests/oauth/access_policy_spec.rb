@@ -224,7 +224,7 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
       expect(token.reload).not_to be_revoked
     end
 
-    it 'applies a lifetime set after the token was issued' do
+    it 'applies a lifetime set after the token was issued', :freeze_time do
       token = token_for(member, expires_in: 7200)
       application.oc_access_policy.update!(access_token_ttl: 600)
       refresh(token)
@@ -233,7 +233,7 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
       expect(token.reload.expires_in).to eq(7200)
     end
 
-    it 'never exceeds the lifetime set for the instance' do
+    it 'never exceeds the lifetime set for the instance', :freeze_time do
       stub_application_setting(oauth_access_token_expires_in: 300)
       application.oc_access_policy.update!(access_token_ttl: 600)
       refresh(token_for(member, expires_in: 7200))
@@ -242,7 +242,7 @@ RSpec.describe 'OAuth application access policy', feature_category: :system_acce
     end
   end
 
-  it 'gives the tokens issued for a code the lifetime of the policy' do
+  it 'gives the tokens issued for a code the lifetime of the policy', :freeze_time do
     application.oc_access_policy.update!(access_token_ttl: 600)
     sign_in(member)
     post oauth_authorization_path, params: authorize_params
