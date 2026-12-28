@@ -18,6 +18,14 @@ RSpec.describe CreateOCOauthPairwiseApplications, :migration, feature_category: 
     expect(table_exists?).to be(false)
   end
 
+  %i[gitlab_ci gitlab_sec].each do |schema|
+    it "rolls back on the #{schema} connection", migration: schema do
+      schema_migrate_up!
+
+      expect { schema_migrate_down! }.not_to raise_error
+    end
+  end
+
   it 'does not roll back while there are any', :aggregate_failures do
     schema_migrate_up!
     organization = table(:organizations).create!(name: 'Example', path: 'example')

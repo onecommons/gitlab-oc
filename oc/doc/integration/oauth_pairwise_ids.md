@@ -44,13 +44,46 @@ Without the keys, every private ID is lost.
 
 ## Go back to a version without private user IDs
 
-An earlier version gives applications with private user IDs their users' real IDs and
-profiles, so delete these applications first:
+> [!warning]
+> This is permanent. It deletes every application with private user IDs, and all their
+> private IDs are lost. The applications' owners can't match their returning users to
+> their old accounts afterwards. If you can, fix the problem in a newer version instead.
 
-1. In a Rails console, run `Feature.disable(:oc_pairwise_oauth_applications)`.
+An earlier version gives applications with private user IDs their users' real IDs and
+profiles. If you miss one, it reveals who its users are.
+
+In a Rails console on the version you have now:
+
+1. Stop people from creating more of these applications:
+
+   ```ruby
+   Feature.disable(:oc_pairwise_oauth_applications)
+   ```
+
 1. Wait two minutes, until every server knows that the flag is off.
-1. Delete every application that uses private user IDs. The database migration refuses
-   to roll back while any are left.
+1. List the applications. The **Admin** area shows only those of the instance, not
+   those of users and groups.
+
+   ```ruby
+   apps = Authn::OauthApplication.where(id: OC::Authn::OauthPairwiseApplication.select(:oauth_application_id))
+   apps.pluck(:id, :name, :owner_type, :owner_id)
+   ```
+
+1. Check the list, and tell the owners. Then delete the applications:
+
+   ```ruby
+   apps.find_each(&:destroy!)
+   ```
+
+1. Check that none are left. This must return `0` before you continue:
+
+   ```ruby
+   OC::Authn::OauthPairwiseApplication.count
+   ```
+
+1. Optional. Roll back the database migrations. The earlier version also works if you
+   don't. If you want to, do it now, because the earlier version doesn't have the
+   migration files.
 1. Install the earlier version.
 
 ## Create an application with private user IDs
