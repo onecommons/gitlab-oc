@@ -14,13 +14,13 @@ RSpec.describe OC::Environments::MachineEnvironment, feature_category: :continuo
 
   it 'stores neither the content nor the tokens as they are', :aggregate_failures do
     token = record.issue_enrollment_token!
+    expect(stored(:enrollment_token_encrypted)).to be_present
+    expect(stored(:enrollment_token_encrypted)).not_to include(token)
     described_class.enroll(token, credential)
 
     expect(described_class.find(record.id).content).to eq(record.content)
     expect(stored(:content)).to be_present
     expect(stored(:content)).not_to include('example')
-    expect(stored(:enrollment_token_digest)).to be_present
-    expect(stored(:enrollment_token_digest)).not_to include(token)
     expect(stored(:credential_digest)).to be_present
     expect(stored(:credential_digest)).not_to include(credential)
   end
@@ -35,28 +35,29 @@ RSpec.describe OC::Environments::MachineEnvironment, feature_category: :continuo
   describe '.enroll' do
     let!(:token) { record.issue_enrollment_token! }
 
-    it 'lets only the first credential in, however often it asks', :aggregate_failures do
-      expect(described_class.enroll(token, credential)).to eq(record)
+    it 'lets only the first credential in', :aggregate_failures do
       expect(described_class.enroll(token, credential)).to eq(record)
       expect(described_class.enroll(token, SecureRandom.urlsafe_base64(32))).to be_nil
+      expect(described_class.enroll(token, credential)).to be_nil
       expect(described_class.for_credential(credential)).to eq(record)
     end
 
-    it 'refuses an expired token, also for a machine that enrolled', :aggregate_failures do
-      described_class.enroll(token, credential)
-
+    it 'lets a machine in with the token of an earlier deployment', :aggregate_failures do
       travel_to(described_class::ENROLLMENT_TOKEN_LIFETIME.from_now + 1.second) do
         expect(described_class.enroll(token, credential)).to be_nil
-        expect(described_class.for_credential(credential)).to eq(record)
+
+        expect(record.issue_enrollment_token!).to eq(token)
+        expect(described_class.enroll(token, credential)).to eq(record)
       end
     end
 
-    it 'refuses a token that was replaced, and keeps the old machine until a new one enrolls', :aggregate_failures do
+    it 'keeps the old machine, and shows that it enrolled, until a new one enrolls', :aggregate_failures do
       described_class.enroll(token, credential)
       new_token = record.reload.issue_enrollment_token!
       new_credential = SecureRandom.urlsafe_base64(32)
 
-      expect(described_class.enroll(token, credential)).to be_nil
+      expect(new_token).not_to eq(token)
+      expect(record.reload.enrolled_at).to be_present
       expect(described_class.for_credential(credential)).to eq(record)
 
       expect(described_class.enroll(new_token, new_credential)).to eq(record)
@@ -64,12 +65,26 @@ RSpec.describe OC::Environments::MachineEnvironment, feature_category: :continuo
       expect(described_class.for_credential(new_credential)).to eq(record)
     end
 
-    it 'refuses a token that is replaced while a machine uses it' do
+    it 'refuses a token that another machine uses at the same time' do
       found = described_class.find_by_enrollment_token(token)
       allow(described_class).to receive(:find_by_enrollment_token).with(token).and_return(found)
-      described_class.find(record.id).issue_enrollment_token!
+      described_class.find(record.id).enroll(token, SecureRandom.urlsafe_base64(32))
 
       expect(described_class.enroll(token, credential)).to be_nil
+    end
+
+    it 'issues a new token when a machine enrolled in the meantime', :aggregate_failures do
+      stale = described_class.find(record.id)
+      described_class.enroll(token, credential)
+
+      expect(stale.issue_enrollment_token!).not_to eq(token)
+    end
+
+    it 'refuses a credential of another environment' do
+      described_class.enroll(token, credential)
+      other = create(:oc_machine_environment, project: record.project)
+
+      expect(described_class.enroll(other.issue_enrollment_token!, credential)).to be_nil
     end
 
     it 'refuses credentials that could be guessed', :aggregate_failures do
@@ -80,11 +95,20 @@ RSpec.describe OC::Environments::MachineEnvironment, feature_category: :continuo
 
     it 'refuses machines of a project that is being deleted', :aggregate_failures do
       described_class.enroll(token, credential)
+      new_token = record.reload.issue_enrollment_token!
       record.project.update!(pending_delete: true)
 
-      expect(described_class.enroll(token, credential)).to be_nil
+      expect(described_class.enroll(new_token, SecureRandom.urlsafe_base64(32))).to be_nil
       expect(described_class.for_credential(credential)).to be_nil
     end
+  end
+
+  it 'limits how many a project can have', :aggregate_failures do
+    stub_const("#{described_class}::MAX_PER_PROJECT", 1)
+
+    expect(build(:oc_machine_environment, project: record.project)).not_to be_valid
+    expect(build(:oc_machine_environment)).to be_valid
+    expect(record).to be_valid
   end
 
   it 'is deleted with its project' do

@@ -7,7 +7,8 @@ module Gitlab
         SANITIZED_HTTP_HEADERS = %w[
           Authorization Private-Token Job-Token Job-Scoped-Runner-Token
           X-Forge-Oauth-System X-Gitlab-Jira-User-Delegation
-        ].freeze
+          X-Unfurl-Enrollment-Token X-Unfurl-Machine-Credential
+        ].freeze # OC Change: the X-Unfurl headers
         SANITIZED_ATTRIBUTES = %i[user contexts extra tags].freeze
 
         # This processor removes sensitive fields or headers from the event

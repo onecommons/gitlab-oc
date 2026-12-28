@@ -14,8 +14,8 @@ class CreateOCMachineEnvironments < Gitlab::Database::Migration[2.4]
 
       t.text :name, null: false, limit: 255
       t.text :version, null: false, limit: 255
-      t.text :enrollment_token_digest, limit: 255,
-        index: { unique: true, name: 'index_oc_machine_environments_on_enrollment_token_digest' }
+      t.text :enrollment_token_encrypted, limit: 255,
+        index: { unique: true, name: 'index_oc_machine_environments_on_enrollment_token_encrypted' }
       t.text :credential_digest, limit: 255,
         index: { unique: true, name: 'index_oc_machine_environments_on_credential_digest' }
       # Encrypted (`encrypts :content`), so larger than the 256 KiB that the model allows

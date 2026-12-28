@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
-  let_it_be(:project) { create(:project, :private) }
+  let_it_be_with_reload(:project) { create(:project, :private) }
   let_it_be(:maintainer) { create(:user, maintainer_of: project) }
   let_it_be(:developer) { create(:user, developer_of: project) }
 
@@ -23,7 +23,8 @@ RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
 
   def enroll(token, with: credential)
     post api('/oc/machine_environment'),
-      headers: { 'X-Unfurl-Enrollment-Token' => token, 'X-Unfurl-Machine-Credential' => with }
+      headers: { 'Content-Type' => 'application/json', 'X-Unfurl-Enrollment-Token' => token,
+                 'X-Unfurl-Machine-Credential' => with }
   end
 
   def fetch(with: credential, **headers)
@@ -124,6 +125,58 @@ RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
     expect(record.content).to eq(content)
   end
 
+  it "keeps projects apart that use the same name", :aggregate_failures do
+    publish
+    other = create(:oc_machine_environment, name: 'production.my-blog', content: 'theirs',
+      project: create(:project, maintainers: maintainer))
+    other_path = "/projects/#{other.project_id}/oc/machine_environments/production.my-blog"
+
+    get api(other_path, maintainer)
+    expect(json_response['version']).to eq(other.version)
+    post api("#{other_path}/enrollment_token", maintainer)
+    enroll(json_response['token'])
+    fetch
+    expect(response.body).to eq('theirs')
+
+    delete api(other_path, maintainer)
+    expect(record.content).to eq(content)
+  end
+
+  it 'lets a granular token create an enrollment token only if it can read, too', :aggregate_failures do
+    publish
+    boundary = ::Authz::Boundary.for(project)
+    { %i[update_variable] => :forbidden, %i[read_variable update_variable] => :created }.each do |permissions, status|
+      token = create(:granular_pat, user: maintainer, boundary: boundary, permissions: permissions)
+      post api("#{path}/enrollment_token", personal_access_token: token)
+      expect(response).to have_gitlab_http_status(status)
+    end
+  end
+
+  it 'lets access be ended when CI/CD variables cannot be changed', :aggregate_failures do
+    publish
+    enroll(enrollment_token)
+    project.update!(archived: true)
+    publish
+    expect(response).to have_gitlab_http_status(:forbidden)
+
+    delete api(path, developer)
+    expect(response).to have_gitlab_http_status(:forbidden)
+    delete api(path, maintainer)
+    expect(response).to have_gitlab_http_status(:no_content)
+    fetch
+    expect(response).to have_gitlab_http_status(:unauthorized)
+  end
+
+  it 'refuses machines while the deletion of the project is scheduled', :aggregate_failures do
+    publish
+    enroll(enrollment_token)
+    delete api("/projects/#{project.id}", create(:user, owner_of: project))
+    expect(project.reload).not_to be_pending_delete
+
+    fetch
+    expect(response).to have_gitlab_http_status(:unauthorized)
+  end
+
   it 'refuses a token that can only read' do
     publish(personal_access_token: create(:personal_access_token, user: maintainer, scopes: %w[read_api]))
 
@@ -138,11 +191,23 @@ RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
     expect(response).to have_gitlab_http_status(:bad_request)
   end
 
-  it 'limits the requests with one credential', :freeze_time, :clean_gitlab_redis_rate_limiting do
-    allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
-    fetch
+  it 'limits the requests with one secret, not those of others', :freeze_time, :clean_gitlab_redis_rate_limiting,
+    :aggregate_failures do
+    { -> { fetch } => -> { fetch(with: 'other') }, -> { enroll('a') } => -> { enroll('b') } }.each do |mine, theirs|
+      30.times { mine.call }
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      mine.call
+      expect(response).to have_gitlab_http_status(:too_many_requests)
+      theirs.call
+      expect(response).to have_gitlab_http_status(:unauthorized)
+    end
+  end
 
-    expect(response).to have_gitlab_http_status(:too_many_requests)
+  it 'keeps the secrets of machines out of error reports' do
+    headers = { 'X-Unfurl-Enrollment-Token' => 'a', 'X-Unfurl-Machine-Credential' => 'b' }
+    filter = ActiveSupport::ParameterFilter.new(Gitlab::ErrorTracking::Processor::SanitizerProcessor::SANITIZED_HTTP_HEADERS)
+
+    expect(filter.filter(headers).values).to all(eq('[FILTERED]'))
   end
 
   it 'keeps the content out of the logs' do

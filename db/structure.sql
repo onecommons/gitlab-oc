@@ -27085,12 +27085,12 @@ CREATE TABLE oc_machine_environments (
     enrolled_at timestamp with time zone,
     name text NOT NULL,
     version text NOT NULL,
-    enrollment_token_digest text,
+    enrollment_token_encrypted text,
     credential_digest text,
     content text NOT NULL,
+    CONSTRAINT check_52015df89c CHECK ((char_length(enrollment_token_encrypted) <= 255)),
     CONSTRAINT check_5df6b88eed CHECK ((char_length(name) <= 255)),
     CONSTRAINT check_6c58839367 CHECK ((char_length(version) <= 255)),
-    CONSTRAINT check_82a0c78562 CHECK ((char_length(enrollment_token_digest) <= 255)),
     CONSTRAINT check_e136d6498f CHECK ((char_length(credential_digest) <= 255)),
     CONSTRAINT check_e7c9da529f CHECK ((char_length(content) <= 524288))
 );
@@ -51847,7 +51847,7 @@ CREATE INDEX index_oc_environment_providers_on_project_id ON oc_environment_prov
 
 CREATE UNIQUE INDEX index_oc_machine_environments_on_credential_digest ON oc_machine_environments USING btree (credential_digest);
 
-CREATE UNIQUE INDEX index_oc_machine_environments_on_enrollment_token_digest ON oc_machine_environments USING btree (enrollment_token_digest);
+CREATE UNIQUE INDEX index_oc_machine_environments_on_enrollment_token_encrypted ON oc_machine_environments USING btree (enrollment_token_encrypted);
 
 CREATE UNIQUE INDEX index_oc_machine_environments_on_project_id_and_name ON oc_machine_environments USING btree (project_id, name);
 

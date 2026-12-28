@@ -14,13 +14,11 @@ can read.
 1. The machine fetches the variables with that credential, then and later.
 
 The enrollment token works for one machine, for an hour. The first machine to use
-it is the only one that it lets in. If a machine can't enroll with a new token,
-something else might have used the token. In that case, change the passwords and
-create a new token.
+it is the only one that it lets in.
 
-Unfurl Cloud encrypts the variables, and stores only digests of the token and
-the credential. Users can replace the variables, but this API never returns them
-to a user.
+Unfurl Cloud encrypts the variables and the token, and stores only a digest of the
+credential. This API doesn't return the variables to users, but whoever can create
+an enrollment token can use it to fetch them.
 
 ## Publish the variables
 
@@ -43,8 +41,8 @@ curl --request PUT --header "PRIVATE-TOKEN: <your_access_token>" \
 ```
 
 The content is any text of up to 256 KiB. `version` is a random value that changes
-each time you publish. `enrolled_at` is `null` until a machine uses the latest
-enrollment token.
+each time you publish. `enrolled_at` is when the last machine enrolled, or `null`.
+A project can have up to 1,000 machine environments.
 
 To see this again without publishing, send a `GET` request to the same URL.
 
@@ -59,28 +57,29 @@ curl --request POST --header "PRIVATE-TOKEN: <your_access_token>" \
 {"token":"<enrollment_token>","expires_at":"2026-12-28T09:00:00.000Z"}
 ```
 
-You can't read the token again. A new token replaces one that hasn't been used. A
-machine that already enrolled keeps its access until another machine enrolls.
+Until a machine uses the token, the same request returns the same token, valid for
+another hour. A machine that is still starting can then use the token from an earlier
+deployment. After that you get a new token, for a machine that replaces the first
+one. The first machine keeps its access until the new one enrolls.
 
-Create a token only when you create or replace a machine. A new token on each
-deployment changes the user data, which makes some cloud providers replace the
-machine.
+If the token in your user data changes with each deployment, some cloud providers
+replace the machine. Configure the deployment to ignore that change.
 
 ## Fetch the variables on the machine
 
 Make a credential of 43 to 128 letters, digits, `-`, or `_`, keep it in a file
-that only root can read, and register it:
+that only root can read, and register it. Each machine environment needs its own
+credential.
 
 ```shell
-curl --fail --request POST --header "X-Unfurl-Enrollment-Token: <enrollment_token>" \
+curl --fail --request POST --header "Content-Type: application/json" \
+  --header "X-Unfurl-Enrollment-Token: <enrollment_token>" \
   --header "X-Unfurl-Machine-Credential: <credential>" \
   --url "https://unfurl.cloud/api/v4/oc/machine_environment"
 ```
 
-If the machine doesn't get the answer, it can repeat the request with the same
-credential until the token expires.
-
-Then fetch the content:
+The token works only once. If the machine doesn't get the answer, it might have
+enrolled anyway, so try to fetch the content before you give up:
 
 ```shell
 curl --fail --header "X-Unfurl-Machine-Credential: <credential>" \
@@ -101,4 +100,19 @@ curl --request DELETE --header "PRIVATE-TOKEN: <your_access_token>" \
   --url "https://unfurl.cloud/api/v4/projects/<project_id>/oc/machine_environments/production.my-blog"
 ```
 
-Deleting the project does the same. The machine keeps what it already fetched.
+Deleting the project ends the access, too, even while the deletion is only
+scheduled. Archiving the project doesn't. The machine keeps what it already fetched.
+
+A machine keeps its access when the person who deployed it leaves the project. If
+that person could have kept the machine's credential, delete the variables and
+replace the machine.
+
+## A machine can't enroll
+
+If a machine can't enroll with a token that hasn't expired, something else might
+have used the token, and can now fetch the variables:
+
+1. Delete the machine environment. Do this first, or the new passwords go to
+   whoever used the token.
+1. Change the passwords.
+1. Publish the variables, create an enrollment token, and replace the machine.

@@ -2,7 +2,7 @@
 
 module OC
   module API
-    # See oc/doc/api/machine_environments.md
+    # See oc/doc/integration/machine_environments.md
     class MachineEnvironments < ::API::Base
       Record = ::OC::Environments::MachineEnvironment
 
@@ -32,7 +32,9 @@ module OC
       resource :projects, requirements: ::API::NAMESPACE_OR_PROJECT_REQUIREMENTS.merge(name: %r{[^/]+}) do
         before do
           authenticate!
-          authorize! :admin_cicd_variables, user_project # rubocop:disable Gitlab/Authz/PermissionCheck -- the same as for CI/CD variables
+          # The same as for CI/CD variables, but access can be ended when those can't be changed,
+          # for example because the project is archived
+          authorize! request.delete? ? :admin_project : :admin_cicd_variables, user_project
         end
 
         desc 'Create or update a machine environment' do
@@ -67,12 +69,13 @@ module OC
         end
 
         desc 'Create an enrollment token for a new machine' do
-          detail 'The token works for one machine, for an hour, and replaces an earlier one.'
+          detail 'The token works for one machine, for an hour. Returns the same token until a machine uses it.'
           success code: 201
           failure [{ code: 403, message: 'Forbidden' }, { code: 404, message: 'Not found' }]
           tags %w[machine_environments]
         end
-        route_setting :authorization, permissions: :update_variable, boundary_type: :project
+        # Whoever has the token can read the content
+        route_setting :authorization, permissions: [:read_variable, :update_variable], boundary_type: :project
         post ':id/oc/machine_environments/:name/enrollment_token', urgency: :low do
           record = machine_environment
           header 'Cache-Control', 'private, no-store'
@@ -95,7 +98,7 @@ module OC
       namespace :oc do
         desc 'Create a credential for a machine' do
           detail 'The machine sends an enrollment token and a credential that it made: 43 to 128 letters, digits, ' \
-            '`-` or `_`. It can repeat the request with the same credential until the token expires.'
+            '`-` or `_`. If it does not get the answer, it can try to use the credential.'
           success code: 204
           failure [{ code: 401, message: 'Unauthorized' }, { code: 429, message: 'Too many requests' }]
           tags %w[machine_environments]
@@ -123,7 +126,7 @@ module OC
           etag = %("#{record.version}")
           header 'ETag', etag
           header 'Cache-Control', 'private, no-store'
-          not_modified! if env['HTTP_IF_NONE_MATCH'] == etag
+          not_modified! if env['HTTP_IF_NONE_MATCH']&.delete_prefix('W/') == etag
 
           content_type 'text/plain'
           env['api.format'] = :binary
