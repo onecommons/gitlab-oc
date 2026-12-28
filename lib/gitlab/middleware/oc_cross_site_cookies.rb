@@ -2,7 +2,7 @@
 
 module Gitlab
   module Middleware
-    # Another site can request a page with fetch, <img>, or <object>. It can't read the answer,
+    # Another site can request a page with fetch, <img>, or <iframe>. It can't read the answer,
     # but can tell if it failed, which says whether its visitor has access. So such a request
     # is answered as if signed out. Links, forms, and CORS requests are not affected.
     #
@@ -10,7 +10,7 @@ module Gitlab
     # OC module there would keep oc/lib/oc.rb from loading.
     class OCCrossSiteCookies
       SITES = %w[cross-site same-site].freeze
-      EMBEDS = %w[embed object].freeze
+      EMBEDS = %w[embed frame iframe object].freeze
 
       def initialize(app)
         @app = app
@@ -22,7 +22,7 @@ module Gitlab
         env.delete('HTTP_COOKIE')
         status, headers, body = @app.call(env)
         # The new, signed-out session must not replace the visitor's own
-        headers.delete('Set-Cookie')
+        headers.keys.grep(/\Aset-cookie\z/i).each { |name| headers.delete(name) }
 
         [status, headers, body]
       end

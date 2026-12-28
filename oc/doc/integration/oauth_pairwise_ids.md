@@ -35,13 +35,23 @@ Feature.enable(:oc_pairwise_oauth_applications)
 
 Turning the flag off again only stops people from creating these applications.
 
-> [!warning]
-> Before you go back to a version without private user IDs, delete every application
-> that uses them. Otherwise they get their users' real IDs and profiles. The database
-> migration refuses to roll back while any are left.
-
 Back up the encryption keys in the instance's secrets file together with the database.
 Without the keys, every private ID is lost.
+
+> [!warning]
+> Never restore or edit the `oc_oauth_pairwise_applications` table on its own. An
+> application without its row in that table gets its users' real IDs and profiles.
+
+## Go back to a version without private user IDs
+
+An earlier version gives applications with private user IDs their users' real IDs and
+profiles, so delete these applications first:
+
+1. In a Rails console, run `Feature.disable(:oc_pairwise_oauth_applications)`.
+1. Wait two minutes, until every server knows that the flag is off.
+1. Delete every application that uses private user IDs. The database migration refuses
+   to roll back while any are left.
+1. Install the earlier version.
 
 ## Create an application with private user IDs
 

@@ -25,9 +25,11 @@ class CreateOCOauthPairwiseApplications < Gitlab::Database::Migration[2.4]
 
   # @note Without its row an application gets the users' real IDs, and the private ones are lost.
   def down
-    if select_value('SELECT 1 FROM oc_oauth_pairwise_applications LIMIT 1')
-      raise 'Delete the OAuth applications with private user IDs before you roll back'
+    # A migration that changes the schema can't read data otherwise
+    in_use = Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas.with_suppressed do
+      select_value('SELECT 1 FROM oc_oauth_pairwise_applications LIMIT 1')
     end
+    raise 'Delete the OAuth applications with private user IDs before you roll back' if in_use
 
     drop_table :oc_oauth_pairwise_applications
   end

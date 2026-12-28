@@ -8,9 +8,11 @@ class AddSectorApplicationsCountToOCOauthPairwiseApplications < Gitlab::Database
   end
 
   def down
-    if select_value('SELECT 1 FROM oc_oauth_pairwise_applications LIMIT 1')
-      raise 'Delete the OAuth applications with private user IDs before you roll back'
+    # A migration that changes the schema can't read data otherwise
+    in_use = Gitlab::Database::QueryAnalyzers::RestrictAllowedSchemas.with_suppressed do
+      select_value('SELECT 1 FROM oc_oauth_pairwise_applications LIMIT 1')
     end
+    raise 'Delete the OAuth applications with private user IDs before you roll back' if in_use
 
     remove_column :oc_oauth_pairwise_applications, :sector_applications_count
   end

@@ -41,6 +41,8 @@ RSpec.describe 'Requests that other sites make without CORS', feature_category: 
     'cross-site' | 'no-cors'  | 'image'
     'same-site'  | 'no-cors'  | 'empty'
     'cross-site' | 'navigate' | 'object'
+    'cross-site' | 'navigate' | 'iframe'
+    'same-site'  | 'navigate' | 'frame'
   end
 
   with_them do

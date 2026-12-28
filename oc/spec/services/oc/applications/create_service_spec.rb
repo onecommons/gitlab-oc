@@ -21,17 +21,27 @@ RSpec.describe Applications::CreateService, feature_category: :system_access do
   end
 
   # Saved without its record, it would get the users' real IDs
-  it 'creates nothing when the application to share with is deleted meanwhile', :aggregate_failures do
-    source
-    allow_next_instance_of(OC::Authn::OauthPairwiseApplication) do |record|
-      allow(record).to receive(:count_in_sector).and_wrap_original do |original|
-        OC::Authn::OauthPairwiseApplication.where(oauth_application_id: source.id).delete_all
-        original.call
+  context 'when the application to share with is deleted meanwhile' do
+    before do
+      source
+      allow_next_instance_of(OC::Authn::OauthPairwiseApplication) do |record|
+        allow(record).to receive(:count_in_sector).and_wrap_original do |original|
+          OC::Authn::OauthPairwiseApplication.where(oauth_application_id: source.id).delete_all
+          original.call
+        end
       end
     end
 
-    expect(application).not_to be_persisted
-    expect(application.errors.full_messages).to include(/was not found/)
-    expect(Authn::OauthApplication.where(name: 'Second')).to be_empty
+    it 'creates nothing', :aggregate_failures do
+      expect(application).not_to be_persisted
+      expect(application.errors.full_messages).to include(/was not found/)
+      expect(Authn::OauthApplication.where(name: 'Second')).to be_empty
+    end
+
+    it "creates nothing in a caller's transaction either", :aggregate_failures do
+      expect { ApplicationRecord.transaction { application } }
+        .to raise_error(OC::Authn::OauthPairwiseApplication::SectorGoneError)
+      expect(Authn::OauthApplication.where(name: 'Second')).to be_empty
+    end
   end
 end

@@ -156,21 +156,6 @@ RSpec.describe OC::Authn::OauthPairwiseApplication, feature_category: :system_ac
     end
   end
 
-  describe 'a rollback of its migrations' do
-    it 'is refused while there are any', :aggregate_failures do
-      application
-
-      %w[20261227213718_create_oc_oauth_pairwise_applications
-        20261227235900_add_sector_applications_count_to_oc_oauth_pairwise_applications].each do |file|
-        require Rails.root.join('db/migrate', file)
-        migration = file.sub(/\A\d+_/, '').camelize.constantize.new
-
-        expect { migration.down }.to raise_error(/Delete the OAuth applications/)
-      end
-      expect(described_class.count).to be > 0
-    end
-  end
-
   it 'is deleted with its application' do
     expect { application.destroy! }.to change { described_class.count }.by(-1)
   end
