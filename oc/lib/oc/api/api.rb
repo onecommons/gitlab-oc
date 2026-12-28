@@ -9,6 +9,7 @@ module OC
         mount ::API::UnfurlAccessToken
         mount OC::API::ProjectMirror
         mount OC::API::AccessCheck
+        mount OC::API::MachineEnvironments
       end
     end
   end

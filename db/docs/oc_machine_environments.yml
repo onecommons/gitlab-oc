@@ -1,0 +1,14 @@
+---
+table_name: oc_machine_environments
+classes:
+- OC::Environments::MachineEnvironment
+feature_categories:
+- continuous_delivery
+description: The environment variables of an application on a deployed machine, encrypted,
+  and digests of the tokens that let only that machine fetch them
+introduced_by_url:
+milestone: '19.7'
+gitlab_schema: gitlab_main_org
+sharding_key:
+  project_id: projects
+table_size: small

@@ -27076,6 +27076,32 @@ CREATE SEQUENCE oc_environment_providers_id_seq
 
 ALTER SEQUENCE oc_environment_providers_id_seq OWNED BY oc_environment_providers.id;
 
+CREATE TABLE oc_machine_environments (
+    id bigint NOT NULL,
+    project_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    enrollment_token_expires_at timestamp with time zone,
+    enrolled_at timestamp with time zone,
+    name text NOT NULL,
+    enrollment_token_digest text,
+    credential_digest text,
+    content text NOT NULL,
+    CONSTRAINT check_5df6b88eed CHECK ((char_length(name) <= 255)),
+    CONSTRAINT check_82a0c78562 CHECK ((char_length(enrollment_token_digest) <= 255)),
+    CONSTRAINT check_e136d6498f CHECK ((char_length(credential_digest) <= 255)),
+    CONSTRAINT check_e7c9da529f CHECK ((char_length(content) <= 524288))
+);
+
+CREATE SEQUENCE oc_machine_environments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oc_machine_environments_id_seq OWNED BY oc_machine_environments.id;
+
 CREATE TABLE oc_oauth_application_access_policies (
     id bigint NOT NULL,
     oauth_application_id bigint NOT NULL,
@@ -39364,6 +39390,8 @@ ALTER TABLE ONLY oc_cloudmap_events ALTER COLUMN id SET DEFAULT nextval('oc_clou
 
 ALTER TABLE ONLY oc_environment_providers ALTER COLUMN id SET DEFAULT nextval('oc_environment_providers_id_seq'::regclass);
 
+ALTER TABLE ONLY oc_machine_environments ALTER COLUMN id SET DEFAULT nextval('oc_machine_environments_id_seq'::regclass);
+
 ALTER TABLE ONLY oc_oauth_application_access_policies ALTER COLUMN id SET DEFAULT nextval('oc_oauth_application_access_policies_id_seq'::regclass);
 
 ALTER TABLE ONLY oc_oauth_pairwise_applications ALTER COLUMN id SET DEFAULT nextval('oc_oauth_pairwise_applications_id_seq'::regclass);
@@ -43289,6 +43317,9 @@ ALTER TABLE ONLY oc_cloudmap_events
 
 ALTER TABLE ONLY oc_environment_providers
     ADD CONSTRAINT oc_environment_providers_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oc_machine_environments
+    ADD CONSTRAINT oc_machine_environments_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oc_oauth_application_access_policies
     ADD CONSTRAINT oc_oauth_application_access_policies_pkey PRIMARY KEY (id);
@@ -51811,6 +51842,12 @@ CREATE INDEX index_oc_cloudmap_events_on_project_id ON oc_cloudmap_events USING 
 CREATE UNIQUE INDEX index_oc_environment_providers_on_environment_id ON oc_environment_providers USING btree (environment_id);
 
 CREATE INDEX index_oc_environment_providers_on_project_id ON oc_environment_providers USING btree (project_id);
+
+CREATE UNIQUE INDEX index_oc_machine_environments_on_credential_digest ON oc_machine_environments USING btree (credential_digest);
+
+CREATE UNIQUE INDEX index_oc_machine_environments_on_enrollment_token_digest ON oc_machine_environments USING btree (enrollment_token_digest);
+
+CREATE UNIQUE INDEX index_oc_machine_environments_on_project_id_and_name ON oc_machine_environments USING btree (project_id, name);
 
 CREATE UNIQUE INDEX index_oc_oauth_app_access_policies_on_oauth_application_id ON oc_oauth_application_access_policies USING btree (oauth_application_id);
 
@@ -63435,6 +63472,9 @@ ALTER TABLE ONLY scim_identities
 
 ALTER TABLE ONLY snippet_user_mentions
     ADD CONSTRAINT fk_rails_4d3f96b2cb FOREIGN KEY (note_id) REFERENCES notes(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oc_machine_environments
+    ADD CONSTRAINT fk_rails_4d956f68d2 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY saved_views
     ADD CONSTRAINT fk_rails_4de531feff FOREIGN KEY (namespace_id) REFERENCES namespaces(id) ON DELETE CASCADE;

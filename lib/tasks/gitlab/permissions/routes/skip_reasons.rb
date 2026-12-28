@@ -26,6 +26,7 @@ module Tasks
             kas_jwt_auth: 'Kubernetes agent JWT',
             mailroom_token_auth: 'Mailroom token',
             modular_service_token_exchange: 'Modular service token exchange',
+            oc_machine_credential_auth: 'Credential of a deployed machine', # OC Change
             openbao_token_auth: 'OpenBao token',
             external_registry_redirect: 'External registry redirect',
             ai_workflows_token_auth: 'AI Workflows OAuth token',

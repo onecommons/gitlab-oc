@@ -20,6 +20,13 @@ module OC
                   limit: 6000,
                   period: 1.minute,
                   action: :limit
+                ),
+                oc_machine_environment: ::Labkit::RateLimit::Rule.new(
+                  name: 'limit_oc_machine_environments_by_token',
+                  characteristics: %i[token],
+                  limit: 30,
+                  period: 1.minute,
+                  action: :limit
                 )
               )
             end

@@ -1079,6 +1079,8 @@ projects:
 - observability_metrics_issues_connections.project_id
 - observability_project_o11y_settings.project_id
 - observability_traces_issues_connections.project_id
+# OC Change -- cascade-only delete is intended: the machine loses access with its project
+- oc_machine_environments.project_id
 - operations_feature_flags.project_id
 - operations_feature_flags_clients.project_id
 - operations_feature_flags_issues.project_id

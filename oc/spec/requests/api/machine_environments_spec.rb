@@ -1,0 +1,143 @@
+# frozen_string_literal: true
+
+require 'spec_helper'
+
+RSpec.describe 'Machine environments', feature_category: :continuous_delivery do
+  let_it_be(:project) { create(:project, :private) }
+  let_it_be(:maintainer) { create(:user, maintainer_of: project) }
+  let_it_be(:developer) { create(:user, developer_of: project) }
+
+  let(:content) { "DB_PASSWORD='p$a\"ss #1'\nEMPTY=\n" }
+  let(:path) { "/projects/#{project.id}/oc/machine_environments/production.my-blog" }
+  let(:credential) { SecureRandom.urlsafe_base64(32) }
+  let(:record) { OC::Environments::MachineEnvironment.find_by!(project: project) }
+
+  def publish(user = maintainer, text: content, **options)
+    put api(path, user, **options), params: { content: text }
+  end
+
+  def enrollment_token
+    post api("#{path}/enrollment_token", maintainer)
+    json_response['token']
+  end
+
+  def enroll(token, with: credential)
+    post api('/oc/machine_environment'),
+      headers: { 'X-Unfurl-Enrollment-Token' => token, 'X-Unfurl-Machine-Credential' => with }
+  end
+
+  def fetch(with: credential, **headers)
+    get api('/oc/machine_environment'), headers: { 'X-Unfurl-Machine-Credential' => with, **headers }.compact
+  end
+
+  it 'gives the machine what the deployment published', :aggregate_failures do
+    publish
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response).to match('name' => 'production.my-blog', 'version' => Digest::SHA256.hexdigest(content),
+      'updated_at' => be_present, 'enrolled_at' => nil)
+
+    enroll(enrollment_token)
+    expect(response).to have_gitlab_http_status(:no_content)
+
+    fetch
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(response.body).to eq(content)
+    expect(response.media_type).to eq('text/plain')
+    expect(response.headers['Cache-Control']).to eq('private, no-store')
+  end
+
+  it 'sends the content again only when it changed', :aggregate_failures do
+    publish
+    enroll(enrollment_token)
+    fetch
+    etag = response.headers['ETag']
+
+    fetch('If-None-Match': etag)
+    expect(response).to have_gitlab_http_status(:not_modified)
+    expect(response.body).to be_empty
+
+    publish(text: "DB_PASSWORD='changed'\n")
+    fetch('If-None-Match': etag)
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(response.body).to eq("DB_PASSWORD='changed'\n")
+  end
+
+  it 'refuses the machine once the environment is deleted', :aggregate_failures do
+    publish
+    enroll(enrollment_token)
+    delete api(path, maintainer)
+    expect(response).to have_gitlab_http_status(:no_content)
+
+    fetch
+    expect(response).to have_gitlab_http_status(:unauthorized)
+  end
+
+  it 'refuses anyone without a valid credential or enrollment token', :aggregate_failures do
+    publish
+    token = enrollment_token
+    enroll(token)
+
+    [nil, '', 'wrong', token].each do |wrong|
+      fetch(with: wrong)
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      enroll(wrong || '', with: SecureRandom.urlsafe_base64(32))
+      expect(response).to have_gitlab_http_status(:unauthorized)
+    end
+
+    get api('/oc/machine_environment', maintainer)
+    expect(response).to have_gitlab_http_status(:unauthorized)
+  end
+
+  it 'never returns the content, or the token again, to users', :aggregate_failures do
+    publish
+    token = enrollment_token
+    get api(path, maintainer)
+
+    expect(response).to have_gitlab_http_status(:ok)
+    expect(json_response.keys).to match_array(%w[name version updated_at enrolled_at])
+    expect(response.body).not_to include(token)
+  end
+
+  it 'allows only users who can manage CI/CD variables', :aggregate_failures do
+    publish
+    { developer => :forbidden, create(:user) => :not_found, nil => :unauthorized }.each do |user, status|
+      publish(user, text: 'theirs')
+      expect(response).to have_gitlab_http_status(status)
+      get api(path, user)
+      expect(response).to have_gitlab_http_status(status)
+      post api("#{path}/enrollment_token", user)
+      expect(response).to have_gitlab_http_status(status)
+      delete api(path, user)
+      expect(response).to have_gitlab_http_status(status)
+    end
+
+    expect(record.content).to eq(content)
+  end
+
+  it 'refuses a token that can only read' do
+    publish(personal_access_token: create(:personal_access_token, user: maintainer, scopes: %w[read_api]))
+
+    expect(response).to have_gitlab_http_status(:forbidden)
+  end
+
+  it 'refuses bad names and content that is too large', :aggregate_failures do
+    put api("/projects/#{project.id}/oc/machine_environments/a%20b", maintainer), params: { content: content }
+    expect(response).to have_gitlab_http_status(:bad_request)
+
+    publish(text: 'a' * (OC::Environments::MachineEnvironment::MAX_CONTENT_SIZE + 1))
+    expect(response).to have_gitlab_http_status(:bad_request)
+  end
+
+  it 'limits the requests with one credential', :freeze_time, :clean_gitlab_redis_rate_limiting do
+    allow(Gitlab::ApplicationRateLimiter).to receive(:throttled_request?).and_return(true)
+    fetch
+
+    expect(response).to have_gitlab_http_status(:too_many_requests)
+  end
+
+  it 'keeps the content out of the logs' do
+    filter = ActiveSupport::ParameterFilter.new(Rails.application.config.filter_parameters)
+
+    expect(filter.filter('content' => content)).to eq('content' => '[FILTERED]')
+  end
+end
