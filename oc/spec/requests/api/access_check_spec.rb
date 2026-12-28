@@ -63,10 +63,35 @@ RSpec.describe 'Access checks for the API gateway', feature_category: :system_ac
       expect(json_response).to include('allowed' => true, 'user' => include('id' => developer.id))
     end
 
-    it 'lets an admin into a project they are not a member of' do
-      check(developer_rule, token: read_user_token(admin), method: 'POST')
+    it 'does not let an admin past the rules of an API', :aggregate_failures do
+      oauth_token = create(:oauth_access_token, resource_owner: admin, scopes: 'api')
 
-      expect(json_response).to include('allowed' => true, 'authtype' => 'private')
+      [developer_rule, { auth_group: group.full_path, auth_group_access: 'guest' }].each do |rules|
+        check(rules, token: read_user_token(admin), method: 'POST')
+        expect(json_response).to eq('allowed' => false)
+
+        check(rules, headers: { 'Authorization' => "Bearer #{oauth_token.plaintext_token}" })
+        expect(json_response).to eq('allowed' => false)
+      end
+    end
+
+    it 'does not let an admin past the rules in admin mode', :enable_admin_mode do
+      sign_in(admin)
+      check(developer_rule)
+
+      expect(json_response).to eq('allowed' => false)
+    end
+
+    it "meets the admin account rule with an application's token only if it can read projects", :aggregate_failures do
+      { 'read_user' => false, 'read_api' => true, 'api' => true }.each do |scopes, allowed|
+        token = create(:oauth_access_token, resource_owner: admin, scopes: scopes)
+        check({ auth_access: 'admin' }, headers: { 'Authorization' => "Bearer #{token.plaintext_token}" })
+
+        expect(json_response['allowed']).to be(allowed)
+      end
+
+      check({ auth_access: 'admin' }, token: read_user_token(admin))
+      expect(json_response['allowed']).to be(true)
     end
 
     it 'uses the level for the method' do
@@ -135,12 +160,11 @@ RSpec.describe 'Access checks for the API gateway', feature_category: :system_ac
   end
 
   describe 'with a gateway token that names a user' do
-    it 'answers for that user, without their private email' do
+    it 'answers for that user, with no more than their username' do
       check(developer_rule, token: gateway_token, about: developer.id)
 
       expect(json_response).to include('allowed' => true, 'authtype' => 'private')
-      expect(json_response['user']).to include('id' => developer.id)
-      expect(json_response['user']).not_to have_key('email')
+      expect(json_response['user']).to eq('id' => developer.id, 'username' => developer.username)
 
       check(developer_rule, token: gateway_token, about: user.id)
       expect(json_response).to eq('allowed' => false)

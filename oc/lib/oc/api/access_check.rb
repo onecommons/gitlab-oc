@@ -9,6 +9,7 @@ module OC
 
       RULES = %w[auth_access auth_project auth_project_access auth_group auth_group_access].freeze
       SIDES = %w[read write].freeze
+      ADMIN_SCOPES = %i[api read_api].freeze
       USER_HEADER = 'HTTP_X_UNFURL_CHECK_USER'
       ID_TOKEN_HEADER = 'HTTP_X_UNFURL_ID_TOKEN'
 
@@ -98,10 +99,19 @@ module OC
         end
 
         def user_details(user)
-          details = { id: user.id, username: user.username, name: user.name, public_email: user.public_email }
-          # A gateway token can ask about any user, so it must not collect addresses
-          details[:email] = user.email unless delegated?
+          details = { id: user.id, username: user.username }
+          # A gateway token can ask about any user, so it must not collect profiles
+          details.merge!(name: user.name, public_email: user.public_email, email: user.email) unless delegated?
           details
+        end
+
+        # @note Every application an admin signs in to holds a token of theirs, often with
+        #   only read_user, and could use it on an API that admits only admins.
+        def admin_account?
+          return false if delegated?
+          return true if access_token.nil? || access_token.is_a?(::PersonalAccessToken)
+
+          access_token.scopes.map(&:to_sym).intersect?(ADMIN_SCOPES)
         end
       end
 
@@ -145,7 +155,7 @@ module OC
 
           authtype = ::OC::Gitlab::Auth::GatewayAccess.new(
             rules.merge(targets.transform_values { |found| found&.id }), user,
-            method: params[:method], admins_pass: !delegated?
+            method: params[:method], admin_account: admin_account?
           ).authtype
           break present({ allowed: false }) unless authtype
 

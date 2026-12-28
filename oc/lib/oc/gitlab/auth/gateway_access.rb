@@ -5,11 +5,12 @@ module OC
     module Auth
       # Evaluates the access rules of an API definition for a request to the
       # gateway. Unlike signing in to an application, a request may come from a
-      # guest, may be a write, and instance admins reach every project and group.
+      # guest and may be a write.
       class GatewayAccess < OAuth::AccessPolicy
         PUBLIC = 'public'
         PRIVATE = 'private'
 
+        OTHER_RULES = %w[auth_access auth_group auth_group_access].freeze
         READ_METHODS = %w[GET HEAD].freeze
 
         # @note A rule is one level for every method, or { read:, write: }
@@ -19,11 +20,11 @@ module OC
           rule[READ_METHODS.include?(method) ? 'read' : 'write']
         end
 
-        def initialize(rules, user, method:, admins_pass: true)
+        def initialize(rules, user, method:, admin_account: true)
           super(rules, user)
 
           @method = method
-          @admins_pass = admins_pass
+          @admin_account = admin_account
         end
 
         # @note A shared cache may serve `public` responses to everyone, so it has to
@@ -42,22 +43,19 @@ module OC
           self.class.level_for(@method, rules[key])
         end
 
+        # @note A public project meets only the project rule, and guests meet no other
         def guest_passes?
+          return false if OTHER_RULES.any? { |key| rules.key?(key) }
+
           level('auth_project_access') == 'public' && project.present? &&
             ::Ability.allowed?(nil, :read_project, project)
         end
 
-        def project_access
-          admin_passes? ? ::Gitlab::Access::OWNER : super
-        end
+        # @note Without admin_account, no answer depends on whether the user is an admin
+        def account_level
+          return super if @admin_account
 
-        def group_access
-          admin_passes? ? ::Gitlab::Access::OWNER : super
-        end
-
-        # @note The account flag, because admin mode exists only in a browser session.
-        def admin_passes?
-          @admins_pass && user.admin? # rubocop:disable Cop/UserAdmin -- see the note
+          ACCOUNT_LEVELS[user.external? ? 'external' : 'normal']
         end
       end
     end

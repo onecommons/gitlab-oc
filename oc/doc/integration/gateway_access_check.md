@@ -56,7 +56,7 @@ curl --header "PRIVATE-TOKEN: <your_access_token>" \
 ```
 
 ```json
-{"allowed":true,"authtype":"private","user":{"id":123,"username":"alex","name":"Alex Garcia","public_email":null}}
+{"allowed":true,"authtype":"private","user":{"id":123,"username":"alex"}}
 ```
 
 A denied check also returns status `200`:
@@ -97,8 +97,12 @@ Every project and group you name must be covered by the token.
 | `auth_access` | Minimum account type: `external` (any account), `normal` (not external), or `admin`. |
 
 A user must meet every rule you send, and blocked or deactivated users meet
-none. With `auth_project_access=public`, being able to see the project is
-enough, and Unfurl Cloud skips the other rules.
+none. With `auth_project_access=public`, being able to see the project meets the
+project rule. A guest meets it if the project is public, but meets no account or
+group rule.
+
+To let everyone in, including guests, name a public project with
+`auth_project_access=public` and set no other rule.
 
 A misspelled level, such as `develper`, is not an error: the answer is
 `{"allowed":false}`.
@@ -126,7 +130,7 @@ Set both sides. If you set only one, the other kind of request gets this:
 | `allowed` | `true` or `false`. |
 | `authtype` | When allowed: `public` if a guest gets the same answer, otherwise `private`. |
 | `user` | The checked user, when allowed. Left out for guests. |
-| `user.email` | Left out when you name the user. |
+| `user.name`, `user.public_email`, `user.email` | Left out when you name the user. |
 
 Treat every status other than `200` as denied.
 
@@ -151,11 +155,13 @@ gives access to nothing else.
 
 ## Administrators
 
-With their own token or cookie, instance administrators meet every project and
-group rule, for reads and writes. The project or group must exist. This differs
-from [signing in to an application](oauth_access_policy.md), where
-administrators need membership.
+Instance administrators need the same membership as everyone else, as they do
+when they [sign in to an application](oauth_access_policy.md). To admit only
+administrators, use `auth_access=admin`.
 
-When your gateway names a user, an administrator is treated like any member, and
-`auth_access=admin` is refused. Otherwise, a token holder could find out who is
-an administrator.
+An OAuth token meets `auth_access=admin` only if it has the `read_api` or `api`
+scope. Otherwise, any application an administrator signs in to could use their
+token on your API.
+
+You can't use `auth_access=admin` when your gateway names a user, because a token
+holder could find out who is an administrator.
