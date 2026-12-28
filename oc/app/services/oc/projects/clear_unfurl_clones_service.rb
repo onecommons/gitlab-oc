@@ -112,7 +112,7 @@ module OC
         reset_attempts(path)
         ::Gitlab::AppLogger.error(
           message: 'Gave up clearing a project on the Unfurl server, which can still have its files',
-          project_path: path, attempts: attempts
+          Labkit::Fields::GL_PROJECT_PATH => path, attempts: attempts
         )
         true
       end
@@ -137,7 +137,8 @@ module OC
       end
 
       def log(path, **details)
-        ::Gitlab::AppLogger.warn(message: 'Unfurl server did not clear a project', project_path: path, **details)
+        ::Gitlab::AppLogger.warn(message: 'Unfurl server did not clear a project',
+          Labkit::Fields::GL_PROJECT_PATH => path, **details)
       end
     end
   end

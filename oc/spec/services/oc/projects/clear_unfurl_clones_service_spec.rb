@@ -120,7 +120,8 @@ RSpec.describe OC::Projects::ClearUnfurlClonesService, feature_category: :source
         (attempts - 1).times { expect(clear(*rows)).to be(false) }
         expect(requests.uniq).to eq([failing])
 
-        expect(Gitlab::AppLogger).to receive(:error).with(hash_including(project_path: failing, attempts: attempts))
+        expect(Gitlab::AppLogger).to receive(:error).with(hash_including(Labkit::Fields::GL_PROJECT_PATH => failing,
+          attempts: attempts))
         expect(clear(*rows)).to be(true)
         expect(requests.last).to eq('next/one')
       end
@@ -164,7 +165,8 @@ RSpec.describe OC::Projects::ClearUnfurlClonesService, feature_category: :source
     end
 
     it 'logs which and why' do
-      expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(project_path: project.full_path,
+      expect(Gitlab::AppLogger).to receive(:warn).with(hash_including(
+        Labkit::Fields::GL_PROJECT_PATH => project.full_path,
         kept: [{ 'path' => 'public/a/b', 'reason' => 'uncommitted changes' }]))
 
       clear(row(:visibility_changed, project: project))
