@@ -1,5 +1,5 @@
 ---
-title: Getting Started with Unfurl Cloud on Google Cloud Platform
+title: Getting Started with Unfurl Cloud on GCP
 ---
 
 <div class="toc">
@@ -9,76 +9,147 @@ title: Getting Started with Unfurl Cloud on Google Cloud Platform
  [[_TOC_]]
 </div>
 
-### Deploy your first application with Unfurl Cloud
+## Deploy your first application with Unfurl Cloud
 
-Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to quickly and easily deploy it with your cloud provider. Our technology integrates with popular DevOps tools like Ansible and Terraform, and provides version control for your configurations and deployments so that you can review, recreate, and alter them as needed.
+Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to deploy it with your cloud provider. Our technology integrates with popular DevOps tools like Ansible and Terraform, and provides version control for your configurations and deployments so that you can review, recreate, and alter them as needed.
 
-This guide will walk through deploying [Ghost](https://ghost.org/) onto Google Cloud Platform (GCP) using Unfurl Cloud.
+In this guide, you deploy [Ghost](https://ghost.org/) onto Google Cloud Platform (GCP) using Unfurl Cloud.
 
-**Prerequisites:** GCP account
+**Prerequisites:**
 
-**Optional:** MongoDB Atlas account, preferred DNS server
+- A [Google Cloud project](https://cloud.google.com/resource-manager/docs/creating-managing-projects) with billing enabled
+- The [`default` network](https://cloud.google.com/vpc/docs/vpc) in that project
+- The [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), signed in as an owner of the project
+- An SMTP server that accepts mail on port 587
 
-### Select the Application Blueprint for Ghost
+**Optional:** A DNS server of your own
 
-1. Select **Explore** in the Top Navigation Bar.
-![Explore button](../img/getting_started/select_explore_bttn.png "Explore button")
+## Prepare your Google Cloud project
 
-2. Scroll through the Application Blueprints and select **Ghost**.
-![Select an Application Blueprint](../img/getting_started/select_ghost_blprnt.png "Application Blueprints")
+You can connect with a service account key or by signing in with Google.
 
-### Select a Deployment Blueprint
+| Method | Access it gives |
+|--------|-----------------|
+| Service account key | The roles you grant to the service account |
+| Sign in with Google | Unfurl Cloud creates a service account with the **Owner** role on the project, and stores its key |
 
-**Deployment Blueprints** allow you to quickly configure your deployment, including adding external resources or creating managed resources. In the **Available Blueprints** section, find **Google Cloud Platform** and click **Deploy**. 
+To limit access, use a key.
 
-![Select GCP Deployment Blueprint](../img/getting_started/gcp_select_deploy_bp.png "Select GCP Deployment Blueprint")
+1. Enable the Compute Engine API. Replace `<project-id>` with your project ID:
 
-### Set up an Environment
+   ```shell
+   gcloud services enable compute.googleapis.com --project <project-id>
+   ```
 
-To deploy with Unfurl Cloud, you must set up an **Environment** associated with your cloud provider. 
+To use Sign in with Google, also enable these APIs, then skip the remaining steps:
+
+```shell
+gcloud services enable iam.googleapis.com cloudresourcemanager.googleapis.com \
+  --project <project-id>
+```
+
+To use a key:
+
+1. [Create a service account](https://cloud.google.com/iam/docs/service-accounts-create):
+
+   ```shell
+   gcloud iam service-accounts create unfurl-cloud --project <project-id>
+   ```
+
+1. Grant it these [Compute Engine roles](https://cloud.google.com/compute/docs/access/iam), for instances, firewall rules, and IP addresses:
+
+   ```shell
+   for role in compute.instanceAdmin.v1 compute.securityAdmin compute.publicIpAdmin; do
+     gcloud projects add-iam-policy-binding <project-id> --role "roles/$role" \
+       --member serviceAccount:unfurl-cloud@<project-id>.iam.gserviceaccount.com
+   done
+   ```
+
+1. [Create a key](https://cloud.google.com/iam/docs/keys-create-delete) for the service account:
+
+   ```shell
+   gcloud iam service-accounts keys create unfurl-cloud-key.json \
+     --iam-account unfurl-cloud@<project-id>.iam.gserviceaccount.com
+   ```
+
+Anyone who has the key file can create, change, and delete the instances, firewall rules, and IP addresses in the project. Keep the file private. Some organizations [block service account keys](https://cloud.google.com/resource-manager/docs/organization-policy/restricting-service-accounts).
+
+## Create an environment
+
+An **Environment** holds the settings and credentials for your deployments to Google Cloud Platform (GCP).
+
+1. Select **Dashboard** in the top bar, then select **Environments** in the left sidebar.
+1. Select **Create New Environment**.
+1. In **Environment Name**, enter a name. The name cannot begin with a number.
+1. From the **Cloud Provider** list, select **Google Cloud Platform**, then select **Next**.
+
+![The Create New Environment dialog, with the Cloud Provider list open](../img/getting_started/create_environment.png)
+
+## Add your credentials
+
+After you select **Next**, the environment's page shows **Authenticate your Google Cloud Platform Account**. To change these credentials later, select **Edit** on the **Google Cloud Platform** card of the environment's page.
+
+![The Google Cloud account page, with buttons to sign in with Google or upload a service account key](../img/getting_started/gcp_credentials.png)
+
+### Upload a service account key
+
+1. Select **Upload Service Account Key** and choose your key file.
+1. Select a **Zone**.
+1. Select **Save**.
+
+### Sign in with Google
+
+1. Select the Google sign-in button and allow access.
+1. From **Google Cloud Platform project**, select your project.
+1. Select a **Zone**.
+1. Select **Save**.
+
+After you save, Unfurl Cloud runs a deployment that creates the service account. Wait a few minutes for it to finish before you deploy Ghost.
+
+## Deploy Ghost
+
+1. Select **Blueprints** in the top bar.
+1. Scroll through the Application Blueprints and select **Ghost**.
+1. In the **Available Deployment Blueprints** section, find **Google Cloud Platform - Compute Engine** and select **Deploy**.
+
+   ![The Available Deployment Blueprints list for Ghost, with a Deploy button for each provider](../img/getting_started/deployment_blueprints.png)
 
 1. Name your deployment.
-2. Click the **Select** dropdown and select **Create new environment**, then click **Next**.
-![Name deployment and select "Create new environment"](../img/getting_started/deploy_name.png 'Name deployment and select "Create new environment"')
-3. Name your environment, then click **Next**.
-![Name your environment](../img/getting_started/gcp_env_name.png "Name your environment")
-4. Create a GCP project and authenticate your GCP account.<br/>
-The current page will prompt you to upload **GOOGLE_APPLICATION_CREDENTIALS**.
-![GCP Upload Credentials](../img/getting_started/gcp_upload_credentials.png)
-This is a JSON file that you can generate in the GCP console. To do so:
-   - Create a **GCP Project**
-      - Your Unfurl Cloud GCP environment must be associated with a [GCP project](https://cloud.google.com/storage/docs/projects). Setting up a project is easy and quick--[these instructions from GCP](https://developers.google.com/workspace/marketplace/create-gcp-project#:~:text=A%20Google%20Cloud%20Platform%20%28GCP,and%20what%20resources%20it%20uses.) will show you how. 
-   - Create a **service account** and **service account key** within your new GCP project
-      - GCP service accounts are a means of authenticating and authorizing access to your GCP data via Google APIs. [Follow these instructions from GCP](https://cloud.google.com/docs/authentication/provide-credentials-adc) to create a service account and generate a service account key (this is the GOOGLE_APPLICATION_CREDENTIALS JSON file you need to upload to Unfurl Cloud)<br><br>
+1. From the **Select** dropdown list, select your environment, then select **Next**.
 
-   Once you've generated a service account key, download it from the GCP console and upload it to Unfurl Cloud.<br>
+## Configure resources
 
-5. Select a **GCP zone**.<br>
-Once you have uploaded a valid service account key, you will need to enter a valid zone. (For an explanation of GCP zones and a complete list of available zones, find **Learn more about zones** and click on the link.) 
-![Enter a GCP zone](../img/getting_started/gcp_enter_zone.png)
+1. Provide values for the **inputs**:
 
-6. Click **Save**.
+   - **Email Address**: the address Ghost sends email from.
+   - **Subdomain**: the first part of your blog's address. The default is `ghost`.
 
-### Configure resources
+1. Create **resources**.
 
-1. Provide values for **inputs**<br>
+   Deployment Blueprints are designed to dramatically reduce the time and effort required to deploy while still letting you customize your deployment. **Resources** make this possible. Each application blueprint lists the resources required to deploy that application, and each deployment blueprint gives you a flexible framework to fulfill those requirements in your environment (in this example, a GCP environment).
 
-2. Create **resources**<br>
-   Deployment Blueprints are designed to dramatically reduce the time and effort required to deploy while making it as easy as possible to customize your deployment. This is where **resources** come in. Each application blueprint lists the resources required to deploy that application, and each deployment blueprint gives you a flexible framework to fulfill those requirements in your environment (in this example, a GCP environment). 
+   Under **Components** for Ghost, configure:
 
-   Under **Components** for Ghost, you will see the following resources:
-   - DNS
-   - Compute
-   - Mail Server
-   <br>
+   - **Compute**: the virtual machine Ghost runs on. Enter its **CPUs**, **Memory** in MB (at least 1000), and **Storage** in GB.
+   - **Mail Server**: the mail server Ghost uses to send email.
+   - **DNS**: select **Connect** and choose **Unfurl Cloud DNS**, or select **Create** to use your own DNS server.
 
-   To configure these resources, select **Create** next to the resource name and follow the prompts. 
+   To configure these resources, select **Create** next to the resource name and follow the prompts. To use a resource that already exists, select **Connect**.
 
-   When you have provided the required inputs for a resource, you will see a green check mark next to the resource's name. Once you have configured each required resource and see a green check mark next to each of them, you are ready to deploy.
-   ![Completed Deployment Blueprint](../img/getting_started/gcp_complete_deploy_bp.png)
+![The Ghost form, with Compute, DNS, and Mail Server under Components](../img/getting_started/configure_components.png)
 
-### Click "Deploy"
+When you have provided the required inputs for a resource, you see a green check mark next to the resource's name. After every required resource has a green check mark, you are ready to deploy.
 
-Once you’ve deployed, you will see the log (after a few minutes), and you can check on your deployment in your dashboard.
+![The completed Ghost form, with a green check mark next to each component](../img/getting_started/gcp_completed_form.png)
 
- ---
+## Deploy and open Ghost
+
+1. Select **Deploy**. Unfurl Cloud opens the page for your deployment and shows the job log.
+
+   ![The end of the completed Ghost form, with the Deploy button at the bottom right](../img/getting_started/gcp_deploy.png)
+
+1. When the deployment finishes, select **Open Live App**.
+
+<!-- SCREENSHOT: oc/doc/img/getting_started/deployment_result.png: deployment page of a finished Ghost deployment, with the Open Live App button -->
+
+To find your deployment later, select **Dashboard** in the top bar, then select **Deployments** in the left sidebar.

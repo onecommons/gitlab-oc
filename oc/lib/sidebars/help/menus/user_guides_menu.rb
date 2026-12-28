@@ -18,6 +18,24 @@ module Sidebars
             active_routes: {},
             item_id: :help_getting_started_gcp
           ))
+          add_item(::Sidebars::MenuItem.new(
+            title: _('Getting Started: Azure'),
+            link: help_page_path('guides/getting_started_azure.md'),
+            active_routes: {},
+            item_id: :help_getting_started_azure
+          ))
+          add_item(::Sidebars::MenuItem.new(
+            title: _('Getting Started: DigitalOcean'),
+            link: help_page_path('guides/getting_started_digitalocean.md'),
+            active_routes: {},
+            item_id: :help_getting_started_digitalocean
+          ))
+          add_item(::Sidebars::MenuItem.new(
+            title: _('Getting Started: Kubernetes'),
+            link: help_page_path('guides/getting_started_kubernetes.md'),
+            active_routes: {},
+            item_id: :help_getting_started_kubernetes
+          ))
         end
 
         override :title

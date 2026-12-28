@@ -29,6 +29,9 @@ RSpec.describe Sidebars::Help::Panel, feature_category: :navigation do
       '/help#why-unfurl-cloud',
       '/help/guides/getting_started_aws.md',
       '/help/guides/getting_started_gcp.md',
+      '/help/guides/getting_started_azure.md',
+      '/help/guides/getting_started_digitalocean.md',
+      '/help/guides/getting_started_kubernetes.md',
       '/help#developer-guide'
     ])
   end

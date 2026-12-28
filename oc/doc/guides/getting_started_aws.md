@@ -1,5 +1,5 @@
 ---
-title: Getting Started with Unfurl Cloud on Amazon Web Services
+title: Getting Started with Unfurl Cloud on AWS
 ---
 
 <div class="toc">
@@ -9,71 +9,121 @@ title: Getting Started with Unfurl Cloud on Amazon Web Services
  [[_TOC_]]
 </div>
 
-### Deploy your first application with Unfurl Cloud
+## Deploy your first application with Unfurl Cloud
 
-Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to quickly and easily deploy it with your cloud provider. Our technology integrates with popular DevOps tools like Ansible and Terraform under the hood, and provides version control for your configurations and deployments so that you can review, recreate, and alter deployments as needed.
+Unfurl Cloud provides a catalog of **Application Blueprints**, which package together an application and the necessary configuration files to deploy it with your cloud provider. Our technology integrates with popular DevOps tools like Ansible and Terraform, and provides version control for your configurations and deployments so that you can review, recreate, and alter them as needed.
 
-This guide will walk through deploying [Ghost](https://ghost.org/) onto Amazon Web Services (AWS) using Unfurl Cloud.
+In this guide, you deploy [Ghost](https://ghost.org/) onto Amazon Web Services (AWS) using Unfurl Cloud.
 
-**Prerequisites:** AWS account
+**Prerequisites:**
 
-**Optional:** Preferred DNS server
+- An AWS account where you can create IAM users or roles
+- A [default VPC](https://docs.aws.amazon.com/vpc/latest/userguide/default-vpc.html) in the region you deploy to
+- An SMTP server that accepts mail on port 587
 
-### Select the Application Blueprint for Ghost
+**Optional:** A DNS server of your own
 
-1. Select **Explore** in the Top Navigation Bar.
-![Explore button](../img/getting_started/select_explore_bttn.png "Explore button")
+## Choose how Unfurl Cloud signs in to AWS
 
-2. Scroll through the Application Blueprints and select **Ghost**.
-![Select an Application Blueprint](../img/getting_started/select_ghost_blprnt.png "Application Blueprints")
+| Method | What you create | Access it gives |
+|--------|-----------------|-----------------|
+| Access key | An IAM user and its access key | The policies you attach to the user |
+| Role you create | An IAM role that Unfurl Cloud assumes | The policies you attach to the role |
+| Role from AWS stack | A CloudFormation stack that creates the role | Full access to your AWS account |
 
-### Select a Deployment Blueprint
+Unfurl Cloud creates an EC2 instance and a security group for Ghost. The AWS managed policy `AmazonEC2FullAccess` covers these. It gives access to every EC2 resource in the account.
 
-**Deployment Blueprints** allow you to quickly configure your deployment, including adding external resources or creating managed resources. In the "Available Blueprints" section, find "Amazon Web Services" and click "Deploy". 
+For an access key, [create an IAM user](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_users_create.html), attach `AmazonEC2FullAccess`, and [create an access key](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html) for the user. Anyone who has the key has the user's access until you deactivate the key.
 
-![Select AWS Deployment Blueprint](../img/getting_started/aws_select_deploy_bp.png "Select AWS Deployment Blueprint")
+For a role, you do the steps in AWS while you add your credentials.
 
-### Set up an Environment
+## Create an environment
 
-To deploy with Unfurl Cloud, you must set up an **Environment** associated with your cloud provider. 
+An **Environment** holds the settings and credentials for your deployments to Amazon Web Services (AWS).
+
+1. Select **Dashboard** in the top bar, then select **Environments** in the left sidebar.
+1. Select **Create New Environment**.
+1. In **Environment Name**, enter a name. The name cannot begin with a number.
+1. From the **Cloud Provider** list, select **Amazon Web Services**, then select **Next**.
+
+![The Create New Environment dialog, with the Cloud Provider list open](../img/getting_started/create_environment.png)
+
+## Add your credentials
+
+After you select **Next**, the environment's page shows **Authenticate your AWS Account**. To change these credentials later, select **Edit** on the **Amazon Web Services** card of the environment's page.
+
+1. From **Select your Region**, select the region to deploy to.
+1. Under **Select an authentication method**, select a method and follow its steps.
+
+![The AWS account page, with the list of authentication methods open](../img/getting_started/aws_credentials.png)
+
+### Enter your AWS Access Key
+
+1. In **AWS Access key ID** and **AWS Secret access key**, enter the values of your access key.
+1. Select **Save**.
+
+### Create a Role ARN manually
+
+1. In the AWS console, [create a role for another AWS account](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_create_for-user.html).
+1. For the account ID, enter the **Account ID** that Unfurl Cloud shows.
+1. Select **Require external ID** and enter the **External ID** that Unfurl Cloud shows.
+1. Attach `AmazonEC2FullAccess`, and name the role. Use only letters, numbers, and hyphens in the name.
+1. Copy the role's ARN into **Enter your Role ARN**, then select **Save**.
+
+### Create a Role ARN using AWS stack
+
+The role this stack creates can do anything in your AWS account. Use one of the other methods to limit access.
+
+1. In **Role Name**, keep the default or enter a name that has only letters, numbers, and hyphens.
+1. Select **Create Stack**. The AWS console opens.
+1. In the AWS console, select the acknowledgment checkbox, then select **Create Stack**.
+1. When the stack is complete, copy the role ARN from its **Outputs** tab.
+1. In Unfurl Cloud, paste the ARN, then select **Save**.
+
+## Deploy Ghost
+
+1. Select **Blueprints** in the top bar.
+1. Scroll through the Application Blueprints and select **Ghost**.
+1. In the **Available Deployment Blueprints** section, find **Amazon Web Services - EC2** and select **Deploy**.
+
+   ![The Available Deployment Blueprints list for Ghost, with a Deploy button for each provider](../img/getting_started/deployment_blueprints.png)
 
 1. Name your deployment.
-2. Click the **Select** dropdown and select **Create new environment**, then click **Next**.
-![Name deployment and select "Create new environment"](../img/getting_started/deploy_name.png 'Name deployment and select "Create new environment"')
+1. From the **Select** dropdown list, select your environment, then select **Next**.
 
-3. Name your environment, then click **Next**.
-![Name your environment](../img/getting_started/aws_env_name.png "Name your environment")
+## Configure resources
 
-4. Select an **AWS Region** and Authenticate your AWS account**<br/>
-- Select a **region** from the dropdown list. 
-![Select a region](../img/getting_started/aws_select_region.png "Select a region")
-- Select an **authentication method**:
-   1. *Enter an AWS access key.* To generate a key, follow [these instructions](https://aws.amazon.com/premiumsupport/knowledge-center/create-access-key/).
-   2. *Create a Role ARN using AWS Stack.* Once you've selected this option from the dropdown menu, follow the instructions that appear. 
-   3. *Create a Role ARN manually.* Follow the instructions [here](https://unfurl.cloud/help/user/project/clusters/add_eks_clusters.md#create-another-eks-iam-role-for-gitlab-authentication-with-amazon), and paste the generated Role ARN in the **Enter your Role ARN** field. 
+1. Provide values for the **inputs**:
 
-5. Click **Save**.
+   - **Email Address**: the address Ghost sends email from.
+   - **Subdomain**: the first part of your blog's address. The default is `ghost`.
 
-### Configure resources
+1. Create **resources**.
 
-1. Provide values for required **inputs**<br>
+   Deployment Blueprints are designed to dramatically reduce the time and effort required to deploy while still letting you customize your deployment. **Resources** make this possible. Each application blueprint lists the resources required to deploy that application, and each deployment blueprint gives you a flexible framework to fulfill those requirements in your environment (in this example, an AWS environment).
 
-2. Create **resources**<br>
-   Deployment Blueprints are designed to dramatically reduce the time and effort required to deploy while making it as easy as possible to customize your deployment. This is where **resources** come in. Each application blueprint lists the resources required to deploy that application, and each deployment blueprint gives you a flexible framework to fulfill those requirements in your environment (in this example, an AWS environment). 
+   Under **Components** for Ghost, configure:
 
-   Under **Components** for Ghost, you will see the following resources:
-   - DNS
-   - Compute
-   - Mail Server
-   <br>
+   - **Compute**: the virtual machine Ghost runs on. Enter its **CPUs**, **Memory** in MB (at least 1000), and **Storage** in GB.
+   - **Mail Server**: the mail server Ghost uses to send email.
+   - **DNS**: select **Connect** and choose **Unfurl Cloud DNS**, or select **Create** to use your own DNS server.
 
-   To configure these resources, select **Create** next to the resource name and follow the prompts. 
+   To configure these resources, select **Create** next to the resource name and follow the prompts. To use a resource that already exists, select **Connect**.
 
-   When you have provided the required inputs for a resource, you will see a green check mark next to the resource's name. Once you have configured each required resource and see a green check mark next to each of them, you are ready to deploy.
-   ![Completed Deployment Blueprint](../img/getting_started/aws_complete_deploy_bp.png)
+![The Ghost form, with Compute, DNS, and Mail Server under Components](../img/getting_started/configure_components.png)
 
-### Click "Deploy"
+When you have provided the required inputs for a resource, you see a green check mark next to the resource's name. After every required resource has a green check mark, you are ready to deploy.
 
-Once you’ve deployed, you will see the log (after a few minutes), and you can check on your deployment in your dashboard.
+![The completed Ghost form, with a green check mark next to each component](../img/getting_started/aws_completed_form.png)
 
- ---
+## Deploy and open Ghost
+
+1. Select **Deploy**. Unfurl Cloud opens the page for your deployment and shows the job log.
+
+   ![The end of the completed Ghost form, with the Deploy button at the bottom right](../img/getting_started/aws_deploy.png)
+
+1. When the deployment finishes, select **Open Live App**.
+
+<!-- SCREENSHOT: oc/doc/img/getting_started/deployment_result.png: deployment page of a finished Ghost deployment, with the Open Live App button -->
+
+To find your deployment later, select **Dashboard** in the top bar, then select **Deployments** in the left sidebar.

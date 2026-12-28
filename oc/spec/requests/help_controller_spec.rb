@@ -5,6 +5,16 @@ require 'spec_helper'
 RSpec.describe 'Help pages from oc/doc', feature_category: :source_code_management do
   let_it_be(:user) { create(:user) }
 
+  let(:guides) do
+    [
+      help_page_path('guides/getting_started_aws.md'),
+      help_page_path('guides/getting_started_gcp.md'),
+      help_page_path('guides/getting_started_azure.md'),
+      help_page_path('guides/getting_started_digitalocean.md'),
+      help_page_path('guides/getting_started_kubernetes.md')
+    ]
+  end
+
   before do
     sign_in(user)
   end
@@ -51,17 +61,24 @@ RSpec.describe 'Help pages from oc/doc', feature_category: :source_code_manageme
 
       expect(response).to have_gitlab_http_status(:ok)
       expect(response.body).to include('Help Center')
-      # The two getting-started tiles, from oc/doc/guides.
-      expect(response.body).to include('Google Cloud Platform').and include('Amazon Web Services')
+      # The getting-started tiles, from oc/doc/guides.
+      tiles = Nokogiri::HTML(response.body).css('.uf-cards a').pluck('href')
+      expect(tiles).to match_array(guides.map { |guide| guide.delete_suffix('.md') })
       # docs_bundle binds Mousetrap to these without a null check; dropping
       # them makes the page raise on load.
       expect(response.body).to include('js-trigger-search-bar').and include('js-trigger-shortcut')
     end
 
-    it 'serves a guide the landing page links to' do
-      get help_page_path('guides/getting_started_gcp.md')
+    it 'serves the guides the landing page links to, with their pictures', :aggregate_failures do
+      guides.each do |guide|
+        get guide
 
-      expect(response).to have_gitlab_http_status(:ok)
+        expect(response).to have_gitlab_http_status(:ok)
+
+        pictures = response.body.scan(%r{img/getting_started/\w+\.png}).uniq
+        expect(pictures).not_to be_empty
+        expect(pictures).to all(satisfy { |path| Rails.root.join('oc/doc', path).exist? })
+      end
     end
 
     it "shows upstream's documentation index at /help/docs, rather than docs.gitlab.com" do
