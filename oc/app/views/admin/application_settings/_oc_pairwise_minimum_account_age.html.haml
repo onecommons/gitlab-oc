@@ -1,0 +1,7 @@
+-# locals: form
+.form-group
+  = form.label :oc_pairwise_minimum_account_age, s_('AdminSettings|Minimum account age for private user IDs'), class: 'label-bold'
+  = form.number_field :oc_pairwise_minimum_account_age, class: 'form-control gl-form-input', min: 0, max: 365
+  .form-text.gl-text-subtle
+    = s_('AdminSettings|Days before a new account can sign in to OAuth applications with private user IDs. To let new accounts sign in at once, enter 0. Does not affect other applications.')
+    = link_to _('Learn more.'), help_page_path('integration/oauth_pairwise_ids.md', anchor: 'who-can-sign-in')

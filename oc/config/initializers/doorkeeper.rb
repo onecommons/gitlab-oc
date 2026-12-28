@@ -37,9 +37,12 @@ Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
         !@oc_access_denied
       end
 
-      # @note There is no private ID for a user who can't sign in
+      # @note There is no private ID for a user who can't sign in. A refresh doesn't check
+      #   PairwiseSignIn: failing would tell the application about the user's account.
       def validate_oc_pairwise_user
-        !grant.application&.oc_pairwise? || !!oc_grant_user&.active?
+        return true unless grant.application&.oc_pairwise?
+
+        !!oc_grant_user&.active? && OC::Gitlab::Auth::OAuth::PairwiseSignIn.allowed?(oc_grant_user)
       end
 
       def oc_grant_user

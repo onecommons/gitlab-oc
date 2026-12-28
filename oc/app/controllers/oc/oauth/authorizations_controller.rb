@@ -9,7 +9,7 @@ module OC
       prepended do
         # Before the action, so that neither a trusted application nor a
         # remembered consent skips it.
-        before_action :oc_enforce_access_policy, only: [:new, :create] # rubocop:disable Rails/LexicallyScopedActionFilter -- upstream's actions
+        before_action :oc_enforce_access_policy, :oc_enforce_pairwise_rules, only: [:new, :create]
       end
 
       private
@@ -36,6 +36,27 @@ module OC
       override :oidc_consent_required?
       def oidc_consent_required?(owner)
         super || pre_auth.client.application.oc_pairwise?
+      end
+
+      # @note oc_enforce_pairwise_rules explains it better, and lets the user resend the email
+      override :verify_confirmed_email!
+      def verify_confirmed_email!
+        super unless pre_auth.authorizable? && pre_auth.client.application.oc_pairwise?
+      end
+
+      # @note Never redirects by itself. The link answers what "Deny" on the consent page
+      #   does, so the application can't tell that the user was refused.
+      def oc_enforce_pairwise_rules
+        return unless pre_auth.authorizable? && pre_auth.client.application.oc_pairwise?
+
+        rules = ::OC::Gitlab::Auth::OAuth::PairwiseSignIn.new(current_user)
+        refusal = rules.refusal
+        return unless refusal
+
+        render 'doorkeeper/authorizations/oc_pairwise_refused', locals: {
+          application_name: pre_auth.client.name, redirect_uri: authorization.deny.redirect_uri,
+          refusal: refusal, allowed_from: rules.allowed_from
+        }
       end
 
       def oc_enforce_access_policy

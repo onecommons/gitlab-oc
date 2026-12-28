@@ -4,10 +4,12 @@ require 'spec_helper'
 
 # Signs one user in to two providers and looks at everything each of them gets.
 RSpec.describe 'OAuth applications with private user IDs', feature_category: :system_access do
+  include ApiHelpers
+
   let_it_be(:owner) { create(:user) }
   let_it_be(:group) { create(:group, name: 'visible-group') }
   let_it_be_with_reload(:user) do
-    create(:user, name: 'Visible Person', username: 'visible-username', public_email: '',
+    create(:user, name: 'Visible Person', username: 'visible-username', public_email: '', created_at: 1.month.ago,
       current_sign_in_at: 3.minutes.ago, developer_of: group)
   end
 
@@ -222,7 +224,7 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
     end
 
     it 'does not tell an admin that the application can act as one', :enable_admin_mode do
-      sign_in(create(:admin))
+      sign_in(create(:admin, created_at: 1.month.ago))
       get oauth_authorization_path, params: authorize_params(application)
 
       expect(page).to include('Example API gets a private ID for you')
@@ -432,6 +434,155 @@ RSpec.describe 'OAuth applications with private user IDs', feature_category: :sy
 
       get oauth_authorization_path, params: authorize_params(ordinary_application).merge(prompt: 'none')
       expect(response.location.to_s + response.body).to include('code=')
+    end
+  end
+
+  describe 'who can sign in' do
+    let(:params) { authorize_params(application) }
+    let(:page) { Nokogiri::HTML(response.body) }
+    let(:return_link) { page.at_css('[data-testid="oc-return-link"]')['href'] }
+
+    def deny_consent
+      delete oauth_authorization_path, params: params
+      response.location
+    end
+
+    shared_examples 'refuses the user without telling the application' do |reason|
+      it 'explains it to the user before the consent page', :aggregate_failures do
+        get oauth_authorization_path, params: params
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(page.text.squish).to include(reason)
+        expect(response.body).not_to include('oc-pairwise-consent')
+      end
+
+      it 'answers a user who returns like one who denies consent', :aggregate_failures do
+        get oauth_authorization_path, params: params
+
+        expect(return_link).to include('error=access_denied', 'state=the-state')
+        expect(return_link).to eq(deny_consent)
+      end
+
+      it 'issues no code when the consent form is posted directly', :aggregate_failures do
+        expect { post oauth_authorization_path, params: params }.not_to change { OauthAccessGrant.count }
+
+        expect(response).to have_gitlab_http_status(:ok)
+        expect(page.text.squish).to include(reason)
+      end
+
+      it 'answers prompt=none as it does for everyone' do
+        get oauth_authorization_path, params: params.merge(prompt: 'none')
+        refused = response.location
+
+        sign_in(create(:user, created_at: 1.month.ago))
+        get oauth_authorization_path, params: params.merge(prompt: 'none')
+
+        expect(refused).to include('error=consent_required')
+        expect(refused).to eq(response.location)
+      end
+
+      it 'does not affect an ordinary application' do
+        post oauth_authorization_path, params: authorize_params(ordinary_application)
+
+        expect(response.location).to include('code=')
+      end
+    end
+
+    context 'when the account is too new', :freeze_time do
+      before do
+        user.update!(created_at: 1.day.ago + 1.second)
+        sign_in(user)
+      end
+
+      it_behaves_like 'refuses the user without telling the application', 'account is too new'
+
+      it 'says when the user can sign in, and lets them in from then on', :aggregate_failures do
+        get oauth_authorization_path, params: params
+        allowed_from = Time.zone.parse(page.at_css('time')['datetime'])
+        expect(allowed_from).to eq(user.created_at + 1.day)
+
+        travel_to(allowed_from)
+        get oauth_authorization_path, params: params
+        expect(response.body).to include('oc-pairwise-consent')
+      end
+
+      it 'follows the setting', :aggregate_failures do
+        stub_application_setting(oc_pairwise_minimum_account_age: 0)
+        get oauth_authorization_path, params: params
+        expect(response.body).to include('oc-pairwise-consent')
+
+        user.update!(created_at: 29.days.ago)
+        stub_application_setting(oc_pairwise_minimum_account_age: 30)
+        get oauth_authorization_path, params: params
+        expect(response.body).not_to include('oc-pairwise-consent')
+      end
+    end
+
+    context 'when the email address is not confirmed' do
+      before do
+        stub_application_setting_enum('email_confirmation_setting', 'soft')
+        sign_in(user)
+        user.update_columns(confirmed_at: nil, confirmation_sent_at: Time.current)
+      end
+
+      it 'explains it, and offers to send the email again', :aggregate_failures do
+        get oauth_authorization_path, params: params
+
+        expect(page.text.squish).to include("needs to know that #{user.email} is your email address")
+        expect(page.at_css('[data-testid="oc-resend-link"]')['data-method']).to eq('post')
+        expect(return_link).to eq(deny_consent)
+      end
+
+      it 'issues no code when the consent form is posted directly' do
+        expect { post oauth_authorization_path, params: params }.not_to change { OauthAccessGrant.count }
+      end
+    end
+
+    it 'lets in a user who is changing to an address that is not confirmed yet' do
+      user.update!(email: 'new-address@example.com')
+      expect(user.unconfirmed_email).to eq('new-address@example.com')
+      sign_in(user)
+      get oauth_authorization_path, params: params
+
+      expect(response.body).to include('oc-pairwise-consent')
+    end
+
+    it 'lets only administrators change the minimum age', :aggregate_failures do
+      put api('/application/settings', user), params: { oc_pairwise_minimum_account_age: 7 }
+      expect(response).to have_gitlab_http_status(:forbidden)
+
+      put api('/application/settings', create(:admin), admin_mode: true), params: { oc_pairwise_minimum_account_age: 7 }
+      expect(response).to have_gitlab_http_status(:ok)
+      expect(json_response['oc_pairwise_minimum_account_age']).to eq(7)
+    end
+
+    it 'answers a code like an expired one if the user stops meeting the rules', :aggregate_failures do
+      sign_in(user)
+      codes = Array.new(2) do
+        post oauth_authorization_path, params: params
+        Rack::Utils.parse_query(URI(response.location).query).fetch('code')
+      end
+      OauthAccessGrant.by_token(codes.first).update!(created_at: 1.day.ago)
+
+      answers = codes.map do |code|
+        user.update!(created_at: Time.current) if code == codes.last
+        post oauth_token_path, params: { client_id: application.uid, client_secret: secret, code: code,
+                                         grant_type: 'authorization_code', redirect_uri: application.redirect_uri }
+        [response.status, json_response, response.headers.to_h.keys]
+      end
+
+      expect(answers.first[1]['error']).to eq('invalid_grant')
+      expect(answers.last).to eq(answers.first)
+    end
+
+    it 'does not end a running sign-in' do
+      tokens = sign_in_to(application)
+      user.update!(created_at: Time.current)
+      user.update_columns(confirmed_at: nil)
+
+      refreshed = request_token(application, grant_type: 'refresh_token', refresh_token: tokens['refresh_token'])
+
+      expect(userinfo(refreshed)).to eq('sub' => claims(tokens)['sub'])
     end
   end
 

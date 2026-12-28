@@ -1050,7 +1050,8 @@ class ApplicationSetting < ApplicationRecord
 
   jsonb_accessor :oauth_settings,
     oauth_access_token_expires_in: [:integer, { default: DEFAULT_OAUTH_ACCESS_TOKEN_EXPIRES_IN }],
-    dynamic_client_registration_enabled: [:boolean, { default: true }]
+    dynamic_client_registration_enabled: [:boolean, { default: true }],
+    oc_pairwise_minimum_account_age: [:integer, { default: 1 }] # OC Change
 
   validates :oauth_settings,
     json_schema: { filename: "application_setting_oauth_settings" }
@@ -1062,6 +1063,10 @@ class ApplicationSetting < ApplicationRecord
       less_than_or_equal_to: DEFAULT_OAUTH_ACCESS_TOKEN_EXPIRES_IN
     },
     allow_nil: true
+
+  # OC Change
+  validates :oc_pairwise_minimum_account_age,
+    numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 365 }
 
   jsonb_accessor :mcp_server_settings,
     mcp_server_enabled: [:boolean, { default: true }]

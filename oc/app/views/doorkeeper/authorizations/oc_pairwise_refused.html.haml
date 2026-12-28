@@ -1,0 +1,23 @@
+-# locals: application_name, redirect_uri, refusal, allowed_from
+- names = { title: brand_title, application: application_name }
+
+= render ::Layouts::PageHeadingComponent.new(s_("OAuthApplication|You can't sign in to this application yet"))
+- case refusal
+- when :unconfirmed_email
+  - email = current_user.unconfirmed_email || current_user.email
+  %p
+    = safe_format(s_('OAuthApplication|%{title} needs to know that %{email} is your email address before you can sign in to %{application}. Select the link in the email we sent you, then try again.'), names.merge(email: email))
+  %p
+    = render Pajamas::ButtonComponent.new(href: user_confirmation_path(user: { email: email }), variant: :confirm, method: :post, button_options: { data: { testid: 'oc-resend-link' } }) do
+      = s_('OAuthApplication|Send the email again')
+- when :new_account
+  - time = content_tag(:time, "#{l(allowed_from.utc, format: :long)} UTC", class: 'js-local-datetime', datetime: allowed_from.utc.iso8601)
+  %p
+    = safe_format(s_('OAuthApplication|Your %{title} account is too new to sign in to %{application}. You can sign in from %{time}.'), names.merge(time: time))
+- else
+  %p
+    = safe_format(s_("OAuthApplication|Bots and service accounts can't sign in to %{application}."), names)
+%p
+  = safe_format(s_("OAuthApplication|If you return to %{application}, it only learns that you didn't sign in."), names)
+= render Pajamas::ButtonComponent.new(href: redirect_uri, button_options: { rel: 'noreferrer', data: { testid: 'oc-return-link' } }) do
+  = s_('OAuthApplication|Return to application')

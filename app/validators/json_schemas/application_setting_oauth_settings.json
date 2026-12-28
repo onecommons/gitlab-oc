@@ -16,6 +16,12 @@
     "dynamic_client_registration_enabled": {
       "type": "boolean",
       "description": "Whether OAuth dynamic client registration (RFC 7591) is enabled for this instance"
+    },
+    "oc_pairwise_minimum_account_age": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 365,
+      "description": "Unfurl Cloud: minimum age in days of an account that signs in to an OAuth application with private user IDs"
     }
   }
 }

@@ -61,6 +61,8 @@ module API
       optional :authn_data_retention_cleanup_enabled, type: Boolean, desc: 'If `true`, runs cleanup workers that permanently delete authentication login history older than one year, and previously revoked OAuth access tokens and grants older than one month. Default is `false`. [Introduced](https://gitlab.com/gitlab-org/gitlab/-/work_items/579002) in GitLab 18.7.'
       optional :container_registry_token_expire_delay, type: Integer, desc: 'Duration, in minutes, that container registry authorization tokens remain valid.'
       optional :oauth_access_token_expires_in, type: Integer, desc: 'Maximum lifetime in seconds of all new OAuth access tokens issued by the instance. Minimum value: `300` (5 minutes). Default value: `7200` (2 hours). If blank or `null`, uses default value. Does not affect existing OAuth access tokens.'
+      # OC Change
+      optional :oc_pairwise_minimum_account_age, type: Integer, desc: 'Minimum age, in days, of an account that signs in to an OAuth application with private user IDs. `0` turns this off. Default value: `1`. Maximum value: `365`.'
       optional :decompress_archive_file_timeout, type: Integer, desc: 'Timeout for decompressing archived files, in seconds. Set to `0` to disable the timeout.'
       optional :default_artifacts_expire_in, type: String, desc: "Set the default expiration time for each job's artifacts."
       optional :default_ci_config_path, type: String, desc: 'Default CI/CD configuration file and path for new projects. If empty, new projects use `.gitlab-ci.yml`.'

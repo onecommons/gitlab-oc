@@ -155,6 +155,50 @@ Renewing the application's secret doesn't change the IDs. A user who deletes
 their account and registers again gets a new ID, and one person can have several
 accounts, so don't rely on the ID alone to enforce a limit for each person.
 
+## Who can sign in
+
+To make it harder to use several accounts, for example to get a free tier more than
+once, a user can sign in to an application with private user IDs only if:
+
+- Their primary email address is confirmed.
+- Their account is at least a day old. Administrators can change this.
+
+Users who can't sign in yet see why on Unfurl Cloud, before the consent page. Your
+application isn't told. If the user goes back to it, it gets `access_denied`, as it does
+from a user who denies access.
+
+These rules are not a guarantee. When you decide what to offer, remember that:
+
+- They are checked only when a user signs in. A user who is already signed in stays
+  signed in, and refresh tokens keep working.
+- An administrator can change the minimum age or turn it off.
+- Someone with several email addresses can still have several accounts.
+- An account that an administrator or another sign-in provider created can count as
+  confirmed without an email.
+
+You can't change these rules for your application. They don't apply to other OAuth
+applications.
+
+### Change the minimum account age
+
+Prerequisites:
+
+- You must be an administrator.
+
+To change the minimum age:
+
+1. In the upper-right corner, select **Admin**.
+1. Select **Settings** > **General**.
+1. Expand **Account and limit**.
+1. In **Minimum account age for private user IDs**, enter a number of days, up to 365. To
+   let new accounts sign in at once, enter `0`.
+1. Select **Save changes**.
+
+The default is 1 day, also after an upgrade. The setting has no effect if nobody uses
+private user IDs. In the settings API, it's `oc_pairwise_minimum_account_age`.
+
+If email confirmation is turned off for the instance, new accounts count as confirmed.
+
 ## Users approve each sign-in
 
 Users see the consent page each time your application sends them to Unfurl Cloud
