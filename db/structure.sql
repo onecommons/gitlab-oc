@@ -27046,6 +27046,30 @@ CREATE SEQUENCE oc_cloudmap_events_id_seq
 
 ALTER SEQUENCE oc_cloudmap_events_id_seq OWNED BY oc_cloudmap_events.id;
 
+CREATE TABLE oc_credential_enrollments (
+    id bigint NOT NULL,
+    user_id bigint,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    last_renewed_at timestamp with time zone,
+    latest_expires date,
+    delete_after date,
+    state smallint DEFAULT 0 NOT NULL,
+    replacement boolean DEFAULT false NOT NULL,
+    number text,
+    CONSTRAINT check_3148e840b2 CHECK ((char_length(number) <= 32))
+);
+
+CREATE SEQUENCE oc_credential_enrollments_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oc_credential_enrollments_id_seq OWNED BY oc_credential_enrollments.id;
+
 CREATE TABLE oc_environment_providers (
     id bigint NOT NULL,
     environment_id bigint NOT NULL,
@@ -39409,6 +39433,8 @@ ALTER TABLE ONLY oc_blueprint_deployments ALTER COLUMN id SET DEFAULT nextval('o
 
 ALTER TABLE ONLY oc_cloudmap_events ALTER COLUMN id SET DEFAULT nextval('oc_cloudmap_events_id_seq'::regclass);
 
+ALTER TABLE ONLY oc_credential_enrollments ALTER COLUMN id SET DEFAULT nextval('oc_credential_enrollments_id_seq'::regclass);
+
 ALTER TABLE ONLY oc_environment_providers ALTER COLUMN id SET DEFAULT nextval('oc_environment_providers_id_seq'::regclass);
 
 ALTER TABLE ONLY oc_machine_environments ALTER COLUMN id SET DEFAULT nextval('oc_machine_environments_id_seq'::regclass);
@@ -43337,6 +43363,9 @@ ALTER TABLE ONLY oc_blueprint_deployments
 
 ALTER TABLE ONLY oc_cloudmap_events
     ADD CONSTRAINT oc_cloudmap_events_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oc_credential_enrollments
+    ADD CONSTRAINT oc_credential_enrollments_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oc_environment_providers
     ADD CONSTRAINT oc_environment_providers_pkey PRIMARY KEY (id);
@@ -51864,6 +51893,14 @@ CREATE INDEX index_oc_cloudmap_events_on_occurred_at ON oc_cloudmap_events USING
 CREATE INDEX index_oc_cloudmap_events_on_organization_id_and_id ON oc_cloudmap_events USING btree (organization_id, id);
 
 CREATE INDEX index_oc_cloudmap_events_on_project_id ON oc_cloudmap_events USING btree (project_id);
+
+CREATE UNIQUE INDEX index_oc_credential_enrollments_on_active_user_id ON oc_credential_enrollments USING btree (user_id) WHERE (state = 0);
+
+CREATE UNIQUE INDEX index_oc_credential_enrollments_on_number ON oc_credential_enrollments USING btree (number);
+
+CREATE INDEX index_oc_credential_enrollments_on_organization_id ON oc_credential_enrollments USING btree (organization_id);
+
+CREATE INDEX index_oc_credential_enrollments_on_user_id ON oc_credential_enrollments USING btree (user_id);
 
 CREATE UNIQUE INDEX index_oc_environment_providers_on_environment_id ON oc_environment_providers USING btree (environment_id);
 
@@ -61925,6 +61962,9 @@ ALTER TABLE ONLY packages_packages
 ALTER TABLE ONLY security_policy_dismissals
     ADD CONSTRAINT fk_c2379f1e97_new FOREIGN KEY (security_policy_id) REFERENCES security_policies(id) ON DELETE SET NULL;
 
+ALTER TABLE ONLY oc_credential_enrollments
+    ADD CONSTRAINT fk_c2997edfb5 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL;
+
 ALTER TABLE ONLY sbom_occurrences
     ADD CONSTRAINT fk_c2a5562923 FOREIGN KEY (source_id) REFERENCES sbom_sources(id) ON DELETE CASCADE;
 
@@ -64393,6 +64433,9 @@ ALTER TABLE ONLY clusters
 
 ALTER TABLE ONLY group_saved_replies
     ADD CONSTRAINT fk_rails_acd8e1889b FOREIGN KEY (group_id) REFERENCES namespaces(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY oc_credential_enrollments
+    ADD CONSTRAINT fk_rails_ad3aebcf41 FOREIGN KEY (organization_id) REFERENCES organizations(id);
 
 ALTER TABLE ONLY packages_composer_metadata
     ADD CONSTRAINT fk_rails_ad48c2e5bb FOREIGN KEY (package_id) REFERENCES packages_packages(id) ON DELETE CASCADE;

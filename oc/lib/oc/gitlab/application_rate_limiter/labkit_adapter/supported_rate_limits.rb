@@ -14,6 +14,20 @@ module OC
             override :rule_definitions
             def rule_definitions
               super.merge(
+                oc_credential: ::Labkit::RateLimit::Rule.new(
+                  name: 'limit_oc_credentials_by_user',
+                  characteristics: %i[user],
+                  limit: -> { ::Gitlab::CurrentSettings.current_application_settings.oc_credentials_daily_limit },
+                  period: 1.day,
+                  action: :limit
+                ),
+                oc_credential_nonce: ::Labkit::RateLimit::Rule.new(
+                  name: 'limit_oc_credential_nonces_by_ip',
+                  characteristics: %i[ip],
+                  limit: 120,
+                  period: 1.minute,
+                  action: :limit
+                ),
                 oc_access_check: ::Labkit::RateLimit::Rule.new(
                   name: 'limit_oc_access_checks_by_token',
                   characteristics: %i[token],

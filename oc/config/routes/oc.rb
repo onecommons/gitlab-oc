@@ -36,3 +36,10 @@ end
     to: redirect { |params, _request| "https://www.unfurl.cloud/#{page}/#{params[:rest]}" },
     as: :"static_#{name}_rest"
 end
+
+# OC Change -- anonymous credentials for wallets
+scope module: 'oc/oauth', controller: :credentials do
+  get '/.well-known/openid-credential-issuer', action: :metadata, as: :oc_credential_issuer_metadata
+  post '/oauth/credential_nonce', action: :nonce, as: :oc_oauth_credential_nonce
+  post '/oauth/credential', action: :create, as: :oc_oauth_credential
+end

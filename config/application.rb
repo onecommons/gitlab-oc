@@ -318,7 +318,8 @@ module Gitlab
       login_verifier
       consent_challenge
       consent_verifier
-    ]
+      proofs
+    ] # OC Change -- proofs: a wallet's request for a credential
 
     # Enable escaping HTML in JSON.
     config.active_support.escape_html_entities_in_json = true

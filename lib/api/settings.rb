@@ -63,6 +63,11 @@ module API
       optional :oauth_access_token_expires_in, type: Integer, desc: 'Maximum lifetime in seconds of all new OAuth access tokens issued by the instance. Minimum value: `300` (5 minutes). Default value: `7200` (2 hours). If blank or `null`, uses default value. Does not affect existing OAuth access tokens.'
       # OC Change
       optional :oc_pairwise_minimum_account_age, type: Integer, desc: 'Minimum age, in days, of an account that signs in to an OAuth application with private user IDs. `0` turns this off. Default value: `1`. Maximum value: `365`.'
+      optional :oc_credentials_enabled, type: Boolean, desc: 'Give anonymous credentials to wallets. Default value: `false`.'
+      optional :oc_credentials_application_uid, type: String, desc: 'ID of the OAuth application that wallets sign in with.'
+      optional :oc_credentials_service_url, type: String, desc: 'Address of the service that signs anonymous credentials.'
+      optional :oc_credentials_daily_limit, type: Integer, desc: 'Maximum number of anonymous credentials for each user in a day. Default value: `10`. Maximum value: `1000`.'
+      optional :oc_credentials_yearly_replacements, type: Integer, desc: 'How often a user can replace a lost wallet in 365 days. Default value: `2`. Maximum value: `100`.'
       optional :decompress_archive_file_timeout, type: Integer, desc: 'Timeout for decompressing archived files, in seconds. Set to `0` to disable the timeout.'
       optional :default_artifacts_expire_in, type: String, desc: "Set the default expiration time for each job's artifacts."
       optional :default_ci_config_path, type: String, desc: 'Default CI/CD configuration file and path for new projects. If empty, new projects use `.gitlab-ci.yml`.'

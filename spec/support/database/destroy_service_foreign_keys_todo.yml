@@ -838,6 +838,7 @@ organizations:
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
 - oc_cloudmap_events.organization_id # OC Change -- cascade: sharding key, rows deleted with the organization
+- oc_credential_enrollments.organization_id # OC Change -- no cascade: the signing service has to hear of the end first
 - oc_oauth_dpop_bindings.organization_id # OC Change -- cascade: a token without its key is refused
 - organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
@@ -1445,6 +1446,7 @@ users:
 - namespace_import_users.user_id
 - oauth_consents.user_id
 - observability_project_o11y_settings.created_by_id
+- oc_credential_enrollments.user_id # OC Change -- nullified: a worker then ends it at the signing service
 - oc_unfurl_git_tokens.user_id # OC Change -- cascade: only its user may use it
 - organization_cluster_agent_mappings.creator_id
 - organization_user_details.user_id
