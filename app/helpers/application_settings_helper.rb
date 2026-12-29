@@ -333,6 +333,11 @@ module ApplicationSettingsHelper
       :container_registry_token_expire_delay,
       :oauth_access_token_expires_in,
       :oc_pairwise_minimum_account_age, # OC Change
+      :oc_credentials_enabled, # OC Change
+      :oc_credentials_application_uid, # OC Change
+      :oc_credentials_service_url, # OC Change
+      :oc_credentials_daily_limit, # OC Change
+      :oc_credentials_yearly_replacements, # OC Change
       :decompress_archive_file_timeout,
       :default_artifacts_expire_in,
       :default_branch_name,

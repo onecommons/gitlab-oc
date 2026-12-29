@@ -1051,7 +1051,13 @@ class ApplicationSetting < ApplicationRecord
   jsonb_accessor :oauth_settings,
     oauth_access_token_expires_in: [:integer, { default: DEFAULT_OAUTH_ACCESS_TOKEN_EXPIRES_IN }],
     dynamic_client_registration_enabled: [:boolean, { default: true }],
-    oc_pairwise_minimum_account_age: [:integer, { default: 1 }] # OC Change
+    # OC Change
+    oc_pairwise_minimum_account_age: [:integer, { default: 1 }],
+    oc_credentials_enabled: [:boolean, { default: false }],
+    oc_credentials_application_uid: [:string],
+    oc_credentials_service_url: [:string],
+    oc_credentials_daily_limit: [:integer, { default: 10 }],
+    oc_credentials_yearly_replacements: [:integer, { default: 2 }]
 
   validates :oauth_settings,
     json_schema: { filename: "application_setting_oauth_settings" }

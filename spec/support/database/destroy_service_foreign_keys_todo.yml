@@ -838,6 +838,7 @@ organizations:
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
 - oc_cloudmap_events.organization_id # OC Change -- cascade: sharding key, rows deleted with the organization
+- oc_oauth_dpop_bindings.organization_id # OC Change -- cascade: a token without its key is refused
 - organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
 - organization_detail_upload_states.organization_id

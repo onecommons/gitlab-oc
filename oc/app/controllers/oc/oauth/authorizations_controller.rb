@@ -9,7 +9,8 @@ module OC
       prepended do
         # Before the action, so that neither a trusted application nor a
         # remembered consent skips it.
-        before_action :oc_enforce_access_policy, :oc_enforce_pairwise_rules, only: [:new, :create]
+        before_action :oc_enforce_wallet_rules, :oc_enforce_access_policy, :oc_enforce_pairwise_rules,
+          only: [:new, :create]
       end
 
       private
@@ -42,6 +43,23 @@ module OC
       override :verify_confirmed_email!
       def verify_confirmed_email!
         super unless pre_auth.authorizable? && pre_auth.client.application.oc_pairwise?
+      end
+
+      # @note The wallet runs on the user's computer, where another program could catch the code.
+      #   Doorkeeper asks for the verifier only if there is a challenge, and accepts 'plain'.
+      def oc_enforce_wallet_rules
+        return unless pre_auth.authorizable?
+
+        application = pre_auth.client.application
+        return unless ::OC::Gitlab::Auth::OAuth::Wallet.application?(application)
+
+        if !::OC::Gitlab::Auth::OAuth::Wallet.usable?(application)
+          pre_auth.error = :unauthorized_client
+        elsif pre_auth.code_challenge.blank? || pre_auth.code_challenge_method != 'S256'
+          pre_auth.error = :invalid_code_challenge_method
+        end
+
+        render 'doorkeeper/authorizations/error', status: :bad_request if pre_auth.error
       end
 
       # @note Never redirects by itself. The link answers what "Deny" on the consent page

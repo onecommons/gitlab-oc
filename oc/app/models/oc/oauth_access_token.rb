@@ -2,12 +2,45 @@
 
 module OC
   module OauthAccessToken
+    extend ActiveSupport::Concern
     extend ::Gitlab::Utils::Override
     include ::Gitlab::Utils::StrongMemoize
+
+    prepended do
+      has_one :oc_dpop_binding, class_name: 'OC::Authn::OauthDpopBinding', inverse_of: :oauth_access_token
+    end
+
+    class_methods do
+      extend ::Gitlab::Utils::Override
+
+      override :iam_replicable_scope
+      def iam_replicable_scope(relation)
+        super.where('oauth_access_tokens.scopes IS DISTINCT FROM ?', ::OC::Gitlab::Auth::OAuth::Wallet::SCOPE)
+      end
+    end
+
+    # @note The IAM service could use up a wallet's refresh token without asking for its key.
+    #   Keep in sync with .iam_replicable_scope.
+    override :iam_replication_needed?
+    def iam_replication_needed?
+      super && !oc_wallet_token?
+    end
+
+    # @note Only the credential endpoint takes a wallet's token, and it asks for the key. Its scope
+    #   shows that without a query, because the wallet's application can have no other one.
+    def oc_wallet_token?
+      scopes.to_s == ::OC::Gitlab::Auth::OAuth::Wallet::SCOPE
+    end
+
+    override :token_type
+    def token_type
+      oc_wallet_token? && oc_dpop_binding ? 'DPoP' : super
+    end
 
     # @note Nothing removes a token created while its application is being deleted
     override :accessible?
     def accessible?
+      return false if oc_wallet_token?
       return false unless super
       return true unless oc_hides_user?
 

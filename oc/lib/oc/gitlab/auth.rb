@@ -29,9 +29,10 @@ module OC
         super + [ACCESS_CHECK_SCOPE]
       end
 
-      # OAuth applications cannot ask for it. Upstream derives these from all_available_scopes.
+      # OAuth applications cannot ask for the first. Upstream derives these from all_available_scopes.
+      # Only OAuth applications can ask for the second.
       def optional_scopes
-        super - [ACCESS_CHECK_SCOPE]
+        super - [ACCESS_CHECK_SCOPE] + [::OC::Gitlab::Auth::OAuth::Wallet::SCOPE.to_sym]
       end
 
       # Git over HTTP. Messages about the account, such as the one about the Terms of

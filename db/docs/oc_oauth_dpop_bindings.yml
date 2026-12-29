@@ -1,0 +1,14 @@
+---
+table_name: oc_oauth_dpop_bindings
+classes:
+- OC::Authn::OauthDpopBinding
+feature_categories:
+- system_access
+description: The key that a client has to prove it holds when it uses an OAuth access
+  token or refresh token (RFC 9449), as a thumbprint
+introduced_by_url:
+milestone: '19.7'
+gitlab_schema: gitlab_main_org
+sharding_key:
+  organization_id: organizations
+table_size: small

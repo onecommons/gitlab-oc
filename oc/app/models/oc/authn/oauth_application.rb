@@ -31,11 +31,12 @@ module OC
         (oc_access_policy || build_oc_access_policy).settings = attributes
       end
 
-      # @note The IAM service issues tokens without asking Rails, so it cannot apply the rules,
-      #   and its tokens hold the real user ID
+      # @note The IAM service issues tokens without asking Rails, so it cannot apply the rules
+      #   or tie a token to the wallet's key, and its tokens hold the real user ID
       override :iam_routing_enabled?
       def iam_routing_enabled?
-        super && !oc_pairwise? && (oc_access_policy.nil? || oc_access_policy.rules.blank?)
+        super && !oc_pairwise? && (oc_access_policy.nil? || oc_access_policy.rules.blank?) &&
+          !::OC::Gitlab::Auth::OAuth::Wallet.application?(self)
       end
 
       private

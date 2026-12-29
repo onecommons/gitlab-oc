@@ -27123,6 +27123,25 @@ CREATE SEQUENCE oc_oauth_application_access_policies_id_seq
 
 ALTER SEQUENCE oc_oauth_application_access_policies_id_seq OWNED BY oc_oauth_application_access_policies.id;
 
+CREATE TABLE oc_oauth_dpop_bindings (
+    id bigint NOT NULL,
+    oauth_access_token_id bigint NOT NULL,
+    organization_id bigint NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL,
+    thumbprint text NOT NULL,
+    CONSTRAINT check_0a9c2681eb CHECK ((char_length(thumbprint) <= 43))
+);
+
+CREATE SEQUENCE oc_oauth_dpop_bindings_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1;
+
+ALTER SEQUENCE oc_oauth_dpop_bindings_id_seq OWNED BY oc_oauth_dpop_bindings.id;
+
 CREATE TABLE oc_oauth_pairwise_applications (
     id bigint NOT NULL,
     oauth_application_id bigint NOT NULL,
@@ -39396,6 +39415,8 @@ ALTER TABLE ONLY oc_machine_environments ALTER COLUMN id SET DEFAULT nextval('oc
 
 ALTER TABLE ONLY oc_oauth_application_access_policies ALTER COLUMN id SET DEFAULT nextval('oc_oauth_application_access_policies_id_seq'::regclass);
 
+ALTER TABLE ONLY oc_oauth_dpop_bindings ALTER COLUMN id SET DEFAULT nextval('oc_oauth_dpop_bindings_id_seq'::regclass);
+
 ALTER TABLE ONLY oc_oauth_pairwise_applications ALTER COLUMN id SET DEFAULT nextval('oc_oauth_pairwise_applications_id_seq'::regclass);
 
 ALTER TABLE ONLY oc_replicated_work_items ALTER COLUMN id SET DEFAULT nextval('oc_replicated_work_items_id_seq'::regclass);
@@ -43325,6 +43346,9 @@ ALTER TABLE ONLY oc_machine_environments
 
 ALTER TABLE ONLY oc_oauth_application_access_policies
     ADD CONSTRAINT oc_oauth_application_access_policies_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY oc_oauth_dpop_bindings
+    ADD CONSTRAINT oc_oauth_dpop_bindings_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY oc_oauth_pairwise_applications
     ADD CONSTRAINT oc_oauth_pairwise_applications_pkey PRIMARY KEY (id);
@@ -51854,6 +51878,10 @@ CREATE UNIQUE INDEX index_oc_machine_environments_on_project_id_and_name ON oc_m
 CREATE UNIQUE INDEX index_oc_oauth_app_access_policies_on_oauth_application_id ON oc_oauth_application_access_policies USING btree (oauth_application_id);
 
 CREATE INDEX index_oc_oauth_app_access_policies_on_organization_id ON oc_oauth_application_access_policies USING btree (organization_id);
+
+CREATE UNIQUE INDEX index_oc_oauth_dpop_bindings_on_oauth_access_token_id ON oc_oauth_dpop_bindings USING btree (oauth_access_token_id);
+
+CREATE INDEX index_oc_oauth_dpop_bindings_on_organization_id ON oc_oauth_dpop_bindings USING btree (organization_id);
 
 CREATE UNIQUE INDEX index_oc_oauth_pairwise_apps_on_oauth_application_id ON oc_oauth_pairwise_applications USING btree (oauth_application_id);
 
@@ -62428,6 +62456,9 @@ ALTER TABLE ONLY packages_debian_project_distribution_keys
 ALTER TABLE ONLY cluster_platforms_kubernetes
     ADD CONSTRAINT fk_eb81334270 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
+ALTER TABLE ONLY oc_oauth_dpop_bindings
+    ADD CONSTRAINT fk_eb9be4a6db FOREIGN KEY (oauth_access_token_id) REFERENCES oauth_access_tokens(id) ON DELETE CASCADE;
+
 ALTER TABLE ONLY tag_gpg_signatures
     ADD CONSTRAINT fk_ebf091e1c4 FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE;
 
@@ -63768,6 +63799,9 @@ ALTER TABLE uploads
 
 ALTER TABLE ONLY jira_imports
     ADD CONSTRAINT fk_rails_675d38c03b FOREIGN KEY (label_id) REFERENCES labels(id) ON DELETE SET NULL;
+
+ALTER TABLE ONLY oc_oauth_dpop_bindings
+    ADD CONSTRAINT fk_rails_67b1d6dafe FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;
 
 ALTER TABLE ONLY non_sql_service_pings
     ADD CONSTRAINT fk_rails_67cc36015b FOREIGN KEY (organization_id) REFERENCES organizations(id) ON DELETE CASCADE;

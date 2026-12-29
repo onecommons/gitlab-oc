@@ -15,6 +15,25 @@ Doorkeeper::OAuth::Authorization::Token.singleton_class.prepend(
   end
 )
 
+# Ties the tokens of wallets to a key. The token endpoint checks the proof and passes its key on.
+oc_key_binding = Module.new do
+  attr_accessor :oc_dpop_thumbprint
+
+  private
+
+  # @note Called in the transaction that uses up the code or refresh token, which still
+  #   works if this raises. Without a key it always does.
+  def oc_bind_to_key(token, application)
+    return token unless OC::Gitlab::Auth::OAuth::Wallet.application?(application)
+
+    OC::Authn::OauthDpopBinding.bind!(token, oc_dpop_thumbprint)
+    token
+  end
+end
+
+Doorkeeper::OAuth::AuthorizationCodeRequest.prepend(oc_key_binding)
+Doorkeeper::OAuth::RefreshTokenRequest.prepend(oc_key_binding)
+
 Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
   # After upstream's, so that only the code's own application may cause a revocation
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
@@ -27,6 +46,10 @@ Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
         super.tap do
           OC::Gitlab::Auth::OAuth::AccessPolicy.revoke!(grant.application, oc_grant_user) if @oc_access_denied
         end
+      end
+
+      def find_or_create_access_token(...)
+        oc_bind_to_key(super, grant.application)
       end
 
       private
@@ -53,6 +76,8 @@ Doorkeeper::OAuth::AuthorizationCodeRequest.class_eval do
 end
 
 Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
+  # Before the others, so that only the holder of the key may cause a revocation
+  validate :oc_key, error: Doorkeeper::Errors::InvalidGrant
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
   validate :oc_pairwise_user, error: Doorkeeper::Errors::InvalidGrant
 
@@ -69,6 +94,12 @@ Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
 
       private
 
+      def validate_oc_key
+        return true unless OC::Gitlab::Auth::OAuth::Wallet.application?(refresh_token.application)
+
+        !!refresh_token.oc_dpop_binding&.held_by?(oc_dpop_thumbprint)
+      end
+
       def validate_oc_access_policy
         @oc_access_denied = !OC::Gitlab::Auth::OAuth::AccessPolicy.allowed?(
           refresh_token.application, refresh_token.resource_owner)
@@ -83,14 +114,14 @@ Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
       # @note Doorkeeper copies the lifetime of the token being refreshed, so a
       #   changed access_token_ttl would never reach a session that keeps refreshing.
       def create_access_token
-        return super unless refresh_token.application&.oc_access_policy
+        return oc_bind_to_key(super, refresh_token.application) unless refresh_token.application&.oc_access_policy
 
         context = Doorkeeper::OAuth::Authorization::Token.build_context(
           refresh_token.application, grant_type, scopes, refresh_token.resource_owner)
         refresh_token.expires_in =
           Doorkeeper::OAuth::Authorization::Token.access_token_expires_in(Doorkeeper.config, context)
 
-        super
+        oc_bind_to_key(super, refresh_token.application)
       ensure
         refresh_token.restore_attributes(['expires_in'])
       end

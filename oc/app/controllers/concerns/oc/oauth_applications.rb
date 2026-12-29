@@ -14,6 +14,14 @@ module OC
 
     protected
 
+    # @note Only an application that an administrator chooses for the wallets can use the scope
+    override :excluded_scopes
+    def excluded_scopes
+      return super if is_a?(::Admin::ApplicationsController)
+
+      super + [::OC::Gitlab::Auth::OAuth::Wallet::SCOPE]
+    end
+
     override :application_params
     def application_params
       super.tap { |params| params[:oc_access_policy_author] = current_user }

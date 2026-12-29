@@ -8,7 +8,15 @@ module OC
 
     override :provider_response
     def provider_response
-      super.merge(subject_types_supported: %w[public pairwise])
+      response = super.merge(subject_types_supported: %w[public pairwise])
+
+      if ::OC::Gitlab::Auth::OAuth::Wallet.enabled?
+        response[:dpop_signing_alg_values_supported] = [::OC::Gitlab::Auth::OAuth::DpopProof::ALGORITHM]
+      else
+        response[:scopes_supported] -= [::OC::Gitlab::Auth::OAuth::Wallet::SCOPE]
+      end
+
+      response
     end
   end
 end

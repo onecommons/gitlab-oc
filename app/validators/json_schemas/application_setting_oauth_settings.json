@@ -22,6 +22,38 @@
       "minimum": 0,
       "maximum": 365,
       "description": "Unfurl Cloud: minimum age in days of an account that signs in to an OAuth application with private user IDs"
+    },
+    "oc_credentials_enabled": {
+      "type": "boolean",
+      "description": "Unfurl Cloud: whether users can connect a wallet and get anonymous credentials"
+    },
+    "oc_credentials_application_uid": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 255,
+      "description": "Unfurl Cloud: ID of the OAuth application that wallets sign in with"
+    },
+    "oc_credentials_service_url": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "maxLength": 1024,
+      "description": "Unfurl Cloud: address of the service that signs anonymous credentials"
+    },
+    "oc_credentials_daily_limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000,
+      "description": "Unfurl Cloud: how many anonymous credentials an account can get in a day"
+    },
+    "oc_credentials_yearly_replacements": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "Unfurl Cloud: how often an account can connect a new wallet after a lost one, in 365 days"
     }
   }
 }

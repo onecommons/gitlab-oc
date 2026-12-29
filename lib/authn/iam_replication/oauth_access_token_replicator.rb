@@ -13,7 +13,7 @@ module Authn
       def self.reconciliation_scope
         # rubocop:disable CodeReuse/ActiveRecord -- scope owned by the Layer 4 reconciliation
         ::OauthAccessToken
-          .with_refresh_token
+          .iam_replicable_scope(::OauthAccessToken) # OC Change: was .with_refresh_token
           .where.not(application_id: nil)
           .where(revoked_at: [nil, REVOCATION_CUTOFF..])
           .preload(:application)
