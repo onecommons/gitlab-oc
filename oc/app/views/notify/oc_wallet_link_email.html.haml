@@ -1,0 +1,8 @@
+%p
+  = _('Hi %{username}!') % { username: sanitize_name(@user.name) }
+%p
+  = s_("AnonymousCredentials|To end the connection to your lost wallet, open this link while you're signed in. It works once, for 30 minutes.")
+%p
+  = link_to s_('AnonymousCredentials|Continue'), @target_url
+%p
+  = s_("AnonymousCredentials|If you didn't ask for this, ignore this email. Nothing has changed.")

@@ -9,7 +9,9 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
     create(:oauth_application, owner: nil, scopes: 'cloud.unfurl.credential', confidential: false)
   end
 
-  subject(:execute) { described_class.new(user).execute }
+  let!(:enrollment) { create(:oc_credential_enrollment, user: user) }
+
+  subject(:execute) { described_class.new(enrollment).execute }
 
   before do
     stub_application_setting(oc_credentials_application_uid: wallet.uid)
@@ -20,7 +22,6 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
   end
 
   it 'ends the enrollment and signs every copy of the wallet out', :aggregate_failures do
-    enrollment = create(:oc_credential_enrollment, user: user)
     copies = Array.new(2) { token(user) }
     code = create(:oauth_access_grant, application: wallet, resource_owner_id: user.id)
     kept = [token(other), token(user, create(:oauth_application))]
@@ -33,18 +34,23 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
   end
 
   it 'ends nothing if the tokens could not be revoked', :aggregate_failures do
-    enrollment = create(:oc_credential_enrollment, user: user)
     allow(Authn::OauthApplication).to receive(:revoke_tokens_and_grants_for).and_raise(ActiveRecord::QueryCanceled)
 
     expect { execute }.to raise_error(ActiveRecord::QueryCanceled)
     expect(enrollment.reload).to be_active
   end
 
-  it 'does nothing without a wallet', :aggregate_failures do
-    create(:oc_credential_enrollment, user: other)
+  it 'warns the user at once' do
+    expect { execute }.to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(user)
+  end
+
+  it 'leaves the next wallet of the user alone', :aggregate_failures do
+    enrollment.update!(state: :ended)
+    following = create(:oc_credential_enrollment, user: user)
     mine = token(user)
 
-    expect(execute).to be_error
+    expect { expect(execute).to be_error }.not_to have_enqueued_mail
+    expect(following.reload).to be_active
     expect(mine.reload).not_to be_revoked
   end
 end

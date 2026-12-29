@@ -28,6 +28,13 @@ module OC
                   period: 1.minute,
                   action: :limit
                 ),
+                oc_wallet_link: ::Labkit::RateLimit::Rule.new(
+                  name: 'limit_oc_wallet_links_by_user',
+                  characteristics: %i[user],
+                  limit: 5,
+                  period: 1.hour,
+                  action: :limit
+                ),
                 oc_access_check: ::Labkit::RateLimit::Rule.new(
                   name: 'limit_oc_access_checks_by_token',
                   characteristics: %i[token],

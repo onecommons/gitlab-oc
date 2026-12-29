@@ -1,0 +1,34 @@
+- add_to_breadcrumbs s_('AnonymousCredentials|Wallet'), oc_user_settings_wallet_path
+- page_title s_('AnonymousCredentials|Replace a lost wallet')
+
+= render ::Layouts::PageHeadingComponent.new(page_title)
+
+- if @confirmed_by_link
+  %p= s_('AnonymousCredentials|Your email address is confirmed.')
+- else
+  = render Pajamas::AlertComponent.new(variant: :info, dismissible: false, title: s_('AnonymousCredentials|Do you still have your recovery words?'), alert_options: { class: 'gl-mb-5' }) do |c|
+    - c.with_body do
+      = s_("AnonymousCredentials|Your recovery words bring back the same wallet, with your accounts and quotas at providers. Restore it in the wallet app, and don't continue here.")
+
+%p.gl-font-bold= s_('AnonymousCredentials|If you continue:')
+= render 'lost_effects'
+
+- if @password_required || @confirmed_by_link
+  = form_with url: oc_user_settings_lost_wallet_path, method: :post, data: { testid: 'oc-disconnect-form' } do |f|
+    - if @password_required
+      .form-group
+        = f.label :current_password, _('Current password'), class: 'label-bold'
+        = f.password_field :current_password, autocomplete: 'current-password', required: true, class: 'form-control gl-form-input gl-form-input-xl'
+    - else
+      = f.hidden_field :token, value: @token
+    = render Pajamas::ButtonComponent.new(type: :submit, variant: :danger) do
+      = s_('AnonymousCredentials|End connection')
+    = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, button_options: { class: 'gl-ml-2' }) do
+      = _('Cancel')
+- else
+  %p= safe_format(s_("AnonymousCredentials|Your account has no password, so we'll send a link to %{email} to confirm that it's you."), email: tag.strong(current_user.email))
+  = form_with url: oc_user_settings_lost_wallet_link_path, method: :post, data: { testid: 'oc-link-form' } do
+    = render Pajamas::ButtonComponent.new(type: :submit, variant: :confirm) do
+      = s_('AnonymousCredentials|Send confirmation link')
+    = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, button_options: { class: 'gl-ml-2' }) do
+      = _('Cancel')

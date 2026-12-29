@@ -1,0 +1,17 @@
+- date = @connection.next_start_on
+- allowed = @connection.replacements_allowed
+
+%ul.gl-mb-5
+  %li= s_("AnonymousCredentials|The lost wallet can't renew its credentials any more. The ones it holds work until they expire.")
+  %li{ data: { testid: 'oc-next-wallet' } }
+    - if !@connection.replaceable?
+      = safe_format(s_("AnonymousCredentials|You can't connect a new wallet: %{title} doesn't allow it at the moment."), title: brand_title)
+    - elsif date.nil?
+      = s_('AnonymousCredentials|You can connect a new wallet after that. The Wallet page shows the date when it is known.')
+    - elsif @connection.limit_reached?
+      = safe_format(s_('AnonymousCredentials|You have reached the limit for lost wallets, so you can connect a new one on %{date} at the earliest.'), date: tag.strong(l(date, format: :long_unpadded)))
+    - else
+      = safe_format(s_('AnonymousCredentials|You can connect a new wallet after that, on %{date} at the earliest.'), date: tag.strong(l(date, format: :long_unpadded)))
+  %li= s_("AnonymousCredentials|Providers will see you as a new person. Accounts and quotas you had with the old wallet don't move over.")
+  - if @connection.replaceable?
+    %li= safe_format(ns_('AnonymousCredentials|You can replace a lost wallet %{count} time in 12 months. Replacements so far: %{used}.', 'AnonymousCredentials|You can replace a lost wallet %{count} times in 12 months. Replacements so far: %{used}.', allowed), count: allowed, used: @connection.replacements_used)

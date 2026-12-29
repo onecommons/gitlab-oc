@@ -78,6 +78,9 @@
   - c.with_body do
     = render 'signin'
 
+-# OC Change
+= render 'admin/application_settings/oc_anonymous_credentials'
+
 = render ::Layouts::SettingsBlockComponent.new(_('Terms of Service and Privacy Policy'),
   id: 'js-terms-settings',
   testid: 'terms-settings',

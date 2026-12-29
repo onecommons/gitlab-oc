@@ -17,5 +17,17 @@ module OC
     def access_token_rotated(user, token_name)
       super unless UNFURL_TOKEN_NAMES.include?(token_name)
     end
+
+    def oc_wallet_connected(user)
+      mailer.oc_wallet_connected_email(user).deliver_later
+    end
+
+    def oc_wallet_disconnected(user)
+      mailer.oc_wallet_disconnected_email(user).deliver_later
+    end
+
+    def oc_wallet_link_requested(user, token)
+      mailer.oc_wallet_link_email(user, token).deliver_later
+    end
   end
 end

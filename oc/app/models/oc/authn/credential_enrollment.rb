@@ -21,9 +21,13 @@ module OC
         ending.where(updated_at: ..SETTLING_TIME.ago).or(active.where(user_id: nil))
       end
       scope :for_user, ->(user) { where(user_id: user) }
+      scope :recent_replacements, -> { where(replacement: true, created_at: REPLACEMENT_PERIOD.ago..) }
       scope :not_ended, -> { where.not(state: :ended) }
       scope :of_deleted_users, -> { where(user_id: nil) }
       scope :in_organization, ->(organization) { where(organization_id: organization) }
+
+      # Works once, because it holds the state
+      generates_token_for(:disconnection, expires_in: 30.minutes) { state }
 
       # Whoever sees it beside a name can tell which credentials are whose
       self.filter_attributes += [:number]
@@ -107,8 +111,14 @@ module OC
         with_lock do
           next destroy! if user_id.nil?
 
-          update!(state: :ended, delete_after: last_day, number: nil)
+          # updated_at stays the time when the user ended it
+          assign_attributes(state: :ended, delete_after: last_day, number: nil)
+          save!(touch: false)
         end
+      end
+
+      def ended_at
+        updated_at unless active?
       end
 
       private

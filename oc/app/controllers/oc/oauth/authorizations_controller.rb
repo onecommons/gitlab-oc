@@ -10,7 +10,7 @@ module OC
         # Before the action, so that neither a trusted application nor a
         # remembered consent skips it.
         before_action :oc_enforce_wallet_rules, :oc_enforce_access_policy, :oc_enforce_pairwise_rules,
-          only: [:new, :create]
+          :oc_enforce_wallet_account_rules, only: [:new, :create]
       end
 
       private
@@ -39,10 +39,16 @@ module OC
         super || pre_auth.client.application.oc_pairwise?
       end
 
-      # @note oc_enforce_pairwise_rules explains it better, and lets the user resend the email
+      # @note The rules for private IDs and wallets explain it better, and let the user resend the email
       override :verify_confirmed_email!
       def verify_confirmed_email!
-        super unless pre_auth.authorizable? && pre_auth.client.application.oc_pairwise?
+        return super unless pre_auth.authorizable?
+
+        super unless pre_auth.client.application.oc_pairwise? || oc_wallet?
+      end
+
+      def oc_wallet?
+        ::OC::Gitlab::Auth::OAuth::Wallet.application?(pre_auth.client.application)
       end
 
       # @note The wallet runs on the user's computer, where another program could catch the code.
@@ -50,10 +56,9 @@ module OC
       def oc_enforce_wallet_rules
         return unless pre_auth.authorizable?
 
-        application = pre_auth.client.application
-        return unless ::OC::Gitlab::Auth::OAuth::Wallet.application?(application)
+        return unless oc_wallet?
 
-        if !::OC::Gitlab::Auth::OAuth::Wallet.usable?(application)
+        if !::OC::Gitlab::Auth::OAuth::Wallet.usable?(pre_auth.client.application)
           pre_auth.error = :unauthorized_client
         elsif pre_auth.code_challenge.blank? || pre_auth.code_challenge_method != 'S256'
           pre_auth.error = :invalid_code_challenge_method
@@ -74,6 +79,20 @@ module OC
         render 'doorkeeper/authorizations/oc_pairwise_refused', locals: {
           application_name: pre_auth.client.name, redirect_uri: authorization.deny.redirect_uri,
           refusal: refusal, allowed_from: rules.allowed_from, minimum_age: rules.minimum_age
+        }
+      end
+
+      # @note Only explains. The endpoint for credentials checks the same rules at each request.
+      def oc_enforce_wallet_account_rules
+        return unless pre_auth.authorizable? && oc_wallet?
+
+        @oc_wallet_connection = ::OC::Authn::WalletConnection.new(current_user)
+        rules = ::OC::Gitlab::Auth::OAuth::PairwiseSignIn.new(current_user)
+        refusal = rules.refusal || (:old_wallet if @oc_wallet_connection.blocked?)
+        return unless refusal
+
+        render 'doorkeeper/authorizations/oc_wallet_refused', locals: {
+          redirect_uri: authorization.deny.redirect_uri, refusal: refusal, rules: rules
         }
       end
 

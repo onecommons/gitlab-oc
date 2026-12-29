@@ -1,0 +1,26 @@
+-# locals: redirect_uri, refusal, rules
+- names = { title: brand_title }
+
+.gl-mx-auto{ class: '@sm/panel:gl-w-1/2', data: { testid: 'oc-wallet-refused' } }
+  = render ::Layouts::PageHeadingComponent.new(s_("AnonymousCredentials|You can't connect a wallet yet"))
+  - case refusal
+  - when :unconfirmed_email
+    - email = current_user.unconfirmed_email || current_user.email
+    %p
+      = safe_format(s_('AnonymousCredentials|%{title} needs to know that %{email} is your email address before you can connect a wallet. Select the link in the email we sent you, then try again.'), names.merge(email: email))
+    %p
+      = render Pajamas::ButtonComponent.new(href: user_confirmation_path(user: { email: email }), variant: :confirm, method: :post, button_options: { data: { testid: 'oc-resend-link' } }) do
+        = s_('OAuthApplication|Send the email again')
+  - when :new_account
+    - time = content_tag(:time, "#{l(rules.allowed_from.utc, format: :long)} UTC", class: 'js-local-datetime', datetime: rules.allowed_from.utc.iso8601)
+    %p
+      = safe_format(ns_('AnonymousCredentials|To connect a wallet, your %{title} account must be at least %{days} day old. You can connect it after %{time}.', 'AnonymousCredentials|To connect a wallet, your %{title} account must be at least %{days} days old. You can connect it after %{time}.', rules.minimum_age), names.merge(days: rules.minimum_age, time: time))
+  - when :old_wallet
+    = render 'oc/user_settings/wallets/wait', connection: @oc_wallet_connection
+    %p
+      = link_to s_('AnonymousCredentials|View your wallet settings'), oc_user_settings_wallet_path
+  - else
+    %p= s_("AnonymousCredentials|Bots and service accounts can't connect a wallet.")
+  %p= s_("AnonymousCredentials|Your wallet only learns that you didn't connect it.")
+  = render Pajamas::ButtonComponent.new(href: redirect_uri, button_options: { rel: 'noreferrer', data: { testid: 'oc-return-link' } }) do
+    = s_('AnonymousCredentials|Return to wallet')

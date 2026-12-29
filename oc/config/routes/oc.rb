@@ -43,3 +43,10 @@ scope module: 'oc/oauth', controller: :credentials do
   post '/oauth/credential_nonce', action: :nonce, as: :oc_oauth_credential_nonce
   post '/oauth/credential', action: :create, as: :oc_oauth_credential
 end
+
+scope '/-/user_settings/wallet', module: 'oc/user_settings', controller: :wallets do
+  get '/', action: :show, as: :oc_user_settings_wallet
+  get :lost, action: :lost, as: :oc_user_settings_lost_wallet
+  post :lost, action: :disconnect, as: nil
+  post 'lost/link', action: :send_link, as: :oc_user_settings_lost_wallet_link
+end

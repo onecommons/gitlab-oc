@@ -1,0 +1,7 @@
+<%= _('Hi %{username}!') % { username: sanitize_name(@user.name) } %>
+
+<%= s_("AnonymousCredentials|To end the connection to your lost wallet, open this link while you're signed in. It works once, for 30 minutes.") %>
+
+<%= @target_url %>
+
+<%= s_("AnonymousCredentials|If you didn't ask for this, ignore this email. Nothing has changed.") %>

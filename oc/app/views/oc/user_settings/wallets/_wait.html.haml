@@ -1,0 +1,15 @@
+-# locals: connection
+- date = connection.next_start_on && tag.strong(l(connection.next_start_on, format: :long_unpadded))
+- last_day = connection.last_day && l(connection.last_day, format: :long_unpadded)
+
+%p{ data: { testid: 'oc-wallet-wait' } }
+  - if !connection.replaceable?
+    = safe_format(s_("AnonymousCredentials|You reported your wallet as lost. %{title} doesn't let users connect a new one."), title: brand_title)
+  - elsif date.nil?
+    = s_('AnonymousCredentials|Your old wallet is still being disconnected. Come back later to see when you can connect a new one.')
+  - elsif connection.limit_reached?
+    = safe_format(ns_('AnonymousCredentials|You can replace a lost wallet %{count} time in 12 months, and you have done that. You can connect a new wallet from %{date}.', 'AnonymousCredentials|You can replace a lost wallet %{count} times in 12 months, and you have done that. You can connect a new wallet from %{date}.', connection.replacements_allowed), count: connection.replacements_allowed, date: date)
+  - elsif connection.status == :ending
+    = safe_format(s_("AnonymousCredentials|Your old wallet is still being disconnected. Its credentials work until %{last_day}, so you can connect a new one on %{date} at the earliest."), last_day: last_day, date: date)
+  - else
+    = safe_format(s_("AnonymousCredentials|Your old wallet's credentials work until %{last_day}. You can connect a new wallet from %{date}."), last_day: last_day, date: date)

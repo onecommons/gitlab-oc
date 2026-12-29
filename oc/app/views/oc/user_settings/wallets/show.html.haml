@@ -1,0 +1,50 @@
+- page_title s_('AnonymousCredentials|Wallet')
+- names = { title: brand_title }
+- enrollment = @connection.enrollment
+- status = @connection.status
+
+= render ::Layouts::PageHeadingComponent.new(page_title) do |c|
+  - c.with_description do
+    = s_('AnonymousCredentials|Your wallet holds anonymous credentials that show providers you have an account here, without telling them which one.')
+    = link_to _('Learn more.'), help_page_path('user/profile/wallet.md')
+
+= render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Connected wallet'), options: { class: 'gl-mt-5', data: { testid: 'oc-wallet', status: status } }) do |c|
+  - c.with_body do
+    - if status == :none
+      %p.gl-mb-0.gl-text-subtle
+        = safe_format(s_('AnonymousCredentials|Your account has no wallet. To connect one, open your wallet and choose %{title}.'), names)
+        = link_to s_('AnonymousCredentials|How to get a wallet'), help_page_path('user/profile/wallet.md', anchor: 'get-a-wallet')
+    - else
+      %dl.gl-mb-5
+        = render 'fact', name: _('Status') do
+          - case status
+          - when :connected
+            = gl_badge_tag s_('AnonymousCredentials|Connected'), variant: :success
+          - when :unfinished
+            = gl_badge_tag s_('AnonymousCredentials|Connection not finished'), variant: :warning
+          - else
+            = gl_badge_tag s_('AnonymousCredentials|Connection ended'), variant: :warning
+        - if @connection.active?
+          = render 'fact', name: s_('AnonymousCredentials|Connected') do
+            = l(enrollment.created_at.to_date, format: :long_unpadded)
+          - if enrollment.last_renewed_at
+            = render 'fact', name: s_('AnonymousCredentials|Last renewed') do
+              = l(enrollment.last_renewed_at.to_date, format: :long_unpadded)
+          = render 'fact', name: s_('AnonymousCredentials|Shows providers') do
+            = safe_format(s_('AnonymousCredentials|You have an %{title} account with a confirmed email address'), names)
+        - else
+          = render 'fact', name: s_('AnonymousCredentials|Ended') do
+            = l(enrollment.ended_at.to_date, format: :long_unpadded)
+      - if status == :connected
+        %p.gl-mb-0.gl-text-subtle= safe_format(s_('AnonymousCredentials|%{title} never sees where you use the credentials.'), names)
+      - elsif status == :unfinished
+        %p.gl-mb-0.gl-text-subtle= s_("AnonymousCredentials|Your wallet hasn't received a credential yet. Open it to try again.")
+      - else
+        = render 'wait', connection: @connection
+
+- if @connection.active?
+  = render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Lost wallet'), options: { class: 'gl-mt-5' }) do |c|
+    - c.with_body do
+      %p= safe_format(s_('AnonymousCredentials|If you lost your wallet %{strong_start}and%{strong_end} its recovery words, end its connection here. You can then connect a new one later.'), tag_pair(tag.strong, :strong_start, :strong_end))
+      = render Pajamas::ButtonComponent.new(href: oc_user_settings_lost_wallet_path, variant: :danger, category: :secondary, button_options: { data: { testid: 'oc-lost-wallet' } }) do
+        = s_('AnonymousCredentials|Replace a lost wallet')

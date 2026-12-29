@@ -5,6 +5,8 @@ Gitlab/BoundedContexts:
   Exclude:
     - 'oc/app/finders/oc/projects_finder.rb'
     - 'oc/app/graphql/oc/resolvers/projects_resolver.rb'
+    - 'oc/app/mailers/oc/emails/profile.rb'
+    - 'oc/app/mailers/previews/oc/preview/notify_preview.rb'
     - 'oc/app/models/oc/application_setting.rb'
     - 'oc/app/models/oc/environment.rb'
     - 'oc/app/models/oc/event.rb'

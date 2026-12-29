@@ -3,9 +3,10 @@
 - gitlab_provided = gitlab_provided_oauth_application?(@pre_auth.client.application)
 -# OC Change
 - oc_pairwise = @pre_auth.client.application.oc_pairwise?
+- oc_wallet = @oc_wallet_connection.present?
 #container.gl-mx-auto.gl-pointer-events-none{ class: '@sm/panel:gl-w-1/2' }
   .gl-text-size-h1
-    = safe_format(oc_pairwise ? s_('OAuthApplication|Sign in to %{strong_start}%{client_name}%{strong_end} with %{title}?') : _('%{strong_start}%{client_name}%{strong_end} is requesting access to your account on %{title}.'),
+    = safe_format(oc_wallet ? s_('AnonymousCredentials|Connect your wallet to %{title}?') : oc_pairwise ? s_('OAuthApplication|Sign in to %{strong_start}%{client_name}%{strong_end} with %{title}?') : _('%{strong_start}%{client_name}%{strong_end} is requesting access to your account on %{title}.'),
       { client_name: @pre_auth.client.name, title: brand_title },
       tag_pair(tag.strong, :strong_start, :strong_end))
   .gl-flex.gl-items-center.gl-gap-2.gl-py-5
@@ -16,7 +17,9 @@
     .gl-text-subtle
       %span= current_user.to_reference
   -# OC Change
-  - if oc_pairwise
+  - if oc_wallet
+    = render 'doorkeeper/authorizations/oc_wallet_consent', connection: @oc_wallet_connection
+  - elsif oc_pairwise
     = render 'doorkeeper/authorizations/oc_pairwise_consent', application: @pre_auth.client.application
   - elsif current_user.admin?
     = render Pajamas::AlertComponent.new(variant: :warning, dismissible: false, alert_options: { class: 'gl-mb-5' }) do |c|
@@ -31,7 +34,7 @@
           { client_name: @pre_auth.client.name },
           tag_pair(tag.strong, :strong_start, :strong_end))
   -# OC Change
-  - if @pre_auth.scopes && !oc_pairwise
+  - if @pre_auth.scopes && !oc_pairwise && !oc_wallet
     - @pre_auth.scopes.each do |scope|
       .js-experimental-setting-accordion.gl-mb-5
         - title = t(scope, scope: [:doorkeeper, :scopes])
@@ -58,14 +61,18 @@
         %p.gl-text-success
           = sprite_icon('tanuki-verified', css_class: 'gl-fill-icon-success')
           = _('This application is provided by GitLab.')
-      %p
-        = safe_format(_('%{owner} %{created_date} ago.'),
-          { owner: auth_app_owner_text(@pre_auth.client.application),
-            created_date: time_ago_in_words(@pre_auth.client.application.created_at) })
-        - domain = URI.parse(@pre_auth.redirect_uri).host.gsub(/^www\./, '')
-        - if @pre_auth.redirect_uri.start_with?('http://', 'https://') && domain != 'localhost'
-          = safe_format(_('You will be redirected to %{strong_start}%{domain}%{strong_end} after authorizing.'),
-            { domain: domain }, tag_pair(tag.strong, :strong_start, :strong_end))
+      -# OC Change
+      - if oc_wallet
+        %p= safe_format(s_('AnonymousCredentials|The wallet is an application registered by the administrators of %{title}. After you connect, you return to your wallet.'), title: brand_title)
+      - else
+        %p
+          = safe_format(_('%{owner} %{created_date} ago.'),
+            { owner: auth_app_owner_text(@pre_auth.client.application),
+              created_date: time_ago_in_words(@pre_auth.client.application.created_at) })
+          - domain = URI.parse(@pre_auth.redirect_uri).host.gsub(/^www\./, '')
+          - if @pre_auth.redirect_uri.start_with?('http://', 'https://') && domain != 'localhost'
+            = safe_format(_('You will be redirected to %{strong_start}%{domain}%{strong_end} after authorizing.'),
+              { domain: domain }, tag_pair(tag.strong, :strong_start, :strong_end))
   %div
     = form_with url: oauth_authorization_path, method: :post, class: 'gl-inline-block gl-pr-3' do |f|
       = f.hidden_field :client_id, value: @pre_auth.client.uid
@@ -79,7 +86,8 @@
       = render Pajamas::ButtonComponent.new(type: :submit,
         variant: :confirm,
         button_options: { data: { testid: 'authorization-button' } }) do
-        = safe_format(_('Authorize %{client_name}'), { client_name: @pre_auth.client.name })
+        -# OC Change
+        = oc_wallet ? s_('AnonymousCredentials|Connect wallet') : safe_format(_('Authorize %{client_name}'), { client_name: @pre_auth.client.name })
     = form_with url: oauth_authorization_path, method: :delete, class: 'gl-inline-block' do |f|
       = f.hidden_field :client_id, value: @pre_auth.client.uid
       = f.hidden_field :redirect_uri, value: @pre_auth.redirect_uri

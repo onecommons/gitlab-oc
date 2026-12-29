@@ -58,7 +58,8 @@ module OC
         credential = ::OC::Gitlab::CredentialIssuer::Client.new.issue(enrollment.number, proof)
 
         # Before the wallet gets it: a lost wallet's credentials have to end before a new one starts
-        enrollment.record_credential!(Date.iso8601(credential['expires'].to_s))
+        first = enrollment.record_credential!(Date.iso8601(credential['expires'].to_s))
+        ::NotificationService.new.oc_wallet_connected(user) if first
 
         ServiceResponse.success(payload: { credential: credential })
       rescue ::OC::Gitlab::CredentialIssuer::Client::RefusedError => e

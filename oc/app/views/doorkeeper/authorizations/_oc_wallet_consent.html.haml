@@ -1,0 +1,26 @@
+-# locals: connection
+- names = { title: brand_title }
+
+- if connection.active?
+  = render Pajamas::AlertComponent.new(variant: :info, dismissible: false, title: s_('AnonymousCredentials|Your account already has a wallet'), alert_options: { class: 'gl-mb-5', data: { testid: 'oc-wallet-exists' } }) do |c|
+    - c.with_body do
+      = s_('AnonymousCredentials|To sign in again, or after restoring it from your recovery words, continue. A different wallet will be refused.')
+      = link_to s_('AnonymousCredentials|I lost my wallet and its recovery words'), oc_user_settings_lost_wallet_path
+= render Pajamas::AlertComponent.new(variant: :warning, dismissible: false, alert_options: { class: 'gl-mb-5' }) do |c|
+  - c.with_body do
+    = s_('AnonymousCredentials|Continue only if you just started this in your own wallet.')
+
+.gl-mb-5{ data: { testid: 'oc-wallet-consent' } }
+  %p= s_('AnonymousCredentials|Your wallet gets anonymous credentials. They show providers one thing about you:')
+  %ul
+    %li= safe_format(s_('AnonymousCredentials|You have an %{title} account with a confirmed email address.'), names)
+  %h2.gl-heading-5= s_('AnonymousCredentials|Who can see what')
+  %ul
+    %li= s_("AnonymousCredentials|Providers don't get your name, username, or email address.")
+    %li= s_("AnonymousCredentials|At each provider, you choose whether it recognizes you when you return. Different providers can't tell that you're the same person.")
+    %li= safe_format(s_('AnonymousCredentials|%{title} can see that your account has a wallet, and when it renews the credentials.'), names)
+    %li= safe_format(s_('AnonymousCredentials|%{title} never sees where you use the credentials.'), names)
+  %h2.gl-heading-5= s_('AnonymousCredentials|How long it lasts')
+  %ul
+    %li= s_('AnonymousCredentials|The credentials expire at the end of a month. Your wallet renews them by itself, without asking you again.')
+    %li= s_('AnonymousCredentials|Your account can have one wallet at a time.')
