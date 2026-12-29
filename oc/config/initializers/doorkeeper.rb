@@ -78,8 +78,9 @@ end
 Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
   # Before the others, so that only the holder of the key may cause a revocation
   validate :oc_key, error: Doorkeeper::Errors::InvalidGrant
-  validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
+  # Before the rules, whose refusal revokes the tokens
   validate :oc_active_user, error: Doorkeeper::Errors::InvalidGrant
+  validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
 
   prepend(
     Module.new do

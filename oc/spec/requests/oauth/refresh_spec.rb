@@ -7,7 +7,7 @@ RSpec.describe 'Refreshing a token', feature_category: :system_access do
   include_context 'rack attack cache store'
 
   let_it_be_with_reload(:user) { create(:user) }
-  let_it_be(:application) { create(:oauth_application, scopes: 'openid api') }
+  let_it_be_with_reload(:application) { create(:oauth_application, scopes: 'openid api') }
 
   let!(:token) do
     create(:oauth_access_token, resource_owner: user, application: application, scopes: 'openid',
@@ -36,6 +36,20 @@ RSpec.describe 'Refreshing a token', feature_category: :system_access do
       refresh
       expect(response).to have_gitlab_http_status(:ok)
     end
+  end
+
+  it 'keeps the token of a blocked user for an application with access rules', :aggregate_failures do
+    project = create(:project, :in_group, developers: user)
+    application.update!(owner: project.group)
+    create(:oc_oauth_application_access_policy, oauth_application: application,
+      rules: { 'auth_project' => project.id, 'auth_project_access' => 'developer' })
+    user.block!
+    refresh
+    expect(json_response['error']).to eq('invalid_grant')
+
+    user.activate!
+    refresh
+    expect(response).to have_gitlab_http_status(:ok)
   end
 
   it 'does not look like a refusal at a rate limit', :aggregate_failures do

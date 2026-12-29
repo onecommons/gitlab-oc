@@ -7,7 +7,7 @@ module OC
       extend ::Gitlab::Utils::Override
 
       # They only tell an application who the user is and what they have access to
-      OC_SIGN_IN_SCOPES = [*%w[openid profile email read_user], ::OC::Gitlab::Auth::ACCESS_CHECK_SCOPE.to_s].freeze
+      OC_SIGN_IN_SCOPES = %w[openid profile email read_user].freeze
 
       prepended do
         include PairwiseIds
