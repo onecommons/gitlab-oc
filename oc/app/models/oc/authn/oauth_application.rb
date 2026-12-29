@@ -18,6 +18,12 @@ module OC
         attr_accessor :oc_access_policy_author
       end
 
+      class_methods do
+        def oc_delete_for_organization(organization)
+          where(organization: organization).each_batch { |batch| batch.delete_all }
+        end
+      end
+
       def oc_access_policy_attributes=(attributes)
         return if oc_access_policy.nil? && attributes.to_h.except('auth_project_access', 'auth_group_access')
           .values.all?(&:blank?)

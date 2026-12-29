@@ -136,6 +136,7 @@ environments:
 - deployments.environment_id
 - dora_daily_metrics.environment_id
 - job_environments.environment_id
+- oc_environment_providers.environment_id # OC Change -- cascade: describes only its environment
 events:
 # Session link rows have no object storage, counters or audit events, so the cascade is the intended cleanup.
 - duo_workflows_workflow_activity_events.event_id
@@ -199,6 +200,8 @@ issues:
 - observability_logs_issues_connections.issue_id
 - observability_metrics_issues_connections.issue_id
 - observability_traces_issues_connections.issue_id
+- oc_replicated_work_items.issue_id # OC Change -- nullified: the record of the import stays
+- oc_work_item_drafts.issue_id # OC Change -- nullified: the draft stays
 - operations_feature_flags_issues.issue_id
 - project_compliance_violations_issues.issue_id
 - requirements.issue_id
@@ -310,6 +313,7 @@ merge_requests:
 - merge_requests_merge_data.merge_request_id
 - merge_requests_risk_assessments.merge_request_id
 - merge_trains.merge_request_id
+- oc_replicated_work_items.merge_request_id # OC Change -- nullified: the record of the import stays
 - p_generated_ref_commits.project_id,merge_request_iid
 - resource_iteration_events.merge_request_id
 - resource_label_events.merge_request_id
@@ -740,6 +744,7 @@ oauth_applications:
 - oauth_device_grants.application_id
 # OC Change -- cascade-only delete is intended: a policy means nothing without its application
 - oc_oauth_application_access_policies.oauth_application_id
+- oc_oauth_pairwise_applications.oauth_application_id # OC Change -- cascade: means nothing without its application
 operations_feature_flags:
 - operations_feature_flags_issues.feature_flag_id
 - operations_strategies.feature_flag_id
@@ -832,8 +837,7 @@ organizations:
 - oauth_consent_grants.organization_id
 - oauth_device_grants.organization_id
 - oauth_openid_requests.organization_id
-- oc_oauth_application_access_policies.organization_id # OC Change -- no cascade: without its policy an application lets everyone in
-- oc_oauth_pairwise_applications.oauth_application_id # OC Change -- cascade: means nothing without its application
+- oc_cloudmap_events.organization_id # OC Change -- cascade: sharding key, rows deleted with the organization
 - organization_ai_user_memories.organization_id # cascade: sharding key, rows deleted with the organization
 - organization_cluster_agent_mappings.organization_id
 - organization_detail_upload_states.organization_id
@@ -1079,8 +1083,14 @@ projects:
 - observability_metrics_issues_connections.project_id
 - observability_project_o11y_settings.project_id
 - observability_traces_issues_connections.project_id
+- oc_blueprint_deployments.blueprint_project_id # OC Change -- cascade: only links the two projects
+- oc_blueprint_deployments.deployed_project_id # OC Change -- cascade: only links the two projects
+- oc_cloudmap_events.project_id # OC Change -- nullified: the event reports the deletion
+- oc_environment_providers.project_id # OC Change -- cascade: sharding key, rows deleted with the project
 # OC Change -- cascade-only delete is intended: the machine loses access with its project
 - oc_machine_environments.project_id
+- oc_replicated_work_items.project_id # OC Change -- cascade: sharding key, rows deleted with the project
+- oc_work_item_drafts.project_id # OC Change -- cascade: sharding key, rows deleted with the project
 - operations_feature_flags.project_id
 - operations_feature_flags_clients.project_id
 - operations_feature_flags_issues.project_id
@@ -1434,6 +1444,7 @@ users:
 - namespace_import_users.user_id
 - oauth_consents.user_id
 - observability_project_o11y_settings.created_by_id
+- oc_unfurl_git_tokens.user_id # OC Change -- cascade: only its user may use it
 - organization_cluster_agent_mappings.creator_id
 - organization_user_details.user_id
 - organization_users.user_id

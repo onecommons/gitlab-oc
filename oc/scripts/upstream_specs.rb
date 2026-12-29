@@ -30,7 +30,9 @@ ALSO = {
   # app/views/notify/pages_domain_*.* and _removal_notification.html.haml
   'spec/mailers/emails/pages_domains_spec.rb' => 'notify/pages_domain_* copy',
   # app/views/notify/inactive_project_deletion_warning_email.*
-  'spec/mailers/emails/projects_spec.rb' => 'notify/inactive_project_deletion_* copy'
+  'spec/mailers/emails/projects_spec.rb' => 'notify/inactive_project_deletion_* copy',
+  # db/structure.sql -- what happens to the rows of oc_* tables on a deletion
+  'spec/lib/gitlab/database/foreign_keys_to_destroy_service_tables_spec.rb' => 'foreign keys of oc_* tables'
 }.freeze
 
 # Three files are most of the wall clock, because the fork edits big upstream
