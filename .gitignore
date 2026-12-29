@@ -95,6 +95,8 @@ node_modules
 /.gitlab_service_ping_secret
 /.gitlab_openbao_authentication_token_secret
 /.gitlab_suggested_reviewers_secret
+# OC Change
+/.gitlab_credential_issuer_secret
 /.gitlab_zoekt_username
 /.gitlab_zoekt_password
 /.gitlab/duo/chat-rules.md
