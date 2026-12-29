@@ -146,6 +146,17 @@ user's other tokens for your application. Until then, an access token keeps
 working until it expires. Set a shorter **Access token lifetime (seconds)** to
 limit that time. A new lifetime applies to tokens issued after you save it.
 
+## End sessions when a password changes
+
+When a user gets a new password, Unfurl Cloud revokes their tokens for applications that
+only sign users in. Such tokens have no scopes other than `openid`, `profile`, `email`,
+and `read_user`. Unfurl Cloud doesn't notify your application. To find out:
+
+1. Refresh the token regularly, for example once an hour.
+1. If the answer is `invalid_grant`, end the user's session in your application.
+
+Tokens with other scopes, such as `api`, keep working.
+
 ## Give users different access in your application
 
 The sign-in rules only answer whether a user can sign in. They have no separate

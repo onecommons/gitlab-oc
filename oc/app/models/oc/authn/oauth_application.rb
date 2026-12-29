@@ -6,6 +6,9 @@ module OC
       extend ActiveSupport::Concern
       extend ::Gitlab::Utils::Override
 
+      # They only tell an application who the user is and what they have access to
+      OC_SIGN_IN_SCOPES = [*%w[openid profile email read_user], ::OC::Gitlab::Auth::ACCESS_CHECK_SCOPE.to_s].freeze
+
       prepended do
         include PairwiseIds
 
@@ -21,6 +24,27 @@ module OC
       class_methods do
         def oc_delete_for_organization(organization)
           where(organization: organization).each_batch { |batch| batch.delete_all }
+        end
+
+        # @note Not the tokens of tools that use the API or Git. The second time for a token that
+        #   a request made meanwhile from a refresh token.
+        def oc_revoke_sign_ins_for(user)
+          2.times do
+            oc_application_ids_of(user).each do |id|
+              revoke_tokens_and_grants_in_batches(id, user) do |relation|
+                relation.where.not(scopes: '')
+                  .where("string_to_array(scopes, ' ') <@ ARRAY[?]", OC_SIGN_IN_SCOPES)
+              end
+            end
+          end
+        end
+
+        private
+
+        def oc_application_ids_of(user)
+          [::OauthAccessGrant, ::OauthAccessToken].flat_map do |model|
+            model.by_resource_owner(user).where(revoked_at: nil).distinct.pluck(:application_id)
+          end.compact.uniq
         end
       end
 

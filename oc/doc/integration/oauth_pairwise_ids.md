@@ -209,6 +209,12 @@ To ask less often, keep users signed in to your application for longer, or use t
 refresh token. A request with `prompt=none` never succeeds: it fails with
 `consent_required`, or with `login_required` if the user is signed out.
 
+## End sessions when a password changes
+
+A new password ends a user's sign-ins with private user IDs too. For what your application
+has to do, see
+[end sessions when a password changes](oauth_access_policy.md#end-sessions-when-a-password-changes).
+
 ## What can still identify a user
 
 Private user IDs keep Unfurl Cloud from telling your application who someone is.

@@ -4,6 +4,11 @@ module OC
   module User
     extend ActiveSupport::Concern
 
+    prepended do
+      # Not when a sign-in only stores the same password in a newer format, which skips callbacks
+      after_update :oc_end_sign_ins, if: :saved_change_to_encrypted_password?
+    end
+
     # A tier between administrator and simple-UI user: everything the full
     # interface offers, on one's own projects.
     def advanced
@@ -58,6 +63,10 @@ module OC
     end
 
     private
+
+    def oc_end_sign_ins
+      run_after_commit { ::OC::Authn::EndSignInsService.new(self).execute }
+    end
 
     # An external user's projects_limit is zero, so they cannot create the
     # dashboard that is made for them. ensure_user_rights_and_limits sets the

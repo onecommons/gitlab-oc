@@ -56,7 +56,7 @@ at any time, and keep your accounts at providers.
 1. Select **Disconnect wallet**, and confirm.
 
 The wallet can't renew its credentials any more, but the ones it holds work until they
-expire. To use a different wallet, replace this one instead.
+expire. A new password for your account also disconnects the wallet. To use a different wallet, replace this one instead.
 
 ## Replace a lost wallet
 
@@ -92,10 +92,11 @@ If you still have the recovery words:
 1. Restore the wallet on another device at once, and move the money to a new wallet with new
    recovery words.
 1. Sign out the stolen device:
-   - If you sign in with a password, change it. This also signs out your other browsers.
+   - If you sign in with a password, change it. This also signs out your other browsers and
+     disconnects the wallet.
    - If you sign in with another service, such as Google, secure your account there first.
      Then revoke the device under **Access** > **Active sessions**.
-1. [Disconnect the wallet](#disconnect-a-wallet).
+1. If the wallet is still connected, [disconnect it](#disconnect-a-wallet).
 1. Connect the restored wallet again. You keep your accounts at providers.
 
 The stolen copy can't renew its credentials any more. Until the ones it holds expire, the

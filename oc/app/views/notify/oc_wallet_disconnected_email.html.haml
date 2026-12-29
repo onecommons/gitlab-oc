@@ -5,5 +5,6 @@
   = safe_format(s_("AnonymousCredentials|Your wallet was disconnected on %{time} UTC. It can't renew its credentials until you connect it again."), time: l(@time.utc, format: :long))
   - if @enrollment.last_day
     = safe_format(s_('AnonymousCredentials|The credentials it holds work until %{date}.'), date: l(@enrollment.last_day, format: :long_unpadded))
+  = s_('AnonymousCredentials|Providers still recognize you when you connect the same wallet again.')
 %p
   = safe_format(s_("AnonymousCredentials|If this wasn't you, someone else may have access to your account. %{password_start}Change your password%{password_end} and check your %{sessions_start}active sessions%{sessions_end}."), tag_pair(link.call(edit_user_settings_password_url), :password_start, :password_end), tag_pair(link.call(user_settings_active_sessions_url), :sessions_start, :sessions_end))

@@ -4,6 +4,8 @@
 <% if @enrollment.last_day %>
 <%= s_('AnonymousCredentials|The credentials it holds work until %{date}.') % { date: l(@enrollment.last_day, format: :long_unpadded) } %>
 <% end %>
+<%= s_('AnonymousCredentials|Providers still recognize you when you connect the same wallet again.') %>
+
 <%= s_("AnonymousCredentials|If this wasn't you, someone else may have access to your account. Change your password and check your active sessions:") %>
 
 <%= edit_user_settings_password_url %>
