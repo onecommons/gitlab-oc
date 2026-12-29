@@ -146,14 +146,20 @@ user's other tokens for your application. Until then, an access token keeps
 working until it expires. Set a shorter **Access token lifetime (seconds)** to
 limit that time. A new lifetime applies to tokens issued after you save it.
 
-## End sessions when a password changes
+## End sessions when a user is blocked or changes their password
 
 When a user gets a new password, Unfurl Cloud revokes their tokens for applications that
 only sign users in. Such tokens have no scopes other than `openid`, `profile`, `email`,
-and `read_user`. Unfurl Cloud doesn't notify your application. To find out:
+and `read_user`. Unfurl Cloud also refuses to refresh any token of a user who is blocked,
+banned, or deactivated. It doesn't notify your application. To find out:
 
 1. Refresh the token regularly, for example once an hour.
 1. If the answer is `invalid_grant`, end the user's session in your application.
+
+Each refresh token works only once. Refresh one session at a time, and save the new token
+before you use it. If an answer gets lost, the next refresh also fails with
+`invalid_grant`, and the user has to sign in again. Don't end sessions for other answers,
+such as `429` or `503`. Try again later instead.
 
 Tokens with other scopes, such as `api`, keep working.
 

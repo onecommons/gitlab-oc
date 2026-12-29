@@ -79,7 +79,7 @@ Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
   # Before the others, so that only the holder of the key may cause a revocation
   validate :oc_key, error: Doorkeeper::Errors::InvalidGrant
   validate :oc_access_policy, error: Doorkeeper::Errors::InvalidGrant
-  validate :oc_pairwise_user, error: Doorkeeper::Errors::InvalidGrant
+  validate :oc_active_user, error: Doorkeeper::Errors::InvalidGrant
 
   prepend(
     Module.new do
@@ -107,8 +107,10 @@ Doorkeeper::OAuth::RefreshTokenRequest.class_eval do
         !@oc_access_denied
       end
 
-      def validate_oc_pairwise_user
-        !refresh_token.application&.oc_pairwise? || !!refresh_token.resource_owner&.active?
+      # @note Applications learn from it that a session is over. The token stays, so it works again
+      #   for a user who is unblocked.
+      def validate_oc_active_user
+        !!refresh_token.resource_owner&.active?
       end
 
       # @note Doorkeeper copies the lifetime of the token being refreshed, so a
