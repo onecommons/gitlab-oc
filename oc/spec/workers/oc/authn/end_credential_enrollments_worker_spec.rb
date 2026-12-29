@@ -35,7 +35,9 @@ RSpec.describe OC::Authn::EndCredentialEnrollmentsWorker, feature_category: :sys
     orphan = enrollment(user: deleted)
     deleted.destroy!
     described_class.new.perform
+    expect(client).not_to have_received(:end_enrollment) # a request may still be running
 
+    travel_to(2.minutes.from_now) { described_class.new.perform }
     expect(client).to have_received(:end_enrollment).with(orphan.number)
     expect(OC::Authn::CredentialEnrollment.exists?(orphan.id)).to be(false)
   end
@@ -56,6 +58,14 @@ RSpec.describe OC::Authn::EndCredentialEnrollmentsWorker, feature_category: :sys
     expect(lost.reload).to have_attributes(state: 'ended', delete_after: nil)
   end
 
+  it 'waits for the credentials of a wallet that the service has forgotten' do
+    allow(client).to receive(:end_enrollment).and_return(nil)
+    lost = enrollment(user: user, state: :ending, updated_at: 2.minutes.ago, latest_expires: last_day)
+    described_class.new.perform
+
+    expect(lost.reload).to have_attributes(state: 'ended', delete_after: last_day)
+  end
+
   it 'tries again when the service does not answer', :aggregate_failures do
     lost = enrollment(user: user, state: :ending, updated_at: 2.minutes.ago)
     allow(client).to receive(:end_enrollment).and_raise(OC::Gitlab::CredentialIssuer::Client::UnavailableError)
@@ -67,7 +77,7 @@ RSpec.describe OC::Authn::EndCredentialEnrollmentsWorker, feature_category: :sys
   end
 
   it 'goes on after one that the service refuses' do
-    first, second = Array.new(2) { enrollment(user: nil) }
+    first, second = Array.new(2) { enrollment(user: nil, state: :ending, updated_at: 2.minutes.ago) }
     allow(client).to receive(:end_enrollment).with(first.number)
       .and_raise(OC::Gitlab::CredentialIssuer::Client::RefusedError, 'malformed')
     described_class.new.perform

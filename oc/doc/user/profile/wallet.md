@@ -29,6 +29,7 @@ Prerequisites:
 
 - Your email address must be confirmed.
 - Your account must be old enough. If it's too new, the page says when you can connect.
+- You must be signed in yourself. An administrator who impersonates you can't connect a wallet.
 
 You start in the wallet, not on Unfurl Cloud:
 

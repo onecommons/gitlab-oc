@@ -33,6 +33,15 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
     expect(kept.map(&:reload)).to all(satisfy { |any| !any.revoked? })
   end
 
+  it 'signs out a wallet of an earlier application, and no ordinary one', :aggregate_failures do
+    ordinary, earlier = Array.new(2) { token(user, create(:oauth_application, scopes: 'cloud.unfurl.credential')) }
+    OC::Authn::OauthDpopBinding.bind!(earlier, 't' * 43)
+    execute
+
+    expect(earlier.reload).to be_revoked
+    expect(ordinary.reload).not_to be_revoked
+  end
+
   it 'ends nothing if the tokens could not be revoked', :aggregate_failures do
     allow(Authn::OauthApplication).to receive(:revoke_tokens_and_grants_for).and_raise(ActiveRecord::QueryCanceled)
 
@@ -41,7 +50,7 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
   end
 
   it 'warns the user at once' do
-    expect { execute }.to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(user)
+    expect { execute }.to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(enrollment)
   end
 
   it 'leaves the next wallet of the user alone', :aggregate_failures do

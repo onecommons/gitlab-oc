@@ -18,12 +18,12 @@ module OC
       super unless UNFURL_TOKEN_NAMES.include?(token_name)
     end
 
-    def oc_wallet_connected(user)
-      mailer.oc_wallet_connected_email(user).deliver_later
+    def oc_wallet_connected(enrollment)
+      mailer.oc_wallet_connected_email(enrollment).deliver_later
     end
 
-    def oc_wallet_disconnected(user)
-      mailer.oc_wallet_disconnected_email(user).deliver_later
+    def oc_wallet_disconnected(enrollment)
+      mailer.oc_wallet_disconnected_email(enrollment).deliver_later
     end
 
     def oc_wallet_link_requested(user, token)

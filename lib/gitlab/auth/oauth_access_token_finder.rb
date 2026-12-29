@@ -12,7 +12,8 @@ module Gitlab
         unless oauth_token
           oauth_token = OauthAccessToken.by_token(raw_token)
           raise TokenNotFoundError unless oauth_token
-          raise TokenNotFoundError if oauth_token.oc_hides_user? # OC Change -- errors and rate limits reveal the user
+          # OC Change -- errors and rate limits reveal the user, and a wallet's token needs its key
+          raise TokenNotFoundError if oauth_token.oc_wallet_token? || oauth_token.oc_hides_user?
 
           oauth_token.revoke_previous_refresh_token!
         end

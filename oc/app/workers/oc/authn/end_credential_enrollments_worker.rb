@@ -19,6 +19,7 @@ module OC
         ended = 0
         client = ::OC::Gitlab::CredentialIssuer::Client.new
 
+        CredentialEnrollment.end_of_deleted_users
         CredentialEnrollment.next_to_end(LIMIT).each do |enrollment|
           enrollment.confirm_end!(client.end_enrollment(enrollment.number))
           ended += 1

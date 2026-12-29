@@ -7,8 +7,8 @@ module OC
 
       feature_category :system_access
 
-      before_action :check_enabled
       before_action :set_connection
+      before_action :check_available
       before_action :require_wallet, except: :show
 
       def show; end
@@ -48,8 +48,9 @@ module OC
 
       private
 
-      def check_enabled
-        render_404 unless ::OC::Gitlab::Auth::OAuth::Wallet.enabled?
+      # @note A wallet can also get lost while credentials are turned off
+      def check_available
+        render_404 unless @connection.enrollment || ::OC::Gitlab::Auth::OAuth::Wallet.enabled?
       end
 
       def set_connection

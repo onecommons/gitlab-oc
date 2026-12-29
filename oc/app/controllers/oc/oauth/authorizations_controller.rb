@@ -88,7 +88,8 @@ module OC
 
         @oc_wallet_connection = ::OC::Authn::WalletConnection.new(current_user)
         rules = ::OC::Gitlab::Auth::OAuth::PairwiseSignIn.new(current_user)
-        refusal = rules.refusal || (:old_wallet if @oc_wallet_connection.blocked?)
+        refusal = :impersonation if session[:impersonator_id].present?
+        refusal ||= rules.refusal || (:old_wallet if @oc_wallet_connection.blocked?)
         return unless refusal
 
         render 'doorkeeper/authorizations/oc_wallet_refused', locals: {

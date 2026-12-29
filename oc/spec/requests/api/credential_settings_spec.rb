@@ -52,12 +52,14 @@ RSpec.describe 'Settings for anonymous credentials', feature_category: :system_a
     expect(response).to have_gitlab_http_status(:bad_request)
   end
 
-  it 'does not stop other settings from being saved once the application is gone' do
+  it 'does not stop other settings from being saved once the application is gone', :aggregate_failures do
     save_settings(settings)
     wallet.destroy!
-    save_settings(signup_enabled: false)
 
-    expect(response).to have_gitlab_http_status(:ok)
+    [{ signup_enabled: false }, { oc_pairwise_minimum_account_age: 3 }].each do |other|
+      save_settings(other)
+      expect(response).to have_gitlab_http_status(:ok)
+    end
   end
 
   it 'refuses limits out of range', :aggregate_failures do
@@ -66,5 +68,14 @@ RSpec.describe 'Settings for anonymous credentials', feature_category: :system_a
       save_settings(params)
       expect(response).to have_gitlab_http_status(:bad_request)
     end
+  end
+
+  it 'can be removed for an earlier version, as the documentation says' do
+    save_settings(settings)
+    record = ApplicationSetting.current_without_cache
+    others = record.oauth_settings.reject { |name, _| name.start_with?('oc_credentials_') }
+    record.update_columns(oauth_settings: others)
+
+    expect(ApplicationSetting.pick(:oauth_settings).keys.grep(/oc_credentials/)).to be_empty
   end
 end

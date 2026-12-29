@@ -1,6 +1,6 @@
 <%= _('Hi %{username}!') % { username: sanitize_name(@user.name) } %>
 
-<%= s_('AnonymousCredentials|A wallet was connected to your account on %{time} UTC. It can now get anonymous credentials that show you have an account here.') % { time: l(@connection.enrollment.created_at.utc, format: :long) } %>
+<%= s_('AnonymousCredentials|A wallet was connected to your account on %{time} UTC. It can now get anonymous credentials that show you have an account here.') % { time: l(@enrollment.created_at.utc, format: :long) } %>
 
 <%= s_("AnonymousCredentials|If this wasn't you, change your password and check your active sessions, then end the connection on the Wallet page:") %>
 

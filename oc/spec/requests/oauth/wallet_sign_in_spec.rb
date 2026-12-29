@@ -195,6 +195,28 @@ RSpec.describe 'Signing in with a wallet', :clean_gitlab_redis_shared_state, fea
     end
   end
 
+  describe 'the token as a bearer token of a user with a message' do
+    it 'says nothing about the user', :aggregate_failures do
+      token = tokens['access_token']
+      reset!
+      headers = { 'Authorization' => "Bearer #{token}" }
+      create(:term)
+      stub_application_setting(enforce_terms: true)
+
+      get '/api/v4/user', headers: headers
+      expect(response).to have_gitlab_http_status(:unauthorized)
+      expect(response.body).not_to include(user.username)
+
+      answer = response.body
+      user.block!
+      get '/api/v4/user', headers: headers
+      expect(response.body).to eq(answer)
+
+      # Also used for ActionCable and events
+      expect { Gitlab::Auth::OauthAccessTokenFinder.find!(token) }.to raise_error(Gitlab::Auth::TokenNotFoundError)
+    end
+  end
+
   describe 'the authorize page' do
     it 'requires a challenge with S256', :aggregate_failures do
       [{ code_challenge: nil }, { code_challenge: verifier, code_challenge_method: 'plain' },

@@ -11,12 +11,17 @@ module OC
           def configure_menu_items
             super
 
-            insert_item_after(:applications, oc_wallet_menu_item) if ::OC::Gitlab::Auth::OAuth::Wallet.enabled?
+            insert_item_after(:applications, oc_wallet_menu_item) if oc_wallet_page?
 
             true
           end
 
           private
+
+          def oc_wallet_page?
+            ::OC::Gitlab::Auth::OAuth::Wallet.enabled? ||
+              ::OC::Authn::WalletConnection.new(context.current_user).enrollment.present?
+          end
 
           def oc_wallet_menu_item
             ::Sidebars::MenuItem.new(

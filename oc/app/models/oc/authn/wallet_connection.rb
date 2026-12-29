@@ -6,6 +6,8 @@ module OC
     class WalletConnection
       attr_reader :enrollment
 
+      delegate :last_day, to: :enrollment, allow_nil: true
+
       def initialize(user)
         @enrollments = CredentialEnrollment.for_user(user)
         @enrollment = enrollments.order(:id).last
@@ -35,13 +37,6 @@ module OC
         return date if date.nil? || enrollment.nil? || enrollment.ended?
 
         [date, last_day.next_day].max if last_day
-      end
-
-      # @note After it, no credential of the wallet works
-      def last_day
-        return enrollment.delete_after if enrollment.ended?
-
-        enrollment.latest_expires
       end
 
       def replaceable?

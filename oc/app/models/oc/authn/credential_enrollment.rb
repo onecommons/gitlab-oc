@@ -16,10 +16,7 @@ module OC
 
       enum :state, { active: 0, ending: 1, ended: 2 }
 
-      # @note Deleting a user only empties user_id, so an active one without a user has to end too
-      scope :to_end, -> do
-        ending.where(updated_at: ..SETTLING_TIME.ago).or(active.where(user_id: nil))
-      end
+      scope :to_end, -> { ending.where(updated_at: ..SETTLING_TIME.ago) }
       scope :for_user, ->(user) { where(user_id: user) }
       scope :recent_replacements, -> { where(replacement: true, created_at: REPLACEMENT_PERIOD.ago..) }
       scope :not_ended, -> { where.not(state: :ended) }
@@ -45,6 +42,12 @@ module OC
           enrollments.active.first || start(user, enrollments)
         rescue ActiveRecord::RecordNotUnique
           enrollments.active.first
+        end
+
+        # @note Deleting a user only empties user_id. A request of theirs may still be running,
+        #   so these have to settle too.
+        def end_of_deleted_users
+          active.of_deleted_users.update_all(state: :ending, updated_at: Time.current)
         end
 
         def next_to_end(limit)
@@ -79,13 +82,19 @@ module OC
 
         private
 
+        # @note Locked, or the wallet of another request could connect and be reported lost
+        #   between the checks and the insert
         def start(user, enrollments)
-          return if enrollments.ending.exists?
+          transaction do
+            next unless ::User.id_in(user).lock('FOR NO KEY UPDATE').pick(:id)
+            next enrollments.active.first if enrollments.active.exists?
+            next if enrollments.ending.exists?
 
-          next_start = next_start_on(enrollments)
-          return if next_start.nil? || next_start > Time.current.utc.to_date
+            next_start = next_start_on(enrollments)
+            next if next_start.nil? || next_start > Time.current.utc.to_date
 
-          create!(user: user, organization_id: user.organization_id, replacement: enrollments.exists?)
+            create!(user: user, organization_id: user.organization_id, replacement: enrollments.exists?)
+          end
         end
       end
 
@@ -99,9 +108,12 @@ module OC
           .update_all(latest_expires: expires, last_renewed_at: now, updated_at: now) == 1
         return true if first
 
-        rows.update_all(
+        updated = rows.update_all(
           ['latest_expires = GREATEST(latest_expires, ?), last_renewed_at = ?, updated_at = ?', expires, now, now]
         )
+        # Ended meanwhile, and nobody would end the credential
+        raise ActiveRecord::RecordNotFound, 'the enrollment is gone' if updated == 0
+
         false
       end
 
@@ -112,9 +124,15 @@ module OC
           next destroy! if user_id.nil?
 
           # updated_at stays the time when the user ended it
-          assign_attributes(state: :ended, delete_after: last_day, number: nil)
+          # If the signing service lost its data, credentials that GitLab handed out may still work
+          assign_attributes(state: :ended, delete_after: last_day || latest_expires, number: nil)
           save!(touch: false)
         end
+      end
+
+      # @note After it, no credential of the wallet works. An estimate until the enrollment has ended.
+      def last_day
+        ended? ? delete_after : latest_expires
       end
 
       def ended_at

@@ -24,7 +24,7 @@ module OC
         return ServiceResponse.error(message: 'No wallet', reason: :not_found) unless disconnected
 
         # At once, and not when the signing service has answered: the user may not have done this
-        ::NotificationService.new.oc_wallet_disconnected(user)
+        ::NotificationService.new.oc_wallet_disconnected(enrollment)
 
         ServiceResponse.success
       end
@@ -35,10 +35,13 @@ module OC
 
       # @note The second time for a token that a request made meanwhile from a code or refresh token
       def revoke_tokens
-        application = ::OC::Gitlab::Auth::OAuth::Wallet.application
-        return unless application
+        current = ::OC::Gitlab::Auth::OAuth::Wallet.application
 
-        2.times { ::Authn::OauthApplication.revoke_tokens_and_grants_for(application.id, user) }
+        2.times do
+          [current&.id, *::OauthAccessToken.oc_wallet_application_ids(user)].compact.uniq.each do |id|
+            ::Authn::OauthApplication.revoke_tokens_and_grants_for(id, user)
+          end
+        end
       end
     end
   end

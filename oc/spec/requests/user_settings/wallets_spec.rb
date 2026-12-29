@@ -3,7 +3,7 @@
 require 'spec_helper'
 
 RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_category: :system_access do
-  let_it_be_with_reload(:user) { create(:user, created_at: 1.month.ago) }
+  let_it_be_with_reload(:user) { create(:user, :with_namespace, created_at: 1.month.ago) }
   let_it_be(:wallet) do
     create(:oauth_application, owner: nil, name: 'Unfurl Wallet', scopes: 'cloud.unfurl.credential',
       confidential: false, redirect_uri: 'http://127.0.0.1/callback')
@@ -115,11 +115,17 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
         get user_settings_active_sessions_path
         expect(response.body).not_to include(oc_user_settings_wallet_path)
 
-        connect
         get oc_user_settings_wallet_path
         expect(response).to have_gitlab_http_status(:not_found)
+      end
+
+      it 'still lets a user end a wallet', :aggregate_failures do
+        enrollment = connect
+        get user_settings_active_sessions_path
+        expect(response.body).to include(oc_user_settings_wallet_path)
+
         post oc_user_settings_lost_wallet_path, params: { current_password: user.password }
-        expect(response).to have_gitlab_http_status(:not_found)
+        expect(enrollment.reload).to be_ending
       end
     end
 
@@ -260,6 +266,16 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
         .not_to change { OauthAccessGrant.count }
     end
 
+    it 'refuses an administrator who impersonates the user', :enable_admin_mode, :aggregate_failures do
+      sign_in(create(:admin))
+      post impersonate_admin_user_path(user)
+      get oauth_authorization_path(authorize_params)
+      expect(text('oc-wallet-refused')).to include("You're impersonating @#{user.username}")
+
+      expect { post oauth_authorization_path, params: authorize_params }
+        .not_to change { OauthAccessGrant.count }
+    end
+
     it 'refuses new and unconfirmed accounts', :aggregate_failures do
       sign_in(create(:user))
       get oauth_authorization_path(authorize_params)
@@ -287,7 +303,7 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
     let(:bodies) { [mail.html_part, mail.text_part].map { |part| CGI.unescapeHTML(part.body.decoded) } }
 
     context 'when a wallet is connected' do
-      let(:mail) { connect && Notify.oc_wallet_connected_email(user) }
+      let(:mail) { Notify.oc_wallet_connected_email(connect) }
 
       it 'tells how to undo it', :aggregate_failures do
         expect(mail.to).to eq([user.notification_email_or_default])
@@ -297,13 +313,25 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
 
     context 'when a wallet is disconnected' do
       let(:mail) do
-        enroll(state: :ending, latest_expires: Date.new(2027, 1, 31))
-        Notify.oc_wallet_disconnected_email(user)
+        Notify.oc_wallet_disconnected_email(enroll(state: :ending, latest_expires: Date.new(2027, 1, 31)))
       end
 
       it 'says what still works', :aggregate_failures do
         expect(mail.subject).to include('was disconnected')
         expect(bodies).to all(include('on February 1, 2027 at the earliest', 'work until January 31, 2027'))
+      end
+    end
+
+    context 'when the user has a new wallet by the time of the email' do
+      let(:mail) do
+        old = enroll(state: :ended)
+        connect
+        Notify.oc_wallet_disconnected_email(old)
+      end
+
+      it 'still warns, without a date for a new one', :aggregate_failures do
+        expect(bodies).to all(include('reported as lost'))
+        expect(bodies.join).not_to include('at the earliest')
       end
     end
 

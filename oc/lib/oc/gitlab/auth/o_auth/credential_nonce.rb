@@ -18,7 +18,7 @@ module OC
 
             # @note Deleting says whether it was there, so of two requests at once only one gets true
             def use(nonce)
-              return false unless nonce.is_a?(String) && FORMAT.match?(nonce)
+              return false unless nonce.is_a?(String) && nonce.valid_encoding? && FORMAT.match?(nonce)
 
               ::Gitlab::Redis::SharedState.with { |redis| redis.del(key(nonce)) } == 1
             end

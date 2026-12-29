@@ -33,6 +33,11 @@ RSpec.describe OC::Authn::CredentialEnrollment, feature_category: :system_access
       expect { create(:oc_credential_enrollment, user: user) }.to raise_error(ActiveRecord::RecordNotUnique)
     end
 
+    it 'locks the user, so that two requests start one after the other' do
+      expect(ActiveRecord::QueryRecorder.new { described_class.for(user) }.log)
+        .to include(a_string_including('FROM "users"', 'FOR NO KEY UPDATE'))
+    end
+
     it 'waits until the last credential of the old wallet has ended', :aggregate_failures do
       travel_to(Time.utc(2027, 1, 31, 23, 59)) do
         ended(created_at: 1.month.ago, delete_after: Date.new(2027, 1, 31))

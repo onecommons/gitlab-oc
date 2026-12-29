@@ -3,13 +3,21 @@
 module OC
   module Emails
     module Profile
-      def oc_wallet_connected_email(user)
-        oc_wallet_email(user, _('A wallet was connected to your %{brand} account')) if user&.active?
+      def oc_wallet_connected_email(enrollment)
+        return unless enrollment.user&.active?
+
+        oc_wallet_email(enrollment, _('A wallet was connected to your %{brand} account'))
       end
 
-      # @note Not only for active users: it's a warning if someone else did it
-      def oc_wallet_disconnected_email(user)
-        oc_wallet_email(user, _('The wallet of your %{brand} account was disconnected'))
+      # @note Not only for active users: it's a warning if someone else did it. The user may have
+      #   a new wallet by now.
+      def oc_wallet_disconnected_email(enrollment)
+        return unless enrollment.user
+
+        connection = ::OC::Authn::WalletConnection.new(enrollment.user)
+        @next_start_on = connection.next_start_on unless connection.active?
+
+        oc_wallet_email(enrollment, _('The wallet of your %{brand} account was disconnected'))
       end
 
       # @note To the address of the account, because it confirms who the user is
@@ -22,13 +30,14 @@ module OC
 
       private
 
-      def oc_wallet_email(user, title)
-        @user = user
-        @connection = ::OC::Authn::WalletConnection.new(user)
-        @brand = ::OC.brand_title
-        return unless @connection.enrollment
+      def oc_wallet_email(enrollment, title)
+        @enrollment = enrollment
+        @user = enrollment.user
 
-        email_with_layout(to: user.notification_email_or_default, subject: subject(format(title, brand: @brand)))
+        email_with_layout(
+          to: @user.notification_email_or_default,
+          subject: subject(format(title, brand: ::OC.brand_title))
+        )
       end
     end
   end

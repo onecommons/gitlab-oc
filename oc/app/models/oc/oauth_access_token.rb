@@ -17,6 +17,13 @@ module OC
       def iam_replicable_scope(relation)
         super.where('oauth_access_tokens.scopes IS DISTINCT FROM ?', ::OC::Gitlab::Auth::OAuth::Wallet::SCOPE)
       end
+
+      # @note Only tokens of wallets have a key. Administrators can change the application,
+      #   and back again, so the tokens may belong to an earlier one.
+      def oc_wallet_application_ids(user)
+        by_resource_owner(user).where(revoked_at: nil).where.associated(:oc_dpop_binding)
+          .distinct.pluck(:application_id)
+      end
     end
 
     # @note The IAM service could use up a wallet's refresh token without asking for its key.

@@ -32,7 +32,8 @@ module OC
       def execute
         refusal = account_refusal
         return denied(refusal) if refusal
-        return unavailable(RETRY_AFTER_LIMIT) if limit_reached?
+        return unavailable(RETRY_AFTER_LIMIT) if throttled?(:oc_credential_attempt)
+        return unavailable(RETRY_AFTER_LIMIT) if day_used_up?
 
         enrollment = CredentialEnrollment.for(user)
         return denied(OTHER_WALLET) unless enrollment
@@ -50,21 +51,33 @@ module OC
         REFUSALS[::OC::Gitlab::Auth::OAuth::PairwiseSignIn.new(user).refusal]
       end
 
-      def limit_reached?
-        ::Gitlab::ApplicationRateLimiter.throttled?(:oc_credential, scope: { user: user })
+      def throttled?(key)
+        ::Gitlab::ApplicationRateLimiter.throttled?(key, scope: { user: user })
+      end
+
+      # @note Not with `peek`, which only says whether more than the limit was used
+      def day_used_up?
+        limit = ::Gitlab::CurrentSettings.oc_credentials_daily_limit
+
+        ::Gitlab::ApplicationRateLimiter.peek_count(:oc_credential, scope: { user: user }, threshold: nil)
+          .to_i >= limit
       end
 
       def issue(enrollment)
         credential = ::OC::Gitlab::CredentialIssuer::Client.new.issue(enrollment.number, proof)
 
+        # Counted only now, or an outage would use up the day. Other requests may have got here first.
+        return unavailable(RETRY_AFTER_LIMIT) if throttled?(:oc_credential)
+
         # Before the wallet gets it: a lost wallet's credentials have to end before a new one starts
         first = enrollment.record_credential!(Date.iso8601(credential['expires'].to_s))
-        ::NotificationService.new.oc_wallet_connected(user) if first
+        ::NotificationService.new.oc_wallet_connected(enrollment) if first
 
         ServiceResponse.success(payload: { credential: credential })
       rescue ::OC::Gitlab::CredentialIssuer::Client::RefusedError => e
         refused(e.message)
-      rescue ::OC::Gitlab::CredentialIssuer::Client::UnavailableError, Date::Error => e
+      rescue ::OC::Gitlab::CredentialIssuer::Client::UnavailableError, Date::Error,
+        ActiveRecord::RecordNotFound => e
         report(e.message)
         unavailable(RETRY_AFTER)
       end

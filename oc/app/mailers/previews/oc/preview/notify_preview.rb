@@ -6,11 +6,11 @@ module OC
       extend ActiveSupport::Concern
 
       def oc_wallet_connected_email
-        oc_wallet_preview { ::Notify.oc_wallet_connected_email(user).message }
+        oc_wallet_preview { |enrollment| ::Notify.oc_wallet_connected_email(enrollment).message }
       end
 
       def oc_wallet_disconnected_email
-        oc_wallet_preview(state: :ending) { ::Notify.oc_wallet_disconnected_email(user).message }
+        oc_wallet_preview(state: :ending) { |enrollment| ::Notify.oc_wallet_disconnected_email(enrollment).message }
       end
 
       def oc_wallet_link_email
@@ -22,10 +22,8 @@ module OC
       def oc_wallet_preview(state: :active)
         cleanup do
           ::OC::Authn::CredentialEnrollment.for_user(user).delete_all
-          ::OC::Authn::CredentialEnrollment.create!(user: user, organization_id: user.organization_id, state: state,
-            latest_expires: Date.current.end_of_month)
-
-          yield
+          yield ::OC::Authn::CredentialEnrollment.create!(user: user, organization_id: user.organization_id,
+            state: state, latest_expires: Date.current.end_of_month)
         end
       end
     end

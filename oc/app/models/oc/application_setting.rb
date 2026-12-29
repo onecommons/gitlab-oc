@@ -14,10 +14,15 @@ module OC
         allow_blank: true
 
       # Not when something else is saved: the application may have been deleted since
-      validate :oc_validate_credentials, if: -> { oc_credentials_enabled && oauth_settings_changed? }
+      validate :oc_validate_credentials, if: -> { oc_credentials_enabled && oc_credentials_changed? }
     end
 
     private
+
+    # @note Their column holds other settings too
+    def oc_credentials_changed?
+      changed.any? { |name| name.start_with?('oc_credentials_') }
+    end
 
     def oc_validate_credentials
       errors.add(:oc_credentials_service_url, :blank) if oc_credentials_service_url.blank?

@@ -50,6 +50,7 @@ RSpec.describe Organizations::HardDeleteService, feature_category: :organization
         allow(client).to receive(:end_enrollment).with(enrollment.number).and_return(Date.tomorrow)
       end
       OC::Authn::EndCredentialEnrollmentsWorker.new.perform
+      travel_to(2.minutes.from_now) { OC::Authn::EndCredentialEnrollmentsWorker.new.perform }
 
       expect(described_class.new(organization, current_user: user).execute).to be_success
       expect(Organizations::Organization.exists?(organization.id)).to be(false)

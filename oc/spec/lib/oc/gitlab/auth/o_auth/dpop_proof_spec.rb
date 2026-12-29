@@ -89,6 +89,14 @@ RSpec.describe OC::Gitlab::Auth::OAuth::DpopProof, :clean_gitlab_redis_shared_st
       end
     end
 
+    it 'refuses a key whose members are not text', :aggregate_failures do
+      jwk = JWT::JWK.new(key).export.slice(:crv, :kty, :x, :y)
+
+      [1, true, ['a'], { a: 1 }].each do |value|
+        expect(verify(dpop_proof(key, url, header: { jwk: jwk.merge(x: value) }))).to be_nil
+      end
+    end
+
     it 'refuses the signature of another key' do
       expect(verify(dpop_proof(dpop_key, url, header: { jwk: JWT::JWK.new(key).export.slice(:crv, :kty, :x, :y) })))
         .to be_nil

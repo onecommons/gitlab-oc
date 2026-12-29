@@ -4,6 +4,8 @@
 .gl-mx-auto{ class: '@sm/panel:gl-w-1/2', data: { testid: 'oc-wallet-refused' } }
   = render ::Layouts::PageHeadingComponent.new(s_("AnonymousCredentials|You can't connect a wallet yet"))
   - case refusal
+  - when :impersonation
+    %p= safe_format(s_("AnonymousCredentials|You're impersonating %{username}. Only they can connect a wallet to this account."), username: current_user.to_reference)
   - when :unconfirmed_email
     - email = current_user.unconfirmed_email || current_user.email
     %p

@@ -188,6 +188,63 @@ RSpec.describe 'Credentials for wallets', :clean_gitlab_redis_shared_state, :cle
       expect(a_request(:post, service_url)).to have_been_made.twice
     end
 
+    it 'does not count what the signing service did not give', :aggregate_failures do
+      stub_application_setting(oc_credentials_daily_limit: 1)
+      stub_request(:post, service_url).to_timeout
+      3.times { ask }
+      expect(response.headers['Retry-After']).to eq('600')
+
+      stub_service(200, credential: credential)
+      ask
+      expect(response).to have_gitlab_http_status(:ok)
+    end
+
+    it 'limits the attempts too', :aggregate_failures do
+      stub_request(:post, service_url).to_timeout
+      31.times { ask }
+
+      expect(response.headers['Retry-After']).to eq('3600')
+      expect(a_request(:post, service_url)).to have_been_made.times(30)
+    end
+
+    it 'gives nothing when other requests used up the day meanwhile' do
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?).and_call_original
+      allow(Gitlab::ApplicationRateLimiter).to receive(:throttled?)
+        .with(:oc_credential, scope: { user: user }).and_return(true)
+      ask
+
+      expect(response).to have_gitlab_http_status(:service_unavailable)
+    end
+
+    shared_cases['passed_on_errors'].each do |reason, (status, error)|
+      it "answers #{status} when the signing service says #{reason}", :aggregate_failures do
+        stub_service(409, error: reason)
+        ask
+
+        expect(response).to have_gitlab_http_status(status)
+        expect(json_response['error'].to_s).to eq(error)
+      end
+    end
+
+    it 'gives nothing when the enrollment ended meanwhile' do
+      stub_request(:post, service_url).to_return do
+        enrollments.delete_all
+        { status: 200, body: { credential: credential }.to_json }
+      end
+      ask
+
+      expect(response).to have_gitlab_http_status(:service_unavailable)
+    end
+
+    it 'refuses a one-time value that is not text' do
+      payload = "{\"credential_configuration_id\":\"cloud.unfurl.account.v1\",\"nonce\":\"\xFF\"}"
+      proof = ['{"alg":"none"}', payload].map { |part| Base64.urlsafe_encode64(part, padding: false) }.join('.')
+      ask({ credential_configuration_id: 'cloud.unfurl.account.v1',
+            proofs: { 'cloud.unfurl.bbs-commitment.v1': ["#{proof}."] } }.to_json)
+
+      expect(response).to have_gitlab_http_status(:bad_request)
+    end
+
     it 'refuses while an old enrollment is ending', :aggregate_failures do
       create(:oc_credential_enrollment, user: user, state: :ending)
       ask

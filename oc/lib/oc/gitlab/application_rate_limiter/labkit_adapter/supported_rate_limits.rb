@@ -21,6 +21,13 @@ module OC
                   period: 1.day,
                   action: :limit
                 ),
+                oc_credential_attempt: ::Labkit::RateLimit::Rule.new(
+                  name: 'limit_oc_credential_attempts_by_user',
+                  characteristics: %i[user],
+                  limit: 30,
+                  period: 1.hour,
+                  action: :limit
+                ),
                 oc_credential_nonce: ::Labkit::RateLimit::Rule.new(
                   name: 'limit_oc_credential_nonces_by_ip',
                   characteristics: %i[ip],

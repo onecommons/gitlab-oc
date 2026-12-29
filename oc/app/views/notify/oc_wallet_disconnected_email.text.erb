@@ -1,14 +1,14 @@
 <%= _('Hi %{username}!') % { username: sanitize_name(@user.name) } %>
 
-<%= s_('AnonymousCredentials|The connection to your wallet was ended on %{time} UTC, because it was reported as lost.') % { time: l(@connection.enrollment.ended_at.utc, format: :long) } %>
-<% if @connection.next_start_on %>
-<%= s_('AnonymousCredentials|You can connect a new wallet on %{date} at the earliest.') % { date: l(@connection.next_start_on, format: :long_unpadded) } %>
+<%= s_('AnonymousCredentials|The connection to your wallet was ended on %{time} UTC, because it was reported as lost.') % { time: l(@enrollment.ended_at.utc, format: :long) } %>
+<% if @next_start_on %>
+<%= s_('AnonymousCredentials|You can connect a new wallet on %{date} at the earliest.') % { date: l(@next_start_on, format: :long_unpadded) } %>
 <% end %>
 <%= oc_user_settings_wallet_url %>
 
 <%= s_("AnonymousCredentials|If this wasn't you, someone else may have access to your account. Change your password and check your active sessions. The connection can't be restored.") %>
-<% if @connection.last_day %>
-<%= s_("AnonymousCredentials|Your wallet's credentials work until %{date}.") % { date: l(@connection.last_day, format: :long_unpadded) } %>
+<% if @enrollment.last_day %>
+<%= s_("AnonymousCredentials|Your wallet's credentials work until %{date}.") % { date: l(@enrollment.last_day, format: :long_unpadded) } %>
 <% end %>
 <%= edit_user_settings_password_url %>
 <%= user_settings_active_sessions_url %>

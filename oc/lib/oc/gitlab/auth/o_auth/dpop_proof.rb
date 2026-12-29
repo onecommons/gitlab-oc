@@ -52,7 +52,8 @@ module OC
             key = header['jwk']
 
             header['typ'] == 'dpop+jwt' && header['alg'] == ALGORITHM &&
-              key.is_a?(Hash) && key.keys.sort == JWK_MEMBERS && key['kty'] == 'EC' && key['crv'] == 'P-256'
+              key.is_a?(Hash) && key.keys.sort == JWK_MEMBERS && key.values.all?(String) &&
+              key['kty'] == 'EC' && key['crv'] == 'P-256'
           end
 
           def valid_claims?

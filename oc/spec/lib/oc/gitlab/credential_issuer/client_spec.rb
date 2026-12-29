@@ -50,7 +50,7 @@ RSpec.describe OC::Gitlab::CredentialIssuer::Client, :freeze_time, feature_categ
       expect { described_class.new.issue(number, 'p') }.to raise_error(described_class::UnavailableError)
     end
 
-    [Net::OpenTimeout, Errno::ECONNREFUSED, SocketError].each do |error|
+    [Net::OpenTimeout, Errno::ECONNREFUSED, SocketError, Gitlab::HTTP::SilentModeBlockedError].each do |error|
       stub_request(:post, url).to_raise(error)
       expect { described_class.new.issue(number, 'p') }.to raise_error(described_class::UnavailableError)
     end
@@ -74,6 +74,14 @@ RSpec.describe OC::Gitlab::CredentialIssuer::Client, :freeze_time, feature_categ
       expect { end_with(404, message: 'Not found') }.to raise_error(described_class::UnavailableError)
       expect { end_with(200, delete_after: nil) }.to raise_error(described_class::UnavailableError)
       expect { end_with(400, error: 'malformed') }.to raise_error(described_class::RefusedError)
+    end
+  end
+
+  it 'is unavailable without a valid secret', :aggregate_failures do
+    [RuntimeError, ArgumentError, Errno::ENOENT].each do |error|
+      allow(described_class).to receive(:secret).and_raise(error)
+
+      expect { described_class.new.issue(number, 'p') }.to raise_error(described_class::UnavailableError)
     end
   end
 

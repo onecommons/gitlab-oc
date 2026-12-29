@@ -65,7 +65,8 @@ module OC
           )
 
           read(response)
-        rescue *::Gitlab::HTTP::HTTP_ERRORS, ::Gitlab::HTTP::BlockedUrlError, SystemCallError => e
+        rescue *::Gitlab::HTTP::HTTP_ERRORS, ::Gitlab::HTTP::BlockedUrlError,
+          ::Gitlab::HTTP::SilentModeBlockedError, SystemCallError => e
           # Its message can hold the address, but no part of the request
           raise UnavailableError, e.class.name
         end
@@ -87,7 +88,13 @@ module OC
           ::JWT.encode(
             { iss: ISSUER, aud: AUDIENCE, iat: now, exp: now + TOKEN_LIFETIME,
               body_sha256: Digest::SHA256.hexdigest(body) },
-            self.class.secret, 'HS256')
+            secret, 'HS256')
+        end
+
+        def secret
+          self.class.secret
+        rescue RuntimeError, ArgumentError
+          raise UnavailableError, 'no valid secret in the file'
         end
       end
     end

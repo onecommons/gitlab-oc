@@ -50,3 +50,20 @@ bundle exec rake "gitlab:oc:give_up_credential_enrollments[<organization_id>]"
 > [!warning]
 > The signing service then never learns that these wallets ended, and keeps what it stores
 > about them.
+
+## Go back to a version without anonymous credentials
+
+An earlier version refuses to save any setting while it finds the settings of this feature.
+Before you go back:
+
+1. Turn anonymous credentials off.
+1. Wait until the background job has ended all lost wallets.
+1. In a [Rails console](operations/rails_console.md), remove the settings:
+
+   ```ruby
+   settings = ApplicationSetting.current_without_cache
+   others = settings.oauth_settings.reject { |name, _| name.start_with?('oc_credentials_') }
+   settings.update_columns(oauth_settings: others)
+   ```
+
+Don't save any settings between this command and the change of version.
