@@ -15,6 +15,14 @@ module OC
 
         super
       end
+
+      # @note Upstream fills in a year when the date is missing.
+      override :pat_expiration
+      def pat_expiration
+        return params[:expires_at].presence if params[:name] == ::OC::PROJECT_TOKEN_NAME
+
+        super
+      end
     end
   end
 end
