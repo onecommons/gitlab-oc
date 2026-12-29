@@ -10,7 +10,7 @@ module OC
       validates :oc_credentials_yearly_replacements,
         numericality: { only_integer: true, greater_than_or_equal_to: 0, less_than_or_equal_to: 100 }
       validates :oc_credentials_service_url,
-        addressable_url: { allow_localhost: true, allow_local_network: true, enforce_user: false },
+        addressable_url: ::ApplicationSetting::ADDRESSABLE_URL_VALIDATION_OPTIONS,
         allow_blank: true
 
       # Not when something else is saved: the application may have been deleted since
