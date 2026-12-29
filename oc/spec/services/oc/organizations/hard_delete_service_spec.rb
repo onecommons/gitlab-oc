@@ -35,4 +35,30 @@ RSpec.describe Organizations::HardDeleteService, feature_category: :organization
     expect(Authn::OauthApplication.where(id: [pairwise, restricted]).count).to eq(2)
     expect(OC::Authn::OauthApplicationAccessPolicy.count).to eq(1)
   end
+
+  context 'when a deleted user had a wallet' do
+    let_it_be_with_reload(:enrollment) { create(:oc_credential_enrollment, user: nil, organization: organization) }
+
+    it 'waits, with a message, until the signing service knows', :aggregate_failures do
+      result = execute
+      expect(result).to be_error
+      expect(result.message).to include('still being disconnected')
+      expect(organization.reload).to be_soft_deleted
+      expect(described_class.new(organization, current_user: user).async_execute.message).to eq(result.message)
+
+      allow_next_instance_of(OC::Gitlab::CredentialIssuer::Client) do |client|
+        allow(client).to receive(:end_enrollment).with(enrollment.number).and_return(Date.tomorrow)
+      end
+      OC::Authn::EndCredentialEnrollmentsWorker.new.perform
+
+      expect(described_class.new(organization, current_user: user).execute).to be_success
+      expect(Organizations::Organization.exists?(organization.id)).to be(false)
+    end
+
+    it 'does not wait for one that has ended' do
+      enrollment.update!(state: :ended)
+
+      expect(execute).to be_success
+    end
+  end
 end

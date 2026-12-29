@@ -18,6 +18,8 @@ module OC
         # What users have confirmed. A change of its meaning needs a new version, here and in the public record.
         CONDITIONS = [{ name: 'email_verified', version: 1 }].freeze
 
+        UNKNOWN_ENROLLMENT = 'unknown_enrollment'
+
         UnavailableError = Class.new(StandardError)
 
         # The service's own word for why it refused
@@ -35,6 +37,16 @@ module OC
           raise UnavailableError, 'no credential in the answer' unless credential.is_a?(Hash)
 
           credential
+        end
+
+        # @note Returns the last day of the enrollment's credentials, or nil if the service has none.
+        #   Asking again gives the same answer.
+        def end_enrollment(enrollment_number)
+          Date.iso8601(call('/v1/end', enrollment: enrollment_number)['delete_after'].to_s)
+        rescue RefusedError => e
+          raise unless e.message == UNKNOWN_ENROLLMENT
+        rescue Date::Error
+          raise UnavailableError, 'no last day in the answer'
         end
 
         private

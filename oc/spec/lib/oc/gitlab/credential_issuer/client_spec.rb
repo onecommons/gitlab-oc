@@ -56,6 +56,27 @@ RSpec.describe OC::Gitlab::CredentialIssuer::Client, :freeze_time, feature_categ
     end
   end
 
+  describe '#end_enrollment' do
+    let(:url) { 'http://127.0.0.1:8791/v1/end' }
+
+    def end_with(status, answer)
+      stub_request(:post, url).with(body: %({"enrollment":"#{number}"}))
+        .to_return(status: status, body: answer.to_json)
+      described_class.new.end_enrollment(number)
+    end
+
+    it 'returns the last day, or nil if the service has nothing', :aggregate_failures do
+      expect(end_with(200, delete_after: '2027-02-28')).to eq(Date.new(2027, 2, 28))
+      expect(end_with(404, error: 'unknown_enrollment')).to be_nil
+    end
+
+    it 'takes nothing else for an end', :aggregate_failures do
+      expect { end_with(404, message: 'Not found') }.to raise_error(described_class::UnavailableError)
+      expect { end_with(200, delete_after: nil) }.to raise_error(described_class::UnavailableError)
+      expect { end_with(400, error: 'malformed') }.to raise_error(described_class::RefusedError)
+    end
+  end
+
   it 'reads the secret from the file that the environment names', :aggregate_failures do
     allow(described_class).to receive(:secret).and_call_original
     described_class.clear_memoization(:secret)

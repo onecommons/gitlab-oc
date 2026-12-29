@@ -7,11 +7,23 @@ module OC
       self.table_name = 'oc_credential_enrollments'
 
       REPLACEMENT_PERIOD = 365.days
+      # Longer than a request to the signing service can take. It would sign for a number that
+      # it had just called unknown.
+      SETTLING_TIME = 1.minute
 
       belongs_to :user, class_name: '::User'
       belongs_to :organization, class_name: '::Organizations::Organization'
 
       enum :state, { active: 0, ending: 1, ended: 2 }
+
+      # @note Deleting a user only empties user_id, so an active one without a user has to end too
+      scope :to_end, -> do
+        ending.where(updated_at: ..SETTLING_TIME.ago).or(active.where(user_id: nil))
+      end
+      scope :for_user, ->(user) { where(user_id: user) }
+      scope :not_ended, -> { where.not(state: :ended) }
+      scope :of_deleted_users, -> { where(user_id: nil) }
+      scope :in_organization, ->(organization) { where(organization_id: organization) }
 
       # Whoever sees it beside a name can tell which credentials are whose
       self.filter_attributes += [:number]
@@ -24,11 +36,23 @@ module OC
         # @note The number is saved before the signing service sees it. If the answer is lost,
         #   the next try has to use the same one. Returns nil if the user has to wait.
         def for(user)
-          enrollments = where(user_id: user.id)
+          enrollments = for_user(user)
 
           enrollments.active.first || start(user, enrollments)
         rescue ActiveRecord::RecordNotUnique
           enrollments.active.first
+        end
+
+        def next_to_end(limit)
+          to_end.order(:id).limit(limit)
+        end
+
+        # @note Keeps each user's newest one, or the next would count as their first
+        def delete_old
+          newest = where.not(user_id: nil).group(:user_id).select('MAX(id)')
+
+          ended.where(user_id: nil).delete_all
+          ended.where(updated_at: ...REPLACEMENT_PERIOD.ago).where.not(id: newest).delete_all
         end
 
         # @note Doesn't look at enrollments that are ending: their day isn't known yet.
@@ -75,6 +99,16 @@ module OC
           ['latest_expires = GREATEST(latest_expires, ?), last_renewed_at = ?, updated_at = ?', expires, now, now]
         )
         false
+      end
+
+      # @note The signing service forgets the number after its last day, so it has no more use here.
+      #   The row of a user stays, because it counts for the replacements in a year.
+      def confirm_end!(last_day)
+        with_lock do
+          next destroy! if user_id.nil?
+
+          update!(state: :ended, delete_after: last_day, number: nil)
+        end
       end
 
       private

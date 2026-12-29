@@ -3,6 +3,16 @@
 #
 # Do not edit it manually!
 ---
+- :name: cronjob:oc_authn_end_credential_enrollments
+  :worker_name: OC::Authn::EndCredentialEnrollmentsWorker
+  :feature_category: :system_access
+  :has_external_dependencies: true
+  :urgency: :low
+  :resource_boundary: :unknown
+  :weight: 1
+  :idempotent: true
+  :tags: []
+  :queue_namespace: :cronjob
 - :name: cronjob:oc_projects_cloudmap_refresh
   :worker_name: OC::Projects::CloudmapRefreshWorker
   :feature_category: :source_code_management

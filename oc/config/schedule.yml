@@ -28,3 +28,8 @@ oc_projects_cloudmap_refresh_worker:
 oc_projects_refresh_explore_blueprints_cache_worker:
   class: OC::Projects::RefreshExploreBlueprintsCacheWorker
   cron: "*/5 * * * *"
+
+# Every five minutes, so that a user who lost a wallet soon sees when a new one can start.
+oc_authn_end_credential_enrollments_worker:
+  class: OC::Authn::EndCredentialEnrollmentsWorker
+  cron: "*/5 * * * *"

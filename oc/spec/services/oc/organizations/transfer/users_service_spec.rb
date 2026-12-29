@@ -24,4 +24,14 @@ RSpec.describe Organizations::Transfer::UsersService, feature_category: :organiz
 
     expect([token, binding].map { |record| record.reload.organization_id }).to all(eq(new_organization.id))
   end
+
+  it 'moves the wallet enrollments of its users, and no others', :aggregate_failures do
+    moved = [:ended, :active].map { |state| create(:oc_credential_enrollment, user: user, state: state) }
+    orphan = create(:oc_credential_enrollment, user: nil, organization: old_organization)
+
+    described_class.new(users: User.id_in(user.id), new_organization: new_organization).execute
+
+    expect(moved.map { |enrollment| enrollment.reload.organization_id }).to all(eq(new_organization.id))
+    expect(orphan.reload.organization_id).to eq(old_organization.id)
+  end
 end
