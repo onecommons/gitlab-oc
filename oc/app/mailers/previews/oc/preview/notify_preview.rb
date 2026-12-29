@@ -9,8 +9,18 @@ module OC
         oc_wallet_preview { |enrollment| ::Notify.oc_wallet_connected_email(enrollment).message }
       end
 
+      def oc_wallet_signed_in_again_email
+        oc_wallet_preview do |enrollment|
+          ::Notify.oc_wallet_signed_in_again_email(enrollment, Time.current).message
+        end
+      end
+
       def oc_wallet_disconnected_email
-        oc_wallet_preview(state: :ending) { |enrollment| ::Notify.oc_wallet_disconnected_email(enrollment).message }
+        oc_wallet_preview { |enrollment| ::Notify.oc_wallet_disconnected_email(enrollment, Time.current).message }
+      end
+
+      def oc_wallet_ended_email
+        oc_wallet_preview(state: :ending) { |enrollment| ::Notify.oc_wallet_ended_email(enrollment).message }
       end
 
       def oc_wallet_link_email

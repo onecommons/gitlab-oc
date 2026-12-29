@@ -101,6 +101,18 @@ RSpec.describe 'Signing in with a wallet', :clean_gitlab_redis_shared_state, fea
     expect(json_response['error']).to eq('invalid_grant')
   end
 
+  it 'tells the user when a connected wallet signs in again, but not when it renews', :aggregate_failures do
+    expect { tokens }.not_to have_enqueued_mail
+
+    enrollment = create(:oc_credential_enrollment, user: user, latest_expires: Date.current.end_of_month)
+    refresh_token = nil
+    expect { refresh_token = tokens['refresh_token'] }
+      .to have_enqueued_mail(Notify, :oc_wallet_signed_in_again_email).with(enrollment, anything).once
+
+    expect { refresh(refresh_token) }.not_to have_enqueued_mail
+    expect { redeem('wrong') }.not_to have_enqueued_mail
+  end
+
   it 'keeps the refresh token when another key asks', :aggregate_failures do
     refresh_token = tokens['refresh_token']
 

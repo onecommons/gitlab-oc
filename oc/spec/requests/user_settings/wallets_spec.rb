@@ -24,7 +24,12 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
   end
 
   def connect(owner = user)
+    sign_wallet_in(owner)
     enroll(owner, latest_expires: Date.new(2027, 1, 31), last_renewed_at: Time.current)
+  end
+
+  def sign_wallet_in(owner = user)
+    create(:oauth_access_token, application: wallet, resource_owner: owner, scopes: wallet.scopes)
   end
 
   def html
@@ -60,6 +65,36 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
       expect(text('oc-wallet')).to include('January 12, 2027')
       expect(html.at_css('[data-testid=oc-lost-wallet]')).to be_present
       expect(response.body).not_to include(number)
+    end
+
+    it 'disconnects the wallet, which can connect again at once', :aggregate_failures do
+      enrollment = connect
+      get oc_user_settings_wallet_path
+      expect(html.at_css('[data-testid=oc-disconnect-wallet]')['data-method']).to eq('delete')
+
+      expect { delete oc_user_settings_wallet_path }
+        .to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(enrollment, Time.current)
+      get oc_user_settings_wallet_path
+      expect(html.at_css('[data-testid=oc-wallet]')['data-status']).to eq('disconnected')
+      expect(text('oc-wallet-disconnected')).to include('work until January 31, 2027')
+      expect(html.at_css('[data-testid=oc-disconnect-wallet]')).to be_nil
+      expect(html.at_css('[data-testid=oc-lost-wallet]')).to be_present
+
+      sign_wallet_in
+      get oc_user_settings_wallet_path
+      expect(html.at_css('[data-testid=oc-wallet]')['data-status']).to eq('connected')
+      expect(OC::Authn::CredentialEnrollment.for(user)).to eq(enrollment)
+    end
+
+    it 'says that the credentials of a disconnected wallet have expired' do
+      enroll(latest_expires: Date.new(2026, 12, 31))
+      get oc_user_settings_wallet_path
+
+      expect(text('oc-wallet-disconnected')).to include('credentials have expired')
+    end
+
+    it 'disconnects nothing without a wallet' do
+      expect { delete oc_user_settings_wallet_path }.not_to have_enqueued_mail
     end
 
     it 'lets a user end a connection whose first answer got lost', :aggregate_failures do
@@ -143,7 +178,7 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
     it 'ends with the password', :aggregate_failures do
       get oc_user_settings_lost_wallet_path
       expect(text('oc-next-wallet')).to include('February 1, 2027 at the earliest')
-      expect(html.at_css('[data-testid=oc-link-form]')).to be_nil
+      expect(html.at_css('[data-testid=oc-disconnect-form] .js-password')['data-name']).to eq('current_password')
 
       post oc_user_settings_lost_wallet_path, params: { current_password: user.password }
 
@@ -163,12 +198,24 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
       expect(enrollment.reload).to be_active
     end
 
-    it 'does not take a link instead of the password', :aggregate_failures do
-      expect { post oc_user_settings_lost_wallet_link_path }.not_to have_enqueued_mail
-      expect(response).to have_gitlab_http_status(:not_found)
+    it 'also ends with a link by email', :aggregate_failures do
+      expect { post oc_user_settings_lost_wallet_link_path }.to have_enqueued_mail(Notify, :oc_wallet_link_email)
+      token = emailed_token
 
-      post oc_user_settings_lost_wallet_path, params: { token: enrollment.generate_token_for(:disconnection) }
+      get oc_user_settings_lost_wallet_path(token: token)
+      expect(html.at_css('[name=current_password]')).to be_nil
+
+      post oc_user_settings_lost_wallet_path, params: { token: token }
+      expect(enrollment.reload).to be_ending
+    end
+
+    it 'does not end with a wrong link, and counts it as no wrong password', :aggregate_failures do
+      expect { post oc_user_settings_lost_wallet_path, params: { token: 'wrong' } }
+        .not_to change { user.reload.failed_attempts }
       expect(enrollment.reload).to be_active
+
+      get oc_user_settings_lost_wallet_path(token: 'wrong')
+      expect(html.at_css('[name=current_password]')).to be_present
     end
   end
 
@@ -289,6 +336,10 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
   end
 
   describe 'the authorized applications' do
+    before do
+      stub_feature_flags(iam_svc_oauth: false)
+    end
+
     it 'explains what revoking does, for the wallet only', :aggregate_failures do
       [wallet, create(:oauth_application)].each do |application|
         create(:oauth_access_token, application: application, resource_owner: user, scopes: application.scopes)
@@ -296,6 +347,22 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
       get user_settings_applications_path
 
       expect(html.css('[data-testid=oc-wallet-note]').size).to eq(1)
+    end
+
+    it 'disconnects the wallet when revoked', :aggregate_failures do
+      enrollment = connect
+      expect { delete oauth_authorized_application_path(wallet) }
+        .to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(enrollment, Time.current)
+
+      expect(OauthAccessToken.where(application: wallet, revoked_at: nil)).to be_empty
+      expect(enrollment.reload).to be_active
+    end
+
+    it 'sends no email for another application' do
+      connect
+      other = create(:oauth_access_token, resource_owner: user).application
+
+      expect { delete oauth_authorized_application_path(other) }.not_to have_enqueued_mail
     end
   end
 
@@ -311,13 +378,31 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
       end
     end
 
-    context 'when a wallet is disconnected' do
-      let(:mail) do
-        Notify.oc_wallet_disconnected_email(enroll(state: :ending, latest_expires: Date.new(2027, 1, 31)))
+    context 'when a wallet signs in again' do
+      let(:mail) { Notify.oc_wallet_signed_in_again_email(connect, Time.current) }
+
+      it 'tells how to undo it', :aggregate_failures do
+        expect(mail.subject).to include('signed in to your')
+        expect(bodies).to all(include('January 12, 2027 09:00 UTC', oc_user_settings_wallet_url))
       end
+    end
+
+    context 'when a wallet is disconnected' do
+      let(:mail) { Notify.oc_wallet_disconnected_email(connect, Time.current) }
 
       it 'says what still works', :aggregate_failures do
         expect(mail.subject).to include('was disconnected')
+        expect(bodies).to all(include('January 12, 2027 09:00 UTC', 'work until January 31, 2027'))
+      end
+    end
+
+    context 'when the connection to a lost wallet is ended' do
+      let(:mail) do
+        Notify.oc_wallet_ended_email(enroll(state: :ending, latest_expires: Date.new(2027, 1, 31)))
+      end
+
+      it 'says what still works', :aggregate_failures do
+        expect(mail.subject).to include('was ended')
         expect(bodies).to all(include('on February 1, 2027 at the earliest', 'work until January 31, 2027'))
       end
     end
@@ -326,7 +411,7 @@ RSpec.describe 'The wallet pages', :clean_gitlab_redis_rate_limiting, feature_ca
       let(:mail) do
         old = enroll(state: :ended)
         connect
-        Notify.oc_wallet_disconnected_email(old)
+        Notify.oc_wallet_ended_email(old)
       end
 
       it 'still warns, without a date for a new one', :aggregate_failures do

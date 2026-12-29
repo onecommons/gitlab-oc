@@ -22,8 +22,16 @@ module OC
       mailer.oc_wallet_connected_email(enrollment).deliver_later
     end
 
-    def oc_wallet_disconnected(enrollment)
-      mailer.oc_wallet_disconnected_email(enrollment).deliver_later
+    def oc_wallet_signed_in_again(enrollment, time)
+      mailer.oc_wallet_signed_in_again_email(enrollment, time).deliver_later
+    end
+
+    def oc_wallet_disconnected(enrollment, time)
+      mailer.oc_wallet_disconnected_email(enrollment, time).deliver_later
+    end
+
+    def oc_wallet_ended(enrollment)
+      mailer.oc_wallet_ended_email(enrollment).deliver_later
     end
 
     def oc_wallet_link_requested(user, token)

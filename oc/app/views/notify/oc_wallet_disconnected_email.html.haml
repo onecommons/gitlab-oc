@@ -2,11 +2,8 @@
 %p
   = _('Hi %{username}!') % { username: sanitize_name(@user.name) }
 %p
-  = safe_format(s_('AnonymousCredentials|The connection to your wallet was ended on %{time} UTC, because it was reported as lost.'), time: l(@enrollment.ended_at.utc, format: :long))
-  - if @next_start_on
-    = safe_format(s_('AnonymousCredentials|You can connect a new wallet on %{date} at the earliest.'), date: l(@next_start_on, format: :long_unpadded))
-  = safe_format(s_('AnonymousCredentials|The %{wallet_start}Wallet page%{wallet_end} shows the current state.'), tag_pair(link.call(oc_user_settings_wallet_url), :wallet_start, :wallet_end))
-%p
-  = safe_format(s_("AnonymousCredentials|If this wasn't you, someone else may have access to your account. %{password_start}Change your password%{password_end} and check your %{sessions_start}active sessions%{sessions_end}. The connection can't be restored."), tag_pair(link.call(edit_user_settings_password_url), :password_start, :password_end), tag_pair(link.call(user_settings_active_sessions_url), :sessions_start, :sessions_end))
+  = safe_format(s_("AnonymousCredentials|Your wallet was disconnected on %{time} UTC. It can't renew its credentials until you connect it again."), time: l(@time.utc, format: :long))
   - if @enrollment.last_day
-    = safe_format(s_("AnonymousCredentials|Your wallet's credentials work until %{date}."), date: l(@enrollment.last_day, format: :long_unpadded))
+    = safe_format(s_('AnonymousCredentials|The credentials it holds work until %{date}.'), date: l(@enrollment.last_day, format: :long_unpadded))
+%p
+  = safe_format(s_("AnonymousCredentials|If this wasn't you, someone else may have access to your account. %{password_start}Change your password%{password_end} and check your %{sessions_start}active sessions%{sessions_end}."), tag_pair(link.call(edit_user_settings_password_url), :password_start, :password_end), tag_pair(link.call(user_settings_active_sessions_url), :sessions_start, :sessions_end))

@@ -46,7 +46,8 @@ end
 
 scope '/-/user_settings/wallet', module: 'oc/user_settings', controller: :wallets do
   get '/', action: :show, as: :oc_user_settings_wallet
+  delete '/', action: :disconnect, as: nil
   get :lost, action: :lost, as: :oc_user_settings_lost_wallet
-  post :lost, action: :disconnect, as: nil
+  post :lost, action: :end_connection, as: nil
   post 'lost/link', action: :send_link, as: :oc_user_settings_lost_wallet_link
 end

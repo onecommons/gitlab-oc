@@ -9,6 +9,7 @@ module OC
       delegate :last_day, to: :enrollment, allow_nil: true
 
       def initialize(user)
+        @user = user
         @enrollments = CredentialEnrollment.for_user(user)
         @enrollment = enrollments.order(:id).last
       end
@@ -16,7 +17,7 @@ module OC
       # @note An unfinished one can still be bound to a wallet, if the first answer got lost
       def status
         return :none unless enrollment
-        return enrollment.latest_expires ? :connected : :unfinished if enrollment.active?
+        return active_status if enrollment.active?
         return :ending if enrollment.ending?
 
         next_start_on&.<=(Time.current.utc.to_date) ? :none : :waiting
@@ -24,6 +25,11 @@ module OC
 
       def active?
         !!enrollment&.active?
+      end
+
+      # @note The wallet can still renew, because it has a refresh token
+      def signed_in?
+        active? && ::OauthAccessToken.oc_wallet_signed_in?(user)
       end
 
       # @note For a wallet that hasn't connected before
@@ -60,7 +66,13 @@ module OC
 
       private
 
-      attr_reader :enrollments
+      attr_reader :user, :enrollments
+
+      def active_status
+        return :unfinished unless enrollment.latest_expires
+
+        signed_in? ? :connected : :disconnected
+      end
     end
   end
 end

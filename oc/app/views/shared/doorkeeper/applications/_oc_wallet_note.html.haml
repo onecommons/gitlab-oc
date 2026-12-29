@@ -1,5 +1,5 @@
 -# locals: application
 - if ::OC::Gitlab::Auth::OAuth::Wallet.enabled? && ::OC::Gitlab::Auth::OAuth::Wallet.application?(application)
   .form-text.gl-text-subtle{ data: { testid: 'oc-wallet-note' } }
-    = s_('AnonymousCredentials|If you revoke it, your wallet has to sign in again to renew.')
+    = s_('AnonymousCredentials|If you revoke it, your wallet is disconnected until you connect it again.')
     = link_to s_('AnonymousCredentials|Lost your wallet?'), oc_user_settings_wallet_path

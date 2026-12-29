@@ -9,15 +9,29 @@ module OC
         oc_wallet_email(enrollment, _('A wallet was connected to your %{brand} account'))
       end
 
-      # @note Not only for active users: it's a warning if someone else did it. The user may have
-      #   a new wallet by now.
-      def oc_wallet_disconnected_email(enrollment)
+      # @note Not only for active users, like the next two: they're warnings if someone else did it
+      def oc_wallet_signed_in_again_email(enrollment, time)
+        return unless enrollment.user
+
+        @time = time
+        oc_wallet_email(enrollment, _('A wallet signed in to your %{brand} account again'))
+      end
+
+      def oc_wallet_disconnected_email(enrollment, time)
+        return unless enrollment.user
+
+        @time = time
+        oc_wallet_email(enrollment, _('The wallet of your %{brand} account was disconnected'))
+      end
+
+      # @note The user may have a new wallet by now
+      def oc_wallet_ended_email(enrollment)
         return unless enrollment.user
 
         connection = ::OC::Authn::WalletConnection.new(enrollment.user)
         @next_start_on = connection.next_start_on unless connection.active?
 
-        oc_wallet_email(enrollment, _('The wallet of your %{brand} account was disconnected'))
+        oc_wallet_email(enrollment, _('The connection to your %{brand} wallet was ended'))
       end
 
       # @note To the address of the account, because it confirms who the user is

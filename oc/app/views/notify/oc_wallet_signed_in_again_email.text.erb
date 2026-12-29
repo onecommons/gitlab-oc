@@ -1,0 +1,9 @@
+<%= _('Hi %{username}!') % { username: sanitize_name(@user.name) } %>
+
+<%= s_('AnonymousCredentials|A wallet signed in to your account again on %{time} UTC. If it has the recovery words of your connected wallet, it can renew your credentials.') % { time: l(@time.utc, format: :long) } %>
+
+<%= s_("AnonymousCredentials|If this wasn't you, change your password and check your active sessions, then disconnect the wallet on the Wallet page:") %>
+
+<%= edit_user_settings_password_url %>
+<%= user_settings_active_sessions_url %>
+<%= oc_user_settings_wallet_url %>

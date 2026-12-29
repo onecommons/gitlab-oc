@@ -3,6 +3,7 @@
 
 %ul.gl-mb-5
   %li= s_("AnonymousCredentials|The lost wallet can't renew its credentials any more. The ones it holds work until they expire.")
+  %li= s_("AnonymousCredentials|This doesn't protect money in the wallet. Whoever can open the wallet can still spend it.")
   %li{ data: { testid: 'oc-next-wallet' } }
     - if !@connection.replaceable?
       = safe_format(s_("AnonymousCredentials|You can't connect a new wallet: %{title} doesn't allow it at the moment."), title: brand_title)

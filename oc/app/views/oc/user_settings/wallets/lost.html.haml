@@ -9,26 +9,33 @@
   = render Pajamas::AlertComponent.new(variant: :info, dismissible: false, title: s_('AnonymousCredentials|Do you still have your recovery words?'), alert_options: { class: 'gl-mb-5' }) do |c|
     - c.with_body do
       = s_("AnonymousCredentials|Your recovery words bring back the same wallet, with your accounts and quotas at providers. Restore it in the wallet app, and don't continue here.")
+      = link_to s_('AnonymousCredentials|What to do if it was stolen'), help_page_path('user/profile/wallet.md', anchor: 'if-your-wallet-was-stolen')
 
 %p.gl-font-bold= s_('AnonymousCredentials|If you continue:')
 = render 'lost_effects'
+%p= link_to _('Learn more.'), help_page_path('user/profile/wallet.md', anchor: 'replace-a-lost-wallet')
 
-- if @password_required || @confirmed_by_link
+- if @confirmed_by_link || @password_required
   = form_with url: oc_user_settings_lost_wallet_path, method: :post, data: { testid: 'oc-disconnect-form' } do |f|
-    - if @password_required
+    - if @confirmed_by_link
+      = f.hidden_field :token, value: @token
+    - else
       .form-group
         = f.label :current_password, _('Current password'), class: 'label-bold'
-        = f.password_field :current_password, autocomplete: 'current-password', required: true, class: 'form-control gl-form-input gl-form-input-xl'
-    - else
-      = f.hidden_field :token, value: @token
+        = f.password_field :current_password, autocomplete: 'current-password', required: true, class: 'form-control gl-form-input gl-form-input-xl js-password', data: { id: 'current_password', name: 'current_password' }
     = render Pajamas::ButtonComponent.new(type: :submit, variant: :danger) do
       = s_('AnonymousCredentials|End connection')
     = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, button_options: { class: 'gl-ml-2' }) do
       = _('Cancel')
-- else
-  %p= safe_format(s_("AnonymousCredentials|Your account has no password, so we'll send a link to %{email} to confirm that it's you."), email: tag.strong(current_user.email))
-  = form_with url: oc_user_settings_lost_wallet_link_path, method: :post, data: { testid: 'oc-link-form' } do
-    = render Pajamas::ButtonComponent.new(type: :submit, variant: :confirm) do
+
+- unless @confirmed_by_link
+  = form_with url: oc_user_settings_lost_wallet_link_path, method: :post, class: ('gl-mt-6' if @password_required), data: { testid: 'oc-link-form' } do
+    - if @password_required
+      %p= safe_format(s_("AnonymousCredentials|Don't remember your password? We'll send a link to %{email} instead."), email: tag.strong(current_user.email))
+    - else
+      %p= safe_format(s_("AnonymousCredentials|Your account has no password, so we'll send a link to %{email} to confirm that it's you."), email: tag.strong(current_user.email))
+    = render Pajamas::ButtonComponent.new(type: :submit, variant: (@password_required ? :default : :confirm)) do
       = s_('AnonymousCredentials|Send confirmation link')
-    = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, button_options: { class: 'gl-ml-2' }) do
-      = _('Cancel')
+    - unless @password_required
+      = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, button_options: { class: 'gl-ml-2' }) do
+        = _('Cancel')

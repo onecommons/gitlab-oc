@@ -1,0 +1,7 @@
+- link = ->(url) { link_to('', url, target: '_blank', rel: 'noopener noreferrer') }
+%p
+  = _('Hi %{username}!') % { username: sanitize_name(@user.name) }
+%p
+  = safe_format(s_('AnonymousCredentials|A wallet signed in to your account again on %{time} UTC. If it has the recovery words of your connected wallet, it can renew your credentials.'), time: l(@time.utc, format: :long))
+%p
+  = safe_format(s_("AnonymousCredentials|If this wasn't you, %{password_start}change your password%{password_end} and check your %{sessions_start}active sessions%{sessions_end}, then %{wallet_start}disconnect the wallet%{wallet_end} on the Wallet page."), tag_pair(link.call(edit_user_settings_password_url), :password_start, :password_end), tag_pair(link.call(user_settings_active_sessions_url), :sessions_start, :sessions_end), tag_pair(link.call(oc_user_settings_wallet_url), :wallet_start, :wallet_end))

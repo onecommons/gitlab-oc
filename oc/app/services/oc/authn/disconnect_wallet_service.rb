@@ -2,36 +2,23 @@
 
 module OC
   module Authn
-    # Ends the wallet of a user who lost it. A worker then tells the signing service.
+    # Signs a user's wallet out. The enrollment stays, so the same wallet can connect again.
     class DisconnectWalletService
-      # @note Takes the enrollment and not the user, or a late request could end the next wallet
-      def initialize(enrollment)
-        @enrollment = enrollment
-        @user = enrollment.user
+      # @note Looks at once whether a wallet is signed in, for callers that revoke tokens themselves
+      def initialize(user)
+        @user = user
+        @connection = WalletConnection.new(user)
+        @signed_in = connection.signed_in?
       end
 
-      # @note One transaction, or a copy of the old wallet could go on renewing, and take the new
-      #   enrollment before the user's new wallet does
       def execute
-        disconnected = CredentialEnrollment.transaction do
-          ended = CredentialEnrollment.active.id_in(enrollment)
-            .update_all(state: :ending, updated_at: Time.current) == 1
-          revoke_tokens if ended
+        return ServiceResponse.error(message: 'No wallet', reason: :not_found) unless signed_in
 
-          ended
-        end
-
-        return ServiceResponse.error(message: 'No wallet', reason: :not_found) unless disconnected
-
-        # At once, and not when the signing service has answered: the user may not have done this
-        ::NotificationService.new.oc_wallet_disconnected(enrollment)
+        revoke_tokens
+        ::NotificationService.new.oc_wallet_disconnected(connection.enrollment, Time.current)
 
         ServiceResponse.success
       end
-
-      private
-
-      attr_reader :enrollment, :user
 
       # @note The second time for a token that a request made meanwhile from a code or refresh token
       def revoke_tokens
@@ -43,6 +30,10 @@ module OC
           end
         end
       end
+
+      private
+
+      attr_reader :user, :connection, :signed_in
     end
   end
 end

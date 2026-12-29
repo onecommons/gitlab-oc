@@ -24,6 +24,13 @@ module OC
         by_resource_owner(user).where(revoked_at: nil).where.associated(:oc_dpop_binding)
           .distinct.pluck(:application_id)
       end
+
+      def oc_wallet_signed_in?(user)
+        current = ::OC::Gitlab::Auth::OAuth::Wallet.application
+        applications = [current&.id, *oc_wallet_application_ids(user)].compact
+
+        by_resource_owner(user).where(revoked_at: nil, application_id: applications).exists?
+      end
     end
 
     # @note The IAM service could use up a wallet's refresh token without asking for its key.

@@ -17,14 +17,12 @@ module OC
       def lost
         @password_required = password_required?
         @token = lost_params[:token]
-        @confirmed_by_link = !@password_required && valid_link?
+        @confirmed_by_link = valid_link?
 
-        flash.now[:alert] = expired_link_message if @token.present? && !@password_required && !@confirmed_by_link
+        flash.now[:alert] = expired_link_message if @token.present? && !@confirmed_by_link
       end
 
       def send_link
-        return render_404 if password_required?
-
         if ::Gitlab::ApplicationRateLimiter.throttled?(:oc_wallet_link, scope: { user: current_user })
           return redirect_to oc_user_settings_lost_wallet_path,
             alert: s_('AnonymousCredentials|You asked for too many links. Try again in an hour.')
@@ -38,9 +36,16 @@ module OC
       end
 
       def disconnect
-        return refuse unless password_required? ? valid_password? : valid_link?
+        ::OC::Authn::DisconnectWalletService.new(current_user).execute
 
-        ::OC::Authn::DisconnectWalletService.new(@connection.enrollment).execute
+        redirect_to oc_user_settings_wallet_path, status: :found,
+          notice: s_('AnonymousCredentials|Your wallet was disconnected.')
+      end
+
+      def end_connection
+        return refuse unless link_given? ? valid_link? : valid_password?
+
+        ::OC::Authn::EndWalletService.new(@connection.enrollment).execute
 
         redirect_to oc_user_settings_wallet_path,
           notice: s_('AnonymousCredentials|The connection to your lost wallet was ended.')
@@ -65,6 +70,10 @@ module OC
         !current_user.password_automatically_set? && current_user.allow_password_authentication_for_web?
       end
 
+      def link_given?
+        lost_params[:token].present? || !password_required?
+      end
+
       def valid_password?
         return true if current_user.valid_password?(lost_params[:current_password].to_s)
 
@@ -79,7 +88,7 @@ module OC
       end
 
       def refuse
-        message = password_required? ? _('You must provide a valid current password.') : expired_link_message
+        message = link_given? ? expired_link_message : _('You must provide a valid current password.')
 
         redirect_to oc_user_settings_lost_wallet_path, alert: message
       end

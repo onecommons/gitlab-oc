@@ -2,7 +2,7 @@
 
 require 'spec_helper'
 
-RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_access do
+RSpec.describe OC::Authn::EndWalletService, feature_category: :system_access do
   let_it_be(:user) { create(:user) }
   let_it_be(:other) { create(:user) }
   let_it_be(:wallet) do
@@ -50,7 +50,7 @@ RSpec.describe OC::Authn::DisconnectWalletService, feature_category: :system_acc
   end
 
   it 'warns the user at once' do
-    expect { execute }.to have_enqueued_mail(Notify, :oc_wallet_disconnected_email).with(enrollment)
+    expect { execute }.to have_enqueued_mail(Notify, :oc_wallet_ended_email).with(enrollment)
   end
 
   it 'leaves the next wallet of the user alone', :aggregate_failures do

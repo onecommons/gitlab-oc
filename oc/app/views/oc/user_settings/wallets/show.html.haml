@@ -8,7 +8,7 @@
     = s_('AnonymousCredentials|Your wallet holds anonymous credentials that show providers you have an account here, without telling them which one.')
     = link_to _('Learn more.'), help_page_path('user/profile/wallet.md')
 
-= render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Connected wallet'), options: { class: 'gl-mt-5', data: { testid: 'oc-wallet', status: status } }) do |c|
+= render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Your wallet'), options: { class: 'gl-mt-5', data: { testid: 'oc-wallet', status: status } }) do |c|
   - c.with_body do
     - if status == :none
       %p.gl-mb-0.gl-text-subtle
@@ -20,6 +20,8 @@
           - case status
           - when :connected
             = gl_badge_tag s_('AnonymousCredentials|Connected'), variant: :success
+          - when :disconnected
+            = gl_badge_tag s_('AnonymousCredentials|Disconnected'), variant: :neutral
           - when :unfinished
             = gl_badge_tag s_('AnonymousCredentials|Connection not finished'), variant: :warning
           - else
@@ -35,12 +37,30 @@
         - else
           = render 'fact', name: s_('AnonymousCredentials|Ended') do
             = l(enrollment.ended_at.to_date, format: :long_unpadded)
-      - if status == :connected
+      - case status
+      - when :connected
         %p.gl-mb-0.gl-text-subtle= safe_format(s_('AnonymousCredentials|%{title} never sees where you use the credentials.'), names)
-      - elsif status == :unfinished
+      - when :disconnected
+        %p.gl-mb-0.gl-text-subtle{ data: { testid: 'oc-wallet-disconnected' } }
+          - if @connection.last_day.past?
+            = s_("AnonymousCredentials|Your wallet is signed out, and its credentials have expired.")
+          - else
+            = safe_format(s_("AnonymousCredentials|Your wallet is signed out and can't renew its credentials. The ones it holds work until %{date}."), date: l(@connection.last_day, format: :long_unpadded))
+          = safe_format(s_('AnonymousCredentials|To connect it again, open it and choose %{title}.'), names)
+      - when :unfinished
         %p.gl-mb-0.gl-text-subtle= s_("AnonymousCredentials|Your wallet hasn't received a credential yet. Open it to try again.")
       - else
         = render 'wait', connection: @connection
+        %p.gl-mb-0.gl-mt-3= link_to _('Learn more.'), help_page_path('user/profile/wallet.md', anchor: 'replace-a-lost-wallet')
+
+- if @connection.signed_in?
+  = render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Disconnect wallet'), options: { class: 'gl-mt-5' }) do |c|
+    - c.with_body do
+      %p
+        = s_("AnonymousCredentials|This signs your wallet out, so it can't renew its credentials. You can connect the same wallet again at any time.")
+        = link_to _('Learn more.'), help_page_path('user/profile/wallet.md', anchor: 'disconnect-a-wallet')
+      = render Pajamas::ButtonComponent.new(href: oc_user_settings_wallet_path, method: :delete, button_options: { data: { testid: 'oc-disconnect-wallet', confirm: s_("AnonymousCredentials|Disconnect your wallet? The credentials it holds work until they expire."), confirm_btn_variant: 'danger' } }) do
+        = s_('AnonymousCredentials|Disconnect wallet')
 
 - if @connection.active?
   = render ::Layouts::CrudComponent.new(s_('AnonymousCredentials|Lost wallet'), options: { class: 'gl-mt-5' }) do |c|
