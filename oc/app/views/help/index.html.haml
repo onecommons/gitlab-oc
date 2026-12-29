@@ -45,6 +45,13 @@
           %p= _('Kubernetes')
         .unfurl-logo
           %img{ alt: _('Kubernetes logo'), src: '/-/oc/assets/images/kubernetes_logo.svg' }
+    = link_to help_page_path('guides/getting_started_self_hosted') do
+      .main
+        .card-text
+          %strong= _('Deploy your first app:')
+          %p= _('Your own machines')
+        .unfurl-logo
+          %img{ alt: _('Server icon'), src: '/-/oc/assets/images/self_hosted_logo.svg' }
 
   - if @help_index_faqs.present?
     .documentation-index.md

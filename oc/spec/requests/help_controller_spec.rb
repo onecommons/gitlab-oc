@@ -11,7 +11,8 @@ RSpec.describe 'Help pages from oc/doc', feature_category: :source_code_manageme
       help_page_path('guides/getting_started_gcp.md'),
       help_page_path('guides/getting_started_azure.md'),
       help_page_path('guides/getting_started_digitalocean.md'),
-      help_page_path('guides/getting_started_kubernetes.md')
+      help_page_path('guides/getting_started_kubernetes.md'),
+      help_page_path('guides/getting_started_self_hosted.md')
     ]
   end
 

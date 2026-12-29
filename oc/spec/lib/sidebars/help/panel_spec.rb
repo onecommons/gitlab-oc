@@ -32,6 +32,7 @@ RSpec.describe Sidebars::Help::Panel, feature_category: :navigation do
       '/help/guides/getting_started_azure.md',
       '/help/guides/getting_started_digitalocean.md',
       '/help/guides/getting_started_kubernetes.md',
+      '/help/guides/getting_started_self_hosted.md',
       '/help#developer-guide'
     ])
   end

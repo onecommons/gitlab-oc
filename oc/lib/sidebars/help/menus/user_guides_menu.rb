@@ -36,6 +36,12 @@ module Sidebars
             active_routes: {},
             item_id: :help_getting_started_kubernetes
           ))
+          add_item(::Sidebars::MenuItem.new(
+            title: _('Getting Started: Self-hosted'),
+            link: help_page_path('guides/getting_started_self_hosted.md'),
+            active_routes: {},
+            item_id: :help_getting_started_self_hosted
+          ))
         end
 
         override :title
