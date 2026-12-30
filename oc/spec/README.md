@@ -241,6 +241,35 @@ In CI, the `qa` job of `.github/workflows/spec.yml` runs every spec under
 `QA_GITHUB_ACCESS_TOKEN` secret, and the job removes the webhooks they leave
 on the fixture.
 
+## Wallet test
+
+`oc/spec/local/test_wallet.py` connects the real wallet program to your GDK
+through the real signing service. It needs only Python 3.12, takes about a
+minute, and doesn't run in CI, which has no wallet program.
+
+You need a folder with `psn-wallet`, `unfurl-credential-helper.mjs`,
+`wallet.sh` and `start.sh`, set up for this GDK. GitLab has to use `https`,
+with anonymous credentials turned on. Start the signing service with
+`start.sh` in that folder, then run in this repository:
+
+```shell
+WALLET_TEST_FOLDER=~/_dev/gdk-oc/wallet-trial \
+WALLET_TEST_APPLICATION=<the wallet's application ID> \
+  python3 oc/spec/local/test_wallet.py
+```
+
+| Variable | Default |
+|----------|---------|
+| `WALLET_TEST_FOLDER` | None. The test is skipped without it. |
+| `WALLET_TEST_APPLICATION` | None. The test is skipped without it. |
+| `WALLET_TEST_GITLAB` | `https://gdk.test:3443`. `wallet.sh` has to use the same address. |
+| `WALLET_TEST_CERTIFICATE` | `https/gdk.test.pem` in the wallet's folder |
+
+Each run creates a `wallet-test-…` user and deletes it at the end, and pauses
+the signing service for a moment to imitate an outage. So the test refuses
+any address other than `gdk.test` or `localhost`, and any GitLab that isn't
+in development mode.
+
 ## Jest
 
 Jest discovers `oc/spec/frontend/**/*_spec.js` automatically
