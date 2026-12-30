@@ -10,6 +10,7 @@ Rails.autoloaders.each do |autoloader|
   autoloader.ignore(Rails.root.join('app/mailers/previews'))
   autoloader.ignore(Rails.root.join('ee/app/mailers/previews')) if Gitlab.ee?
   autoloader.ignore(Rails.root.join('jh/app/mailers/previews')) if Gitlab.jh?
+  autoloader.ignore(Rails.root.join('oc/app/mailers/previews')) if Gitlab.oc? # OC Change
 
   autoloader.inflector.inflect(
     'api' => 'API',
