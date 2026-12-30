@@ -123,7 +123,7 @@ module OC
           scope: ::OC::Gitlab::Auth::OAuth::Wallet::SCOPE,
           cryptographic_binding_methods_supported: [proof_type],
           credential_signing_alg_values_supported: [algorithm],
-          proof_types_supported: { proof_type => { proof_signing_alg_values_supported: ['Ed25519'] } },
+          proof_types_supported: { proof_type => { proof_signing_alg_values_supported: ['ML-DSA-65'] } },
           credential_metadata: { display: [{ name: name, locale: 'en' }] }
         }
       end
