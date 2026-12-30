@@ -57,13 +57,25 @@ An earlier version refuses to save any setting while it finds the settings of th
 Before you go back:
 
 1. Turn anonymous credentials off.
-1. Wait until the background job has ended all lost wallets.
-1. In a [Rails console](operations/rails_console.md), remove the settings:
+1. Wait at least five minutes, so that the background job runs once more. Keep the signing
+   service running until the job has ended all lost wallets. In a
+   [Rails console](operations/rails_console.md), this must return `0`:
+
+   ```ruby
+   OC::Authn::CredentialEnrollment.ending.count
+   ```
+
+1. In the **Admin** area, delete the OAuth application for the wallets. An earlier version
+   would treat it like any other application.
+1. In the Rails console, remove the settings. This also removes the minimum account age for
+   [private user IDs](../integration/oauth_pairwise_ids.md), which earlier versions might
+   not know either:
 
    ```ruby
    settings = ApplicationSetting.current_without_cache
-   others = settings.oauth_settings.reject { |name, _| name.start_with?('oc_credentials_') }
+   others = settings.oauth_settings.reject { |name, _| name.start_with?('oc_') }
    settings.update_columns(oauth_settings: others)
+   ApplicationSetting.expire
    ```
 
-Don't save any settings between this command and the change of version.
+Don't save any settings between these commands and the change of version.
