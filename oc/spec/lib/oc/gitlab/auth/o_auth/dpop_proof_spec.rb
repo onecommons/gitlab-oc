@@ -6,7 +6,7 @@ RSpec.describe OC::Gitlab::Auth::OAuth::DpopProof, :clean_gitlab_redis_shared_st
   feature_category: :system_access do
   include OcDpopHelpers
 
-  let_it_be(:key) { OpenSSL::PKey::EC.generate('prime256v1') }
+  let_it_be(:key) { OpenSSL::PKey::EC.generate('secp384r1') }
 
   let(:url) { 'https://gitlab.example/oauth/token' }
 
@@ -16,8 +16,48 @@ RSpec.describe OC::Gitlab::Auth::OAuth::DpopProof, :clean_gitlab_redis_shared_st
     described_class.new(request, url: url, access_token: access_token).verify
   end
 
-  it 'returns the thumbprint of the key' do
-    expect(verify(dpop_proof(key, url))).to eq(dpop_thumbprint(key))
+  # @note Signed by hand, because the library refuses to sign with an algorithm of another curve
+  def signed_proof(key, algorithm, jwk: {})
+    jwk = JWT::JWK.new(key).export.slice(:crv, :kty, :x, :y).merge(jwk)
+    parts = [{ typ: 'dpop+jwt', alg: algorithm, jwk: jwk },
+      { jti: SecureRandom.hex, htm: 'POST', htu: url, iat: Time.current.to_i }]
+    text = parts.map { |part| Base64.urlsafe_encode64(part.to_json, padding: false) }.join('.')
+    digest = OpenSSL::Digest.digest(algorithm.sub('ES', 'SHA'), text)
+    size = key.group.degree / 8
+    signature = OpenSSL::ASN1.decode(key.dsa_sign_asn1(digest)).value
+      .map { |number| number.value.to_s(2).rjust(size, "\0") }.join
+
+    "#{text}.#{Base64.urlsafe_encode64(signature, padding: false)}"
+  end
+
+  it 'returns the thumbprint of the key, for both curves', :aggregate_failures do
+    [dpop_key('secp384r1'), dpop_key('prime256v1')].each do |any|
+      expect(verify(dpop_proof(any, url))).to eq(dpop_thumbprint(any))
+    end
+  end
+
+  it 'accepts each curve only with its own algorithm', :aggregate_failures do
+    p384 = dpop_key('secp384r1')
+    p256 = dpop_key('prime256v1')
+
+    expect(verify(signed_proof(p384, 'ES384'))).to eq(dpop_thumbprint(p384))
+    expect(verify(signed_proof(p256, 'ES256'))).to eq(dpop_thumbprint(p256))
+    expect(verify(signed_proof(p384, 'ES256'))).to be_nil
+    expect(verify(signed_proof(p256, 'ES384'))).to be_nil
+  end
+
+  it 'refuses a key under the name of the other curve', :aggregate_failures do
+    expect(verify(signed_proof(dpop_key('secp384r1'), 'ES256', jwk: { crv: 'P-256' }))).to be_nil
+    expect(verify(signed_proof(dpop_key('prime256v1'), 'ES384', jwk: { crv: 'P-384' }))).to be_nil
+  end
+
+  it 'refuses other curves, also with their own right signature', :aggregate_failures do
+    p521 = dpop_key('secp521r1')
+    jwk = JWT::JWK.new(p521).export.slice(:crv, :kty, :x, :y)
+    claims = { jti: 'a', htm: 'POST', htu: url, iat: Time.current.to_i }
+
+    expect(verify(JWT.encode(claims, p521, 'ES512', typ: 'dpop+jwt', jwk: jwk))).to be_nil
+    expect(verify(dpop_proof(key, url, header: { jwk: jwk.merge(crv: 'P-999') }))).to be_nil
   end
 
   it 'accepts a proof once', :aggregate_failures do

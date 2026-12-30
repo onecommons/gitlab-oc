@@ -8,10 +8,12 @@ module OC
         #
         # Adapted from Doorkeeper::OAuth::DPoPProof by Gray Kemmey, MIT license:
         # https://github.com/doorkeeper-gem/doorkeeper/pull/1794, commit 376cfdf7. Changed to accept
-        # only ES256 and an exact address, and to accept each proof once. Once GitLab uses a
+        # only two algorithms and an exact address, and to accept each proof once. Once GitLab uses a
         # Doorkeeper version with DPoP, consider removing this.
         class DpopProof
-          ALGORITHM = 'ES256'
+          # The only algorithm for each curve.
+          # TODO: Remove P-256 before the first release. It's only for wallets that don't use P-384 yet.
+          ALGORITHMS = { 'P-384' => 'ES384', 'P-256' => 'ES256' }.freeze
           JWK_MEMBERS = %w[crv kty x y].freeze
           MAX_AGE = 300
           MAX_LENGTH = 4096
@@ -51,9 +53,9 @@ module OC
           def valid_header?
             key = header['jwk']
 
-            header['typ'] == 'dpop+jwt' && header['alg'] == ALGORITHM &&
+            header['typ'] == 'dpop+jwt' &&
               key.is_a?(Hash) && key.keys.sort == JWK_MEMBERS && key.values.all?(String) &&
-              key['kty'] == 'EC' && key['crv'] == 'P-256'
+              key['kty'] == 'EC' && ALGORITHMS.key?(key['crv']) && header['alg'] == algorithm
           end
 
           def valid_claims?
@@ -72,7 +74,11 @@ module OC
           end
 
           def valid_signature?
-            ::JWT.decode(text, jwk.verify_key, true, algorithms: [ALGORITHM])
+            ::JWT.decode(text, jwk.verify_key, true, algorithms: [algorithm])
+          end
+
+          def algorithm
+            ALGORITHMS[header['jwk']['crv']]
           end
 
           def jwk

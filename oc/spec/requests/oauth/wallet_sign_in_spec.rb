@@ -11,7 +11,7 @@ RSpec.describe 'Signing in with a wallet', :clean_gitlab_redis_shared_state, fea
     .fetch('token_requests')
 
   let_it_be_with_reload(:user) { create(:user, created_at: 1.month.ago) }
-  let_it_be(:key) { OpenSSL::PKey::EC.generate('prime256v1') }
+  let_it_be(:key) { OpenSSL::PKey::EC.generate('secp384r1') }
   let_it_be_with_reload(:wallet) do
     create(:oauth_application, owner: nil, name: 'Wallet', scopes: 'cloud.unfurl.credential', confidential: false,
       redirect_uri: 'http://127.0.0.1/callback')
@@ -116,8 +116,10 @@ RSpec.describe 'Signing in with a wallet', :clean_gitlab_redis_shared_state, fea
   it 'keeps the refresh token when another key asks', :aggregate_failures do
     refresh_token = tokens['refresh_token']
 
-    refresh(refresh_token, proof: dpop_proof(dpop_key, token_url))
-    expect(json_response['error']).to eq('invalid_grant')
+    %w[secp384r1 prime256v1].each do |curve|
+      refresh(refresh_token, proof: dpop_proof(dpop_key(curve), token_url))
+      expect(json_response['error']).to eq('invalid_grant')
+    end
 
     refresh(refresh_token)
     expect(response).to have_gitlab_http_status(:ok)
@@ -322,7 +324,7 @@ RSpec.describe 'Signing in with a wallet', :clean_gitlab_redis_shared_state, fea
     end
 
     it 'says that tokens are tied to a key', :aggregate_failures do
-      expect(metadata['dpop_signing_alg_values_supported']).to eq(['ES256'])
+      expect(metadata['dpop_signing_alg_values_supported']).to eq(%w[ES384 ES256])
       expect(metadata['scopes_supported']).to include('cloud.unfurl.credential')
     end
 

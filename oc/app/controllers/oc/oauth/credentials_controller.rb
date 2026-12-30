@@ -77,7 +77,7 @@ module OC
       end
 
       def render_unauthorized(error = nil)
-        challenge = %(DPoP algs="#{::OC::Gitlab::Auth::OAuth::DpopProof::ALGORITHM}")
+        challenge = %(DPoP algs="#{::OC::Gitlab::Auth::OAuth::DpopProof::ALGORITHMS.values.join(' ')}")
         challenge += %(, error="#{error}") if error
         response.headers['WWW-Authenticate'] = challenge
 

@@ -92,7 +92,7 @@ RSpec.describe 'Credentials for wallets', :clean_gitlab_redis_shared_state, :cle
         when 200
           expect(json_response).to eq('credentials' => [{ 'credential' => credential }])
         when 401
-          expected = 'DPoP algs="ES256"'
+          expected = 'DPoP algs="ES384 ES256"'
           expected += %(, error="#{entry['error']}") if entry['error'].present?
           expect(challenge).to eq(expected)
         when 503
@@ -121,9 +121,9 @@ RSpec.describe 'Credentials for wallets', :clean_gitlab_redis_shared_state, :cle
       { credential_configuration_id: configuration, proofs: { 'cloud.unfurl.bbs-commitment.v1': [proof] } }.to_json
     end
 
-    def ask(text = body(new_nonce), token: 'the-token')
+    def ask(text = body(new_nonce), token: 'the-token', proof_key: key)
       post '/oauth/credential', params: text, headers: {
-        'Authorization' => "DPoP #{token}", 'DPoP' => dpop_proof(key, url, token: token),
+        'Authorization' => "DPoP #{token}", 'DPoP' => dpop_proof(proof_key, url, token: token),
         'Content-Type' => 'application/json'
       }
     end
@@ -251,6 +251,14 @@ RSpec.describe 'Credentials for wallets', :clean_gitlab_redis_shared_state, :cle
 
       expect(json_response).to eq('error' => 'credential_request_denied', 'unfurl_reason' => 'other_wallet')
       expect(a_request(:post, service_url)).not_to have_been_made
+    end
+
+    it 'refuses the token with another key, on either curve', :aggregate_failures do
+      %w[secp384r1 prime256v1].each do |curve|
+        ask(proof_key: dpop_key(curve))
+        expect(response).to have_gitlab_http_status(:unauthorized)
+        expect(json_response['error']).to eq('invalid_token')
+      end
     end
 
     it 'refuses tokens that are over', :aggregate_failures do
